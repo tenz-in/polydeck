@@ -1,12 +1,22 @@
 # Polydeck+ Roadmap
 
+## Long-term product direction
+
+- Build and stabilise Windows desktop first. Phase C remains strictly Windows-only.
+- Consider an Android app for phones and tablets after desktop completion; begin with sideloadable APKs and reuse platform-independent Rust logic/UI components where practical.
+- Treat a Chrome/Edge/Chromium extension as optional exploration without current priority. No standalone webapp is planned.
+- Keep the product reading-first and local-first, with minimal dependencies and native website rendering wherever practical.
+- Prioritise independent site columns, persistent sessions, Bluesky timelines/lists/custom feeds, Reddit feeds, RSS/Atom, workspace organisation, layout options, performance, stability, and security.
+- Defer dedicated posting, commenting, reactions, and cross-posting until core product maturity and separate scope approval. Website-provided interactions remain available in WebViews. Dedicated posting is optional long-term work.
+- Do not introduce Android dependencies, extension infrastructure, synchronisation, or speculative cross-platform abstractions in Phase C.
+
 ## Phase A: Technical Feasibility Study
 
 - Define the product scope and constraints.
 - Compare Tauri, Wry, WebView2, and Electron using current stable release data.
 - Document profiles, login/session behavior, layouts, navigation, popups, OAuth, site compatibility, RSS, security, and deployment.
 - Present a recommendation, fallback order, and measurable PoC criteria.
-- **Exit gate:** Approved baseline. Approved on 2026-12-05; Phase C remains gated on Phase B review.
+- **Exit gate:** Approved baseline. Approved on 2026-12-05.
 
 ## Phase B: PoC Approval and Detailed Design
 
@@ -17,7 +27,7 @@
 - Specify security capabilities, benchmark method, technical spike sequence, and fallback triggers.
 
 **Deliverable:** [PHASE_B_DETAILED_DESIGN.md](PHASE_B_DETAILED_DESIGN.md)  
-**Exit gate:** User review and approval of the detailed design. Stop here until approved.
+**Exit gate:** Passed. Detailed design approved at commit `4fb947c`; Phase C has separate explicit approval.
 
 ## Phase C: Technical Spikes
 
@@ -25,7 +35,8 @@
 - Prove one-window native multi-WebView geometry and lifecycle.
 - Prove persistent shared and isolated WebView2 profiles.
 - Prove URL, popup, permission, and remote-content isolation policies.
-- Capture comparative Microsoft Edge baselines with identical pages and test conditions.
+- Run a reduced, reproducible performance baseline against both ordinary Edge tabs and simultaneously visible Edge windows, using identical pages and test conditions. Defer exhaustive benchmarking to Phase D.
+- After the security boundary passes, perform early Bluesky and Reddit compatibility smoke tests. Mark unavailable or unverified acceptance criteria as pending.
 
 **Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
 
@@ -45,4 +56,4 @@ Review reliability, site compatibility, runtime update burden, support expectati
 
 ## Change control
 
-The release snapshot in [TECHNOLOGY_COMPARISON.md](TECHNOLOGY_COMPARISON.md) is dated 2026-12-05. Refresh stable versions and vendor policy pages before Phase C, especially Tauri/Wry APIs, WebView2 runtime distribution, Electron supported releases, and OAuth/provider requirements.
+The release snapshot in [TECHNOLOGY_COMPARISON.md](TECHNOLOGY_COMPARISON.md) is dated 2026-12-05. Refresh stable versions and vendor policy pages before any dependency update, especially Tauri/Wry APIs, WebView2 runtime distribution, Electron supported releases, and OAuth/provider requirements.
