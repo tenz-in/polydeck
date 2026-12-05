@@ -1,6 +1,7 @@
 const status = document.querySelector("#status");
 const sites = ["site-a", "site-b", "site-c", "site-d"];
 let activeSite = 0;
+const recentlyClosedSites = [];
 
 function showStatus(message) {
   status.textContent = message;
@@ -46,8 +47,10 @@ function setActiveSite(index) {
 }
 
 document.querySelector("#close-site").addEventListener("click", async () => {
+  const closedSite = activeSite;
   try {
-    const next = await invoke("close_site", { site: sites[activeSite] });
+    const next = await invoke("close_site", { site: sites[closedSite] });
+    recentlyClosedSites.push(closedSite);
     setActiveSite(next);
     showStatus(`Closed native view; active site is now ${String.fromCharCode(65 + next)}.`);
   } catch (error) {
@@ -56,10 +59,17 @@ document.querySelector("#close-site").addEventListener("click", async () => {
 });
 
 document.querySelector("#restore-site").addEventListener("click", async () => {
+  const index = recentlyClosedSites.pop();
+  if (index === undefined) {
+    showStatus("No recently closed native view is available to restore.");
+    return;
+  }
   try {
-    await invoke("restore_site", { site: sites[activeSite] });
-    showStatus(`Restored native view ${String.fromCharCode(65 + activeSite)} with its stable profile.`);
+    await invoke("restore_site", { site: sites[index] });
+    setActiveSite(index);
+    showStatus(`Restored native view ${String.fromCharCode(65 + index)} with its stable profile.`);
   } catch (error) {
+    recentlyClosedSites.push(index);
     showStatus(`Restore failed: ${String(error)}`);
   }
 });

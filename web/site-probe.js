@@ -6,6 +6,51 @@ const peerSlots = profile === "shared" ? ["site-a", "site-b"] : ["site-c", "site
 const otherSlots = profile === "shared" ? ["site-c", "site-d"] : ["site-a", "site-b"];
 const storageResult = document.querySelector("#storage-result");
 const aclResult = document.querySelector("#acl-result");
+const runtimeProbeResult = document.querySelector("#runtime-probe-result");
+
+document.querySelector("#popup-probe").addEventListener("click", () => {
+  const popup = window.open("https://example.org/", "_blank");
+  if (popup === null) {
+    runtimeProbeResult.textContent = "OBSERVED: popup window was not returned; verify no native popup view appeared.";
+    runtimeProbeResult.className = "pending";
+  } else {
+    popup.close();
+    runtimeProbeResult.textContent = "FAIL: popup window was returned despite the native deny callback.";
+    runtimeProbeResult.className = "failure";
+  }
+});
+
+document.querySelector("#permission-probe").addEventListener("click", () => {
+  if (!navigator.geolocation) {
+    runtimeProbeResult.textContent = "PENDING: geolocation is unavailable in this WebView.";
+    runtimeProbeResult.className = "pending";
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    () => {
+      runtimeProbeResult.textContent = "FAIL: the location permission request was granted.";
+      runtimeProbeResult.className = "failure";
+    },
+    (error) => {
+      runtimeProbeResult.textContent = `OBSERVED: location request rejected (${error.message}); no permission was granted.`;
+      runtimeProbeResult.className = "success";
+    },
+  );
+});
+
+document.querySelector("#local-resource-probe").addEventListener("click", () => {
+  const original = window.location.href;
+  window.location.assign("file:///C:/polydeck-phase-c-file-probe-does-not-exist.txt");
+  window.setTimeout(() => {
+    if (window.location.href === original) {
+      runtimeProbeResult.textContent = "OBSERVED: local-file navigation did not replace the fixture page.";
+      runtimeProbeResult.className = "success";
+    } else {
+      runtimeProbeResult.textContent = "FAIL: the child navigated to a local file URL.";
+      runtimeProbeResult.className = "failure";
+    }
+  }, 250);
+});
 
 document.querySelector("#slot-badge").textContent = `${slot.toUpperCase()} · ${profile.toUpperCase()} PROFILE`;
 document.querySelector("#fixture-title").textContent = `Native child ${slot.toUpperCase()}`;

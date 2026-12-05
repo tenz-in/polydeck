@@ -20,6 +20,14 @@
         <output id="storage-result" aria-live="polite">Checking profile markers…</output>
         <output id="acl-result" aria-live="polite">Checking shell command boundary…</output>
       </section>
+      <section class="fixture-actions" aria-label="Native WebView interaction probes">
+        <label for="keyboard-probe">Keyboard input</label>
+        <input id="keyboard-probe" type="text" autocomplete="off" placeholder="Type to verify focused WebView input">
+        <button id="popup-probe" type="button">Request popup</button>
+        <button id="permission-probe" type="button">Request location permission</button>
+        <button id="local-resource-probe" type="button">Attempt local file navigation</button>
+        <output id="runtime-probe-result" aria-live="polite">Runtime probes have not been run.</output>
+      </section>
       <footer id="profile-note">This page is bundled only with the Phase C spike. It is not external site content.</footer>
     </main>
   </body>

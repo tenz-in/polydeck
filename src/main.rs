@@ -299,12 +299,10 @@ async fn restore_site(
     let snapshot = {
         let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
         layout.selected = index;
-        let slot = layout
-            .order
-            .iter()
-            .position(|site| *site == index)
-            .unwrap_or(index);
-        layout.visible_count = layout.visible_count.max(slot + 1);
+        let open_count = (0..SITE_COUNT)
+            .filter(|candidate| window.get_webview(&site_label(*candidate)).is_some())
+            .count();
+        layout.visible_count = open_count.clamp(1, SITE_COUNT);
         *layout
     };
     apply_layout(&window, snapshot).map_err(|error| error.to_string())
