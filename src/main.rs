@@ -238,6 +238,32 @@ fn add_test_site(
 })();"#,
         );
     }
+    if external_profile_probe_enabled() {
+        init.push_str(
+            r#";
+(() => {
+  if (location.protocol !== 'https:' || location.host === 'tauri.localhost') return;
+  const slot = window.__POLYDECK_SLOT__ || 'unknown';
+  const group = slot === 'site-a' || slot === 'site-b' ? 'shared' : 'isolated';
+  const key = `polydeck-phase-c-profile-marker-${window.__POLYDECK_BOOT_ID__ || 'run'}`;
+  const previous = localStorage.getItem(key);
+  const expected = previous === null ? (group === 'shared' ? 'first shared view' : 'isolated from shared')
+    : previous === group ? (group === 'shared' ? 'shared marker visible' : 'isolated marker visible')
+    : 'FAIL: marker leaked across profile groups';
+  localStorage.setItem(key, group);
+  const show = () => {
+    const report = document.createElement('pre');
+    report.id = 'polydeck-profile-isolation-probe-report';
+    report.setAttribute('role', 'status');
+    report.textContent = `EXTERNAL HTTPS PROFILE PROBE\n${slot} / ${group}\n${expected.startsWith('FAIL') ? expected : `PASS: ${expected}`}`;
+    report.style.cssText = 'position:fixed;z-index:2147483647;top:8px;left:8px;margin:0;padding:12px;background:#171d27;color:#c8f7d5;border:2px solid #58d68d;border-radius:8px;font:14px/1.5 monospace;white-space:pre-wrap;pointer-events:none';
+    (document.body || document.documentElement).appendChild(report);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
+  else show();
+})();"#,
+        );
+    }
     let builder = WebviewBuilder::new(&label, WebviewUrl::App("site-probe.html".into()))
         .use_https_scheme(true)
         .profile_identifier(profile_identifier(index))
@@ -265,6 +291,10 @@ fn new_boot_id() -> String {
 
 fn external_security_probe_enabled() -> bool {
     std::env::args().any(|arg| arg == "--phase-c-external-security-probe")
+}
+
+fn external_profile_probe_enabled() -> bool {
+    std::env::args().any(|arg| arg == "--phase-c-external-profile-probe")
 }
 
 fn shutdown_trace(event: &str) {
