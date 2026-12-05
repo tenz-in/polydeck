@@ -5,6 +5,9 @@ fn main() {
             "set_column_count",
             "select_site",
             "navigate_site",
+            "close_site",
+            "restore_site",
+            "move_site_to_first",
         ]));
     tauri_build::try_build(attributes).expect("Tauri build setup failed");
 }

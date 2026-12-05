@@ -6,7 +6,7 @@ use std::{
 };
 
 use tauri::{
-    App, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
+    LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
     webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuilder},
     window::WindowBuilder,
 };
@@ -19,6 +19,7 @@ const NARROW_WIDTH: f64 = 900.0;
 struct LayoutState {
     visible_count: usize,
     selected: usize,
+    order: [usize; SITE_COUNT],
 }
 
 fn site_label(index: usize) -> String {
@@ -68,6 +69,21 @@ fn site_index(label: &str) -> Option<usize> {
     (0..SITE_COUNT).find(|index| site_label(*index) == label)
 }
 
+fn move_site(order: &mut [usize; SITE_COUNT], index: usize, target: usize) -> bool {
+    let Some(current) = order.iter().position(|site| *site == index) else {
+        return false;
+    };
+    if target >= SITE_COUNT {
+        return false;
+    }
+    if current < target {
+        order[current..=target].rotate_left(1);
+    } else if current > target {
+        order[target..=current].rotate_right(1);
+    }
+    true
+}
+
 fn parse_site_url(value: &str) -> Result<url::Url, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.len() > 2048 {
@@ -99,7 +115,8 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
     let columns = state.visible_count.clamp(1, SITE_COUNT);
     let area_height = (client.height - SHELL_HEIGHT).max(1.0);
     let area_width = client.width.max(1.0);
-    for index in 0..SITE_COUNT {
+    for slot in 0..SITE_COUNT {
+        let index = state.order[slot];
         let Some(webview) = window.get_webview(&site_label(index)) else {
             continue;
         };
@@ -108,7 +125,7 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
         } else if columns == 1 {
             index == state.selected
         } else {
-            index < columns
+            slot < columns
         };
         if !visible {
             webview.hide()?;
@@ -119,9 +136,9 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
         } else {
             let width = area_width / columns as f64;
             (
-                index as f64 * width,
-                if index + 1 == columns {
-                    area_width - x_for(index, width)
+                slot as f64 * width,
+                if slot + 1 == columns {
+                    area_width - x_for(slot, width)
                 } else {
                     width
                 },
@@ -141,14 +158,11 @@ fn x_for(index: usize, width: f64) -> f64 {
 }
 
 fn add_test_site(
-    app: &mut App,
+    window: &Window,
     index: usize,
     profile_root: &PathBuf,
     boot_id: &str,
 ) -> tauri::Result<()> {
-    let window = app
-        .get_window("workspace")
-        .expect("workspace window exists");
     let label = site_label(index);
     let init =
         format!("window.__POLYDECK_SLOT__ = '{label}'; window.__POLYDECK_BOOT_ID__ = '{boot_id}';");
@@ -167,6 +181,14 @@ fn add_test_site(
         LogicalSize::new(1120.0, 686.0),
     )?;
     Ok(())
+}
+
+fn new_boot_id() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .to_string()
 }
 
 #[tauri::command]
@@ -202,8 +224,16 @@ fn select_site(
     }
     let snapshot = {
         let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        if window.get_webview(&site_label(index)).is_none() {
+            return Err("Site view is closed; restore it before selecting it.".into());
+        }
         layout.selected = index;
-        layout.visible_count = layout.visible_count.max(index + 1);
+        let slot = layout
+            .order
+            .iter()
+            .position(|site| *site == index)
+            .unwrap_or(index);
+        layout.visible_count = layout.visible_count.max(slot + 1);
         *layout
     };
     apply_layout(&window, snapshot).map_err(|error| error.to_string())?;
@@ -211,6 +241,91 @@ fn select_site(
         webview.set_focus().map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn close_site(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    site: String,
+) -> Result<usize, String> {
+    let index = site_index(&site).ok_or_else(|| "Unknown site column.".to_owned())?;
+    let order = state.lock().map_err(|_| "Layout state unavailable.")?.order;
+    let webview = window
+        .get_webview(&site)
+        .ok_or_else(|| "Site view is already closed.".to_owned())?;
+    webview.close().map_err(|error| error.to_string())?;
+
+    let next = order.iter().copied().find(|candidate| {
+        *candidate != index && window.get_webview(&site_label(*candidate)).is_some()
+    });
+    let open_count = order
+        .iter()
+        .filter(|candidate| {
+            **candidate != index && window.get_webview(&site_label(**candidate)).is_some()
+        })
+        .count();
+    let snapshot = {
+        let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        move_site(&mut layout.order, index, SITE_COUNT - 1);
+        if layout.selected == index
+            && let Some(next) = next
+        {
+            layout.selected = next;
+        }
+        layout.visible_count = layout.visible_count.min(open_count.max(1));
+        *layout
+    };
+    apply_layout(&window, snapshot).map_err(|error| error.to_string())?;
+    Ok(snapshot.selected)
+}
+
+#[tauri::command]
+async fn restore_site(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    site: String,
+) -> Result<(), String> {
+    let index = site_index(&site).ok_or_else(|| "Unknown site column.".to_owned())?;
+    if window.get_webview(&site).is_some() {
+        return Err("Site view is already open.".into());
+    }
+    let profile_root = std::env::current_dir()
+        .map_err(|error| error.to_string())?
+        .join("target/phase-c/webview-data");
+    fs::create_dir_all(&profile_root).map_err(|error| error.to_string())?;
+    add_test_site(&window, index, &profile_root, &new_boot_id())
+        .map_err(|error| error.to_string())?;
+    let snapshot = {
+        let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        layout.selected = index;
+        let slot = layout
+            .order
+            .iter()
+            .position(|site| *site == index)
+            .unwrap_or(index);
+        layout.visible_count = layout.visible_count.max(slot + 1);
+        *layout
+    };
+    apply_layout(&window, snapshot).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn move_site_to_first(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    index: usize,
+) -> Result<(), String> {
+    if index >= SITE_COUNT || window.get_webview(&site_label(index)).is_none() {
+        return Err("Open site column is required.".into());
+    }
+    let snapshot = {
+        let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        move_site(&mut layout.order, index, 0);
+        layout.selected = index;
+        *layout
+    };
+    apply_layout(&window, snapshot).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -232,6 +347,7 @@ fn main() {
     let layout_state = Arc::new(Mutex::new(LayoutState {
         visible_count: SITE_COUNT,
         selected: 0,
+        order: [0, 1, 2, 3],
     }));
     let setup_state = Arc::clone(&layout_state);
 
@@ -241,7 +357,10 @@ fn main() {
             shell_probe,
             set_column_count,
             select_site,
-            navigate_site
+            navigate_site,
+            close_site,
+            restore_site,
+            move_site_to_first
         ])
         .setup(move |app| {
             let window = WindowBuilder::new(app, "workspace")
@@ -263,13 +382,9 @@ fn main() {
             let profile_root: PathBuf =
                 std::env::current_dir()?.join("target/phase-c/webview-data");
             fs::create_dir_all(&profile_root)?;
-            let boot_id = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis()
-                .to_string();
+            let boot_id = new_boot_id();
             for index in 0..SITE_COUNT {
-                add_test_site(app, index, &profile_root, &boot_id)?;
+                add_test_site(&window, index, &profile_root, &boot_id)?;
             }
 
             let resize_window = window.clone();
@@ -282,6 +397,7 @@ fn main() {
                         .unwrap_or(LayoutState {
                             visible_count: 4,
                             selected: 0,
+                            order: [0, 1, 2, 3],
                         });
                     if let Err(error) = apply_layout(&resize_window, snapshot) {
                         eprintln!("resize layout failed: {error}");
@@ -345,5 +461,15 @@ mod tests {
         assert!(!is_test_fixture_url(
             &url::Url::parse("https://tauri.localhost/other.html").unwrap()
         ));
+    }
+
+    #[test]
+    fn site_reordering_moves_one_slot_without_losing_the_others() {
+        let mut order = [0, 1, 2, 3];
+        assert!(move_site(&mut order, 2, 0));
+        assert_eq!(order, [2, 0, 1, 3]);
+        assert!(move_site(&mut order, 2, 3));
+        assert_eq!(order, [0, 1, 3, 2]);
+        assert!(!move_site(&mut order, 4, 0));
     }
 }

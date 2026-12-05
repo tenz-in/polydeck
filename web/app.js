@@ -37,6 +37,42 @@ document.querySelectorAll("[data-site]").forEach((button) => {
   });
 });
 
+function setActiveSite(index) {
+  activeSite = index;
+  document.querySelectorAll("[data-site]").forEach((item) => {
+    item.classList.toggle("active", Number(item.dataset.site) === index);
+  });
+  document.querySelector("#active-label").textContent = String.fromCharCode(65 + index);
+}
+
+document.querySelector("#close-site").addEventListener("click", async () => {
+  try {
+    const next = await invoke("close_site", { site: sites[activeSite] });
+    setActiveSite(next);
+    showStatus(`Closed native view; active site is now ${String.fromCharCode(65 + next)}.`);
+  } catch (error) {
+    showStatus(`Close failed: ${String(error)}`);
+  }
+});
+
+document.querySelector("#restore-site").addEventListener("click", async () => {
+  try {
+    await invoke("restore_site", { site: sites[activeSite] });
+    showStatus(`Restored native view ${String.fromCharCode(65 + activeSite)} with its stable profile.`);
+  } catch (error) {
+    showStatus(`Restore failed: ${String(error)}`);
+  }
+});
+
+document.querySelector("#move-site-first").addEventListener("click", async () => {
+  try {
+    await invoke("move_site_to_first", { index: activeSite });
+    showStatus(`Moved site ${String.fromCharCode(65 + activeSite)} to the first column.`);
+  } catch (error) {
+    showStatus(`Reorder failed: ${String(error)}`);
+  }
+});
+
 document.querySelector("#navigate-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = document.querySelector("#address");

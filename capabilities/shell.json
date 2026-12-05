@@ -7,6 +7,9 @@
     "allow-shell-probe",
     "allow-set-column-count",
     "allow-select-site",
-    "allow-navigate-site"
+    "allow-navigate-site",
+    "allow-close-site",
+    "allow-restore-site",
+    "allow-move-site-to-first"
   ]
 }

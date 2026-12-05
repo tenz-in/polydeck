@@ -39,6 +39,7 @@ Screenshots of the shell navigation block and passing child-label ACL probe were
 - Two stable `profile_identifier` values and a shared data directory are applied: A/B share one profile identifier; C/D share another. A localStorage marker written by the test fixture was visible to its profile mate and invisible to the other pair. The marker remained after an application restart.
 - Each fixture reports that attempts to call all four registered shell commands were denied from the site label.
 - HTTP(S) destination parsing rejects malformed, credential-bearing, and non-HTTP(S) URLs. The shell's navigation guard accepts only the exact HTTPS `tauri.localhost` origin. The test-only child fixture exception is limited to the exact route and default port.
+- The spike now exposes shell-only close, async restore, and reorder-to-first controls for native children. Tauri 2.13.0 documents that `Window::add_child` can deadlock on Windows in synchronous commands or event handlers and recommends async commands or separate threads; `restore_site` is therefore async. [`Window::add_child`](https://docs.rs/tauri/2.13.0/tauri/window/struct.Window.html#method.add_child), [`WebviewBuilder`](https://docs.rs/tauri/2.13.0/tauri/webview/struct.WebviewBuilder.html#method.new), [`Webview::close`](https://docs.rs/tauri/2.13.0/tauri/webview/struct.Webview.html#method.close).
 
 ### C2 evidence and limits
 
@@ -50,7 +51,8 @@ Screenshots of the shell navigation block and passing child-label ACL probe were
 | Persistence across app restart | **PASS, storage only** | Same marker was observed after restarting the app. Authentication persistence remains pending. |
 | Site labels denied shell commands | **PASS, controlled fixture** | All four fixture pages display denial for every registered command. Repeat against a real external origin remains pending. |
 | Popup and permission denial | **CONFIGURED, runtime check pending** | `on_new_window` and `on_permission_request` return deny; an actual external popup/permission prompt was not exercised. |
-| Add/remove/reorder and repeated lifecycle | **PENDING** | The spike creates four children during setup and hides/shows them; it does not yet destroy/recreate or reorder child views. |
+| Add/remove/reorder implementation | **IMPLEMENTED, runtime pending** | Shell-only async close/restore commands and move-to-first reorder are implemented. Rust tests verify the order mutation; Windows runtime interaction could not be completed because an OS Security PIN dialog blocks CUA activation. No PIN was entered. |
+| Repeated create/destroy lifecycle | **PENDING** | Close/restore controls are present, but repeated native cycles have not been observed in the running WebView2 host. |
 | Responsive resize and DPI | **PARTIAL** | Resize callback is compiled and four-column geometry is visible; narrow-width/DPI tests were not captured as evidence. |
 
 Screenshots of the four-column fixture and profile/ACL results were captured in the review session. They are visible in the task conversation; the current capture path did not export image files into the repository.
@@ -64,7 +66,7 @@ The reduced run is a single short process-family snapshot, not a verified proces
 
 ## Remaining Phase C checks
 
-- Add/remove/reorder lifecycle, repeated view creation/destruction, resize/DPI/focus/z-order matrix.
+- Runtime close/restore/reorder cycles, repeated view creation/destruction, resize/DPI/focus/z-order matrix.
 - Cookie-based authentication sharing and persistence across restarts; OAuth behavior.
 - Redirect, scheme, popup, and new-permission runtime checks against controlled and external HTTPS origins.
 - Bluesky and Reddit anonymous smoke tests, then authenticated timeline/list/home-feed product tests only after Phase D authorization.
@@ -76,7 +78,7 @@ The reduced run is a single short process-family snapshot, not a verified proces
 
 | Technical GO outcome | Assessment |
 |---|---|
-| Native multi-WebView geometry and lifecycle work reliably | **PARTIAL** — four children render and the 1/2/4 geometry controls work; dynamic add/remove/reorder, repeat-cycle stability, and the full resize/focus matrix remain untested. |
+| Native multi-WebView geometry and lifecycle work reliably | **PARTIAL** — four children render and 1/2/4 geometry controls work; close/restore/reorder are implemented but runtime cycles, stability, and the full resize/focus matrix remain unverified. |
 | Shared and isolated browser profiles work correctly | **PARTIAL** — controlled localStorage markers show the intended sharing/isolation. Real browser authentication state has not been tested. |
 | Authentication persists across application restarts | **PENDING** — the fixture marker persists; no real login or cookie session was tested. |
 | Remote content is isolated from privileged capabilities | **PARTIAL** — shell-only command ACL and external shell navigation block passed locally; untrusted external-origin probes remain pending. |

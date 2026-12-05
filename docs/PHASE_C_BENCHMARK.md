@@ -26,7 +26,7 @@ The four-window measurement is retained as a process-family observation only; th
 
 ## Pending comparative measurements
 
-- One- and two-view cases: the current spike creates all four child WebViews at startup and only hides unused views, so a 1/2-column display state is not equivalent to one/two Edge tabs. Add/remove lifecycle work is needed first.
+- One- and two-view cases: the benchmark runner still launches all four children and compares a 1/2-column display state with Edge tabs. The spike now has close/restore controls, but they have not been exercised reliably in the native host or incorporated into the benchmark runner.
 - Cold/warm startup-to-interactive latency and responsiveness.
 - Reliable process-tree private memory, including every WebView2 renderer/GPU/network process.
 - Idle and active CPU. The initial CPU sampler returned unusable zero/negative deltas and was discarded.
