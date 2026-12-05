@@ -83,6 +83,31 @@ document.querySelector("#move-site-first").addEventListener("click", async () =>
   }
 });
 
+document.querySelector("#lifecycle-soak").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  if (button.disabled) return;
+  button.disabled = true;
+  const started = performance.now();
+  const withDeadline = (promise, label) => Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} exceeded 8 seconds (possible deadlock)`)), 8000)),
+  ]);
+  try {
+    for (let cycle = 1; cycle <= 25; cycle += 1) {
+      await withDeadline(invoke("close_site", { site: "site-d" }), `close cycle ${cycle}`);
+      await withDeadline(invoke("restore_site", { site: "site-d" }), `restore cycle ${cycle}`);
+      await withDeadline(invoke("move_site_to_first", { index: 3 }), `reorder D cycle ${cycle}`);
+      await withDeadline(invoke("move_site_to_first", { index: 0 }), `reorder A cycle ${cycle}`);
+      showStatus(`Lifecycle soak: ${cycle}/25 cycles passed.`);
+    }
+    showStatus(`PASS: 25 close/restore cycles and 50 reorder operations completed in ${(performance.now() - started).toFixed(0)} ms; all native calls returned before their 8 second deadlines.`);
+  } catch (error) {
+    showStatus(`FAIL: lifecycle soak stopped: ${String(error)}`);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector("#navigate-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = document.querySelector("#address");
