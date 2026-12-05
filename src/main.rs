@@ -57,6 +57,20 @@ fn is_test_fixture_url(url: &url::Url) -> bool {
 }
 
 fn get_profile_root() -> Result<PathBuf, String> {
+    if is_external_profile_probe_binary() {
+        let root = std::env::temp_dir().join("PolydeckPlus-PhaseC-ExternalProfile");
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        return Ok(root);
+    }
+    if let Some(root) = std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-c-test-profile-root")
+        .map(|pair| PathBuf::from(pair[1].clone()))
+    {
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        return Ok(root);
+    }
     let local_app_data = std::env::var_os("LOCALAPPDATA")
         .ok_or_else(|| "Windows LOCALAPPDATA is unavailable.".to_owned())?;
     let root = PathBuf::from(local_app_data)
@@ -264,7 +278,15 @@ fn add_test_site(
 })();"#,
         );
     }
-    let builder = WebviewBuilder::new(&label, WebviewUrl::App("site-probe.html".into()))
+    let initial_url = if external_profile_probe_enabled() {
+        WebviewUrl::External(
+            url::Url::parse("https://example.com/")
+                .expect("the controlled profile probe URL must be valid"),
+        )
+    } else {
+        WebviewUrl::App("site-probe.html".into())
+    };
+    let builder = WebviewBuilder::new(&label, initial_url)
         .use_https_scheme(true)
         .profile_identifier(profile_identifier(index))
         .data_directory(profile_root.clone())
@@ -295,6 +317,17 @@ fn external_security_probe_enabled() -> bool {
 
 fn external_profile_probe_enabled() -> bool {
     std::env::args().any(|arg| arg == "--phase-c-external-profile-probe")
+        || is_external_profile_probe_binary()
+}
+
+fn is_external_profile_probe_binary() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("polydeck-plus-external-profile-probe"))
 }
 
 fn shutdown_trace(event: &str) {
@@ -581,6 +614,13 @@ fn main() {
             tauri::RunEvent::Exit => shutdown_trace("run-exit"),
             _ => {}
         });
+
+    if is_external_profile_probe_binary()
+        && let Ok(profile_root) = get_profile_root()
+    {
+        fs::remove_dir_all(profile_root)
+            .expect("test-only profile cleanup failed after WebView shutdown");
+    }
 }
 
 #[cfg(test)]
