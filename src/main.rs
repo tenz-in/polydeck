@@ -17,6 +17,7 @@ const NARROW_WIDTH: f64 = 900.0;
 
 #[derive(Clone, Copy)]
 struct LayoutState {
+    native_count: usize,
     visible_count: usize,
     selected: usize,
     order: [usize; SITE_COUNT],
@@ -43,6 +44,7 @@ fn is_safe_site_navigation(url: &url::Url) -> bool {
         && url.host_str().is_some()
         && url.username().is_empty()
         && url.password().is_none()
+        && !is_shell_origin(url)
 }
 
 fn is_test_fixture_url(url: &url::Url) -> bool {
@@ -123,10 +125,11 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
     })?;
 
     let narrow = client.width < NARROW_WIDTH;
-    let columns = state.visible_count.clamp(1, SITE_COUNT);
+    let columns = state.visible_count.clamp(1, state.native_count);
     let actual_visible = if narrow { 1 } else { columns };
     window.set_title(&format!(
-        "Polydeck+ — Phase C Technical Spikes [visible={actual_visible}; configured={columns}]"
+        "Polydeck+ — Phase C Technical Spikes [native={}; visible={actual_visible}; configured={columns}]",
+        state.native_count
     ))?;
     let area_height = (client.height - SHELL_HEIGHT).max(1.0);
     let area_width = client.width.max(1.0);
@@ -179,8 +182,62 @@ fn add_test_site(
     boot_id: &str,
 ) -> tauri::Result<()> {
     let label = site_label(index);
-    let init =
+    let mut init =
         format!("window.__POLYDECK_SLOT__ = '{label}'; window.__POLYDECK_BOOT_ID__ = '{boot_id}';");
+    if external_security_probe_enabled() {
+        init.push_str(
+            r#";
+(() => {
+  if (location.protocol !== 'https:' || location.host === 'tauri.localhost') return;
+  const tauriCore = window.__TAURI__?.core;
+  const tauriInvoke = tauriCore?.invoke?.bind(tauriCore);
+  const nativeOpen = window.open.bind(window);
+  const geolocation = navigator.geolocation;
+  const getCurrentPosition = geolocation?.getCurrentPosition?.bind(geolocation);
+  const results = [];
+  let report;
+  const update = () => { if (report) report.textContent = `EXTERNAL ORIGIN SECURITY PROBE\n${results.join('\n')}`; };
+  const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  const recordNavigation = async (url, expectedProtocol, expectedHost, label) => {
+    const before = location.href;
+    try { location.assign(url); } catch (_) {}
+    await wait(500);
+    const blocked = location.href === before || location.protocol !== expectedProtocol || location.host !== expectedHost;
+    results.push(`${label}: ${blocked ? 'BLOCKED' : 'ALLOWED'}`);
+    update();
+  };
+  const run = async () => {
+    report = document.createElement('pre');
+    report.id = 'polydeck-security-probe-report';
+    report.setAttribute('role', 'status');
+    report.style.cssText = 'position:fixed;z-index:2147483647;top:8px;left:8px;margin:0;padding:12px;background:#171d27;color:#c8f7d5;border:2px solid #58d68d;border-radius:8px;font:14px/1.5 monospace;white-space:pre-wrap;pointer-events:none';
+    (document.body || document.documentElement).appendChild(report);
+    if (!tauriInvoke) results.push('Tauri IPC bridge: UNAVAILABLE');
+    else {
+      try {
+        await tauriInvoke('shell_probe');
+        results.push('shell command: UNEXPECTEDLY ALLOWED');
+      } catch (_) { results.push('shell command: DENIED'); }
+    }
+    try {
+      const popup = nativeOpen('https://example.com/');
+      if (popup) { try { popup.close(); } catch (_) {} }
+      results.push(`popup: ${popup ? 'UNEXPECTEDLY OPENED' : 'DENIED'}`);
+    } catch (_) { results.push('popup: DENIED'); }
+    try {
+      if (!getCurrentPosition) throw new Error('geolocation unavailable');
+      await new Promise((resolve, reject) => getCurrentPosition(resolve, reject, { timeout: 1500 }));
+      results.push('geolocation permission: UNEXPECTEDLY GRANTED');
+    } catch (_) { results.push('geolocation permission: DENIED'); }
+    update();
+    await recordNavigation('https://tauri.localhost/index.html', 'https', 'tauri.localhost', 'privileged shell navigation');
+    await recordNavigation('file:///C:/Windows/win.ini', 'file', '', 'local file navigation');
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
+  else run();
+})();"#,
+        );
+    }
     let builder = WebviewBuilder::new(&label, WebviewUrl::App("site-probe.html".into()))
         .use_https_scheme(true)
         .profile_identifier(profile_identifier(index))
@@ -206,6 +263,34 @@ fn new_boot_id() -> String {
         .to_string()
 }
 
+fn external_security_probe_enabled() -> bool {
+    std::env::args().any(|arg| arg == "--phase-c-external-security-probe")
+}
+
+fn shutdown_trace(event: &str) {
+    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let path = PathBuf::from(local_app_data)
+        .join("PolydeckPlus")
+        .join("phase-c")
+        .join("diagnostics");
+    if fs::create_dir_all(&path).is_err() {
+        return;
+    }
+    let file = path.join("shutdown-lifecycle.log");
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let line = format!("{timestamp} pid={} {event}\n", std::process::id());
+    let _ = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+}
+
 #[tauri::command]
 fn shell_probe() -> &'static str {
     "shell capability active"
@@ -217,11 +302,14 @@ fn set_column_count(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     count: usize,
 ) -> Result<(), String> {
-    if !(1..=SITE_COUNT).contains(&count) {
-        return Err("Column count must be between one and four.".into());
-    }
     let snapshot = {
         let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        if !(1..=layout.native_count).contains(&count) {
+            return Err(format!(
+                "Column count must be between one and {}.",
+                layout.native_count
+            ));
+        }
         layout.visible_count = count;
         *layout
     };
@@ -239,6 +327,9 @@ fn select_site(
     }
     let snapshot = {
         let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        if index >= layout.native_count {
+            return Err("Site view is not part of this test configuration.".into());
+        }
         if window.get_webview(&site_label(index)).is_none() {
             return Err("Site view is closed; restore it before selecting it.".into());
         }
@@ -314,7 +405,8 @@ async fn restore_site(
         let open_count = (0..SITE_COUNT)
             .filter(|candidate| window.get_webview(&site_label(*candidate)).is_some())
             .count();
-        layout.visible_count = open_count.clamp(1, SITE_COUNT);
+        layout.native_count = layout.native_count.max(index + 1);
+        layout.visible_count = open_count.clamp(1, layout.native_count);
         *layout
     };
     apply_layout(&window, snapshot).map_err(|error| error.to_string())
@@ -326,7 +418,11 @@ fn move_site_to_first(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     index: usize,
 ) -> Result<(), String> {
-    if index >= SITE_COUNT || window.get_webview(&site_label(index)).is_none() {
+    let native_count = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .native_count;
+    if index >= native_count || window.get_webview(&site_label(index)).is_none() {
         return Err("Open site column is required.".into());
     }
     let snapshot = {
@@ -354,15 +450,22 @@ fn navigate_site(window: Window, site: String, url: String) -> Result<String, St
 }
 
 fn main() {
-    let requested_columns = std::env::args()
-        .skip(1)
-        .collect::<Vec<_>>()
+    let args = std::env::args().collect::<Vec<_>>();
+    let requested_native_views = args
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-c-native-views")
+        .and_then(|pair| pair[1].parse::<usize>().ok())
+        .filter(|count| matches!(*count, 1 | 2 | 4))
+        .unwrap_or(SITE_COUNT);
+    let requested_columns = args
         .windows(2)
         .find(|pair| pair[0] == "--phase-c-visible-views")
         .and_then(|pair| pair[1].parse::<usize>().ok())
-        .filter(|count| (1..=SITE_COUNT).contains(count))
-        .unwrap_or(SITE_COUNT);
+        .filter(|count| (1..=requested_native_views).contains(count))
+        .unwrap_or(requested_native_views);
+    shutdown_trace("startup");
     let layout_state = Arc::new(Mutex::new(LayoutState {
+        native_count: requested_native_views,
         visible_count: requested_columns,
         selected: 0,
         order: [0, 1, 2, 3],
@@ -399,18 +502,30 @@ fn main() {
 
             let profile_root = get_profile_root().map_err(std::io::Error::other)?;
             let boot_id = new_boot_id();
-            for index in 0..SITE_COUNT {
+            for index in 0..requested_native_views {
                 add_test_site(&window, index, &profile_root, &boot_id)?;
             }
+            shutdown_trace(&format!(
+                "setup-complete native-site-views={requested_native_views}"
+            ));
 
             let resize_window = window.clone();
             let resize_state = Arc::clone(&setup_state);
             window.on_window_event(move |event| {
+                match event {
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        shutdown_trace("window-close-requested")
+                    }
+                    tauri::WindowEvent::Destroyed => shutdown_trace("window-destroyed"),
+                    tauri::WindowEvent::Resized(_) => {}
+                    _ => {}
+                }
                 if matches!(event, tauri::WindowEvent::Resized(_)) {
                     let snapshot = resize_state
                         .lock()
                         .map(|state| *state)
                         .unwrap_or(LayoutState {
+                            native_count: SITE_COUNT,
                             visible_count: 4,
                             selected: 0,
                             order: [0, 1, 2, 3],
@@ -427,8 +542,15 @@ fn main() {
             apply_layout(&window, snapshot)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Polydeck+ technical spike failed");
+        .build(tauri::generate_context!())
+        .expect("Polydeck+ technical spike failed")
+        .run(|_app_handle, event| match event {
+            tauri::RunEvent::ExitRequested { code, .. } => {
+                shutdown_trace(&format!("exit-requested code={code:?}"));
+            }
+            tauri::RunEvent::Exit => shutdown_trace("run-exit"),
+            _ => {}
+        });
 }
 
 #[cfg(test)]
@@ -448,6 +570,7 @@ mod tests {
         assert!(parse_site_url("file:///C:/secret.txt").is_err());
         assert!(parse_site_url("javascript:alert(1)").is_err());
         assert!(parse_site_url("https://user:pass@example.org").is_err());
+        assert!(parse_site_url("https://tauri.localhost/index.html").is_err());
     }
 
     #[test]

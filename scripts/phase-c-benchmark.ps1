@@ -2,7 +2,9 @@ param(
     [int]$SettledSeconds = 8,
     [int]$SampleSeconds = 12,
     [int]$Trials = 3,
-    [switch]$SkipEdge
+    [switch]$SkipEdge,
+    [string]$AppPath = '',
+    [int[]]$ViewCounts = @(1, 2, 4)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,12 +19,15 @@ public static class PhaseCWindowCheck {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-    [DllImport("user32.dll", SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 }
 '@
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$app = (Resolve-Path (Join-Path $root 'target\debug\polydeck-plus.exe')).Path
+$appCandidate = if ($AppPath) { $AppPath } else { Join-Path $root 'target\debug\polydeck-plus.exe' }
+$app = (Resolve-Path $appCandidate).Path
 $edgeCandidates = @(
     'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
     'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
@@ -34,7 +39,23 @@ $summaryPath = Join-Path $evidence 'phase-c-benchmark.csv'
 $rawPath = Join-Path $evidence 'phase-c-benchmark-processes.csv'
 $runRows = [System.Collections.Generic.List[object]]::new()
 $sampleRows = [System.Collections.Generic.List[object]]::new()
-$testRoot = Join-Path $root 'target\phase-c-benchmark'
+$pidAliases = [System.Collections.Generic.Dictionary[int,string]]::new()
+$nextPidAlias = 1
+$testRoot = Join-Path $env:LOCALAPPDATA 'PolydeckPlus\phase-c\benchmark-profiles'
+$benchmarkRunId = [guid]::NewGuid().ToString('N')
+
+function Get-EvidencePidAlias([int]$Id) {
+    if (-not $pidAliases.ContainsKey($Id)) {
+        $script:pidAliases[$Id] = ('P{0:D3}' -f $script:nextPidAlias)
+        $script:nextPidAlias++
+    }
+    $pidAliases[$Id]
+}
+
+function Convert-EvidencePidList([string]$Ids) {
+    if ([string]::IsNullOrWhiteSpace($Ids)) { return '' }
+    (@($Ids -split ';' | ForEach-Object { Get-EvidencePidAlias ([int]$_) }) -join ';')
+}
 
 function Get-ProcessInventory {
     @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate, WorkingSetSize, PrivatePageCount)
@@ -42,10 +63,14 @@ function Get-ProcessInventory {
 
 function Get-Tree([int[]]$Roots, $Inventory) {
     $ids = [System.Collections.Generic.HashSet[int]]::new()
+    $rootRows = @($Inventory | Where-Object { [int]$_.ProcessId -in $Roots })
+    if ($rootRows.Count -ne $Roots.Count) { throw 'Invalid process attribution: at least one verified root is missing from the process inventory.' }
+    $earliestRoot = ($rootRows | ForEach-Object { [datetime]$_.CreationDate } | Measure-Object -Minimum).Minimum
     foreach ($id in $Roots) { [void]$ids.Add($id) }
     do {
         $changed = $false
         foreach ($process in $Inventory) {
+            if ([datetime]$process.CreationDate -lt $earliestRoot) { continue }
             if ($ids.Contains([int]$process.ParentProcessId) -and $ids.Add([int]$process.ProcessId)) { $changed = $true }
         }
     } while ($changed)
@@ -61,17 +86,141 @@ function Assert-Root([int]$Id, [string]$ExpectedPath, $Inventory) {
     }
 }
 
+function Get-EdgePageTargets([int]$Port) {
+    $version = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/version" -TimeoutSec 3
+    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+    try {
+        [void]$socket.ConnectAsync([uri]$version.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $request = [pscustomobject]@{ id=90; method='Target.getTargets'; params=[pscustomobject]@{} }
+        $message = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress -Depth 5))
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 8192
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $json = [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count)
+            $response = $json | ConvertFrom-Json
+        } while ($response.id -ne $request.id)
+        if ($response.error) { throw 'Edge DevTools could not list its page targets.' }
+        @($response.result.targetInfos | Where-Object { $_.type -eq 'page' })
+    } finally {
+        if ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+            try { $socket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'done', [Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
+        }
+        $socket.Dispose()
+    }
+}
+
 function Wait-ForEdgeTargets([int]$Port, [int]$Expected) {
     $until = (Get-Date).AddSeconds(40)
+    $lastCount = 0
     do {
-        try {
-            $pages = @(Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/list" -TimeoutSec 2 |
-                Where-Object { $_.type -eq 'page' })
-            if ($pages.Count -eq $Expected) { return $pages }
-        } catch { }
+        $pages = @()
+        try { $pages = @(Get-EdgePageTargets $Port) } catch { }
+        $lastCount = $pages.Count
+        if ($pages.Count -eq $Expected) { return $pages }
+        if ($pages.Count -gt $Expected) {
+            $details = ($pages | ForEach-Object { "type=$($_.type); title=$($_.title); url=$($_.url); id=$($_.targetId)" }) -join ' | '
+            throw "Invalid Edge benchmark: expected $Expected page targets on port $Port; found $($pages.Count): $details"
+        }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $until)
-    throw "Invalid Edge benchmark: DevTools did not report exactly $Expected page targets on port $Port."
+    throw "Invalid Edge benchmark: DevTools reported $lastCount page targets on port $Port; expected $Expected."
+}
+
+function New-EdgePageTarget([int]$Port, [string]$Url, [int]$RequestId, [bool]$NewWindow = $false) {
+    $version = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/version" -TimeoutSec 3
+    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+    try {
+        [void]$socket.ConnectAsync([uri]$version.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $request = [pscustomobject]@{ id=$RequestId; method='Target.createTarget'; params=[pscustomobject]@{ url=$Url; newWindow=$NewWindow } }
+        $message = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress -Depth 5))
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 8192
+        do {
+            $response = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $json = [Text.Encoding]::UTF8.GetString($buffer, 0, $response.Count)
+            $result = $json | ConvertFrom-Json
+        } while ($result.id -ne $RequestId)
+        if ($result.error -or !$result.result.targetId) { throw 'Edge DevTools did not create the requested tab.' }
+        $result.result.targetId
+    } finally {
+        if ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+            try { $socket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'done', [Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
+        }
+        $socket.Dispose()
+    }
+}
+
+function Navigate-EdgePageTarget([int]$Port, [string]$TargetId, [string]$Url, [int]$RequestId) {
+    $version = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/version" -TimeoutSec 3
+    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+    try {
+        [void]$socket.ConnectAsync([uri]$version.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $attach = [pscustomobject]@{ id=$RequestId; method='Target.attachToTarget'; params=[pscustomobject]@{ targetId=$TargetId; flatten=$true } }
+        $message = [Text.Encoding]::UTF8.GetBytes(($attach | ConvertTo-Json -Compress -Depth 5))
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 8192
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $response = [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count) | ConvertFrom-Json
+        } while ($response.id -ne $RequestId)
+        if ($response.error -or !$response.result.sessionId) { throw 'Edge DevTools could not attach to the isolated startup page.' }
+        $navigate = [pscustomobject]@{ id=($RequestId + 1); method='Page.navigate'; params=[pscustomobject]@{ url=$Url }; sessionId=$response.result.sessionId }
+        $message = [Text.Encoding]::UTF8.GetBytes(($navigate | ConvertTo-Json -Compress -Depth 5))
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $response = [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count) | ConvertFrom-Json
+        } while ($response.id -ne ($RequestId + 1))
+        if ($response.error) { throw 'Edge DevTools could not navigate the isolated startup page to the controlled fixture.' }
+    } finally {
+        if ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+            try { $socket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'done', [Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
+        }
+        $socket.Dispose()
+    }
+}
+
+function Close-EdgePageTarget([int]$Port, [string]$TargetId, [int]$RequestId) {
+    $version = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/version" -TimeoutSec 3
+    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+    try {
+        [void]$socket.ConnectAsync([uri]$version.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $request = [pscustomobject]@{ id=$RequestId; method='Target.closeTarget'; params=[pscustomobject]@{ targetId=$TargetId } }
+        $message = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress -Depth 5))
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $buffer = New-Object byte[] 8192
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+            $json = [Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count)
+            $response = $json | ConvertFrom-Json
+        } while ($response.id -ne $RequestId)
+        if ($response.error -or $response.result.success -eq $false) { throw 'Edge DevTools could not close an extra test tab.' }
+    } finally {
+        if ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+            try { $socket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'done', [Threading.CancellationToken]::None).GetAwaiter().GetResult() } catch { }
+        }
+        $socket.Dispose()
+    }
+}
+
+function Set-EdgePageTargets([int]$Port, [int]$Expected, [string]$FixtureUrl) {
+    $pages = @(Get-EdgePageTargets $Port)
+    $fixturePages = @($pages | Where-Object { $_.url -like '*site-probe.html*' })
+    if ($fixturePages.Count -eq 0) { throw 'Invalid Edge benchmark: no controlled fixture tab was created.' }
+    $keep = [string]$fixturePages[0].targetId
+    $requestId = 100
+    foreach ($page in $pages) {
+        if ([string]$page.targetId -ne $keep) {
+            Close-EdgePageTarget $Port ([string]$page.targetId) $requestId
+            $requestId++
+        }
+    }
+    for ($i = 1; $i -lt $Expected; $i++) {
+        [void](New-EdgePageTarget $Port "$FixtureUrl#polydeck-view-$i" $requestId)
+        $requestId++
+    }
+    Wait-ForEdgeTargets $Port $Expected
 }
 
 function Get-EdgeBrowserRoot([int]$Port, $Inventory) {
@@ -105,9 +254,9 @@ function Get-VisibleFamilyWindows([int[]]$ProcessIds) {
     @($found)
 }
 
-function Close-FamilyWindowsGracefully([int[]]$ProcessIds) {
+function Close-RootWindowsGracefully([int[]]$RootPids) {
     $ids = [System.Collections.Generic.HashSet[int]]::new()
-    foreach ($id in $ProcessIds) { [void]$ids.Add([int]$id) }
+    foreach ($id in $RootPids) { [void]$ids.Add([int]$id) }
     $handles = [System.Collections.Generic.List[IntPtr]]::new()
     $callback = [PhaseCWindowCheck+EnumWindowsProc]{
         param([IntPtr]$handle, [IntPtr]$unused)
@@ -118,8 +267,23 @@ function Close-FamilyWindowsGracefully([int[]]$ProcessIds) {
     }
     [void][PhaseCWindowCheck]::EnumWindows($callback, [IntPtr]::Zero)
     foreach ($handle in $handles) {
-        $result = [IntPtr]::Zero
-        [void][PhaseCWindowCheck]::SendMessageTimeout($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero, 0x0002, 5000, [ref]$result)
+        if (-not [PhaseCWindowCheck]::IsWindowVisible($handle)) { continue }
+        $owner = [uint32]0
+        [void][PhaseCWindowCheck]::GetWindowThreadProcessId($handle, [ref]$owner)
+        if (-not $ids.Contains([int]$owner)) { throw 'Refusing to send keyboard input to a window outside the benchmark process family.' }
+        if (-not [PhaseCWindowCheck]::SetForegroundWindow($handle)) { throw "Could not focus owned benchmark window for Alt+F4 (PID $owner)." }
+        Start-Sleep -Milliseconds 250
+        $foreground = [PhaseCWindowCheck]::GetForegroundWindow()
+        $foregroundOwner = [uint32]0
+        if ($foreground -ne [IntPtr]::Zero) { [void][PhaseCWindowCheck]::GetWindowThreadProcessId($foreground, [ref]$foregroundOwner) }
+        if (-not $ids.Contains([int]$foregroundOwner)) { throw 'Refusing Alt+F4 because the foreground window is not owned by the benchmark process family.' }
+        # Send a real Alt+F4 key sequence to the verified foreground app window.
+        [PhaseCWindowCheck]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+        [PhaseCWindowCheck]::keybd_event(0x73, 0, 0, [UIntPtr]::Zero)
+        [PhaseCWindowCheck]::keybd_event(0x73, 0, 2, [UIntPtr]::Zero)
+        [PhaseCWindowCheck]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 250
+        break
     }
 }
 
@@ -141,7 +305,7 @@ function Close-EdgeRootGracefully([int]$RootPid, $Inventory) {
 }
 
 function Start-Polydeck([int]$Views) {
-    $owned = Start-Process -FilePath $app -ArgumentList @('--phase-c-visible-views', "$Views") -WorkingDirectory $root -PassThru
+    $owned = Start-Process -FilePath $app -ArgumentList @('--phase-c-native-views', "$Views", '--phase-c-visible-views', "$Views") -WorkingDirectory $root -PassThru
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $until = (Get-Date).AddSeconds(40)
     do {
@@ -150,7 +314,7 @@ function Start-Polydeck([int]$Views) {
         Assert-Root $owned.Id $app $inventory
         $process = Get-Process -Id $owned.Id -ErrorAction Stop
         $title = $process.MainWindowTitle
-        if ($title -match "\[visible=$Views; configured=$Views\]") {
+        if ($title -match "\[native=$Views; visible=$Views; configured=$Views\]") {
             $timer.Stop()
             return [pscustomobject]@{ Roots = @($owned.Id); LauncherPid = $owned.Id; LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = $title }
         }
@@ -159,22 +323,45 @@ function Start-Polydeck([int]$Views) {
 }
 
 function Start-EdgeTabs([int]$Views, [string]$Tag) {
-    $profile = Join-Path $testRoot "edge-tabs-$Tag"
+    $profile = Join-Path $testRoot "edge-tabs-$benchmarkRunId-$Tag"
     $port = 24000 + (Get-Random -Minimum 1 -Maximum 1000)
-    $urls = @(); for ($i = 0; $i -lt $Views; $i++) { $urls += $fixture }
     $arguments = @(
-        "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--new-window'
-    ) + $urls
+        "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--disable-features=msEdgeFirstRunExperience', '--no-startup-window'
+    )
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $launcher = Start-Process -FilePath $edge -ArgumentList $arguments -WorkingDirectory $root -PassThru
     try {
+        $until = (Get-Date).AddSeconds(30)
+        do {
+            $inventory = Get-ProcessInventory
+            $browser = @($inventory | Where-Object {
+                $_.Name -eq 'msedge.exe' -and $_.ExecutablePath -and
+                [IO.Path]::GetFullPath($_.ExecutablePath) -ieq [IO.Path]::GetFullPath($edge) -and
+                $_.CommandLine -match "--remote-debugging-port=$port(?:\s|$)" -and $_.CommandLine -notmatch '--type='
+            }) | Select-Object -First 1
+            if ($browser) { break }
+            Start-Sleep -Milliseconds 250
+        } while ((Get-Date) -lt $until)
+        if (!$browser) { throw "Invalid Edge benchmark: browser root for port $port did not start." }
+        $startupPages = @(Get-EdgePageTargets $port | Where-Object { $_.targetId })
+        if ($startupPages.Count -gt 0) {
+            Navigate-EdgePageTarget $port ([string]$startupPages[0].targetId) "$fixture#polydeck-view-0" 100
+        } else {
+            [void](New-EdgePageTarget $port "$fixture#polydeck-view-0" 100 $true)
+        }
+        for ($i = 1; $i -lt $Views; $i++) {
+            [void](New-EdgePageTarget $port "$fixture#polydeck-view-$i" (100 + $i) $false)
+        }
         $pages = Wait-ForEdgeTargets $port $Views
         $inventory = Get-ProcessInventory
         $browser = Get-EdgeBrowserRoot $port $inventory
         Assert-Root ([int]$browser.ProcessId) $edge $inventory
         $tree = @(Get-Tree @([int]$browser.ProcessId) $inventory)
+        $familyIds = @($tree | ForEach-Object { [int]$_.ProcessId })
+        $windows = @(Get-VisibleFamilyWindows $familyIds)
+        if ($windows.Count -ne 1) { throw "Invalid Edge tab benchmark: expected one visible browser window; found $($windows.Count)." }
         $timer.Stop()
-        [pscustomobject]@{ Roots = @([int]$browser.ProcessId); LauncherPid = $launcher.Id; LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = "verified Edge browser process=$($browser.ProcessId); CDP page targets=$($pages.Count); one browser window; port=$port"; Port = $port; TargetCount = $pages.Count }
+        [pscustomobject]@{ Roots = @([int]$browser.ProcessId); LauncherPid = $launcher.Id; LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = "verified Edge browser process=$($browser.ProcessId); CDP page targets=$($pages.Count); visible windows=$($windows.Count); port=$port"; Port = $port; TargetCount = $pages.Count }
     } catch {
         $inventory = Get-ProcessInventory
         $browser = @($inventory | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -match "--remote-debugging-port=$Port(?:\s|$)" -and $_.CommandLine -notmatch '--type=' }) | Select-Object -First 1
@@ -190,13 +377,31 @@ function Start-EdgeWindows([int]$Views, [string]$Tag) {
     $positions = @('0,0','960,0','0,600','960,600')
     $total = [Diagnostics.Stopwatch]::StartNew()
     for ($i = 0; $i -lt $Views; $i++) {
-        $profile = Join-Path $testRoot "edge-window-$Tag-$i"
+        $profile = Join-Path $testRoot "edge-window-$benchmarkRunId-$Tag-$i"
         $port = 25000 + $i + (Get-Random -Minimum 1 -Maximum 1000)
         $proc = Start-Process -FilePath $edge -ArgumentList @(
-            "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--new-window',
-            "--window-position=$($positions[$i])", '--window-size=960,600', $fixture
+            "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--disable-features=msEdgeFirstRunExperience', '--no-startup-window',
+            "--window-position=$($positions[$i])", '--window-size=960,600'
         ) -WorkingDirectory $root -PassThru
         $launchers.Add($proc.Id); $ports.Add($port)
+        $until = (Get-Date).AddSeconds(30)
+        do {
+            $inventory = Get-ProcessInventory
+            $browser = @($inventory | Where-Object {
+                $_.Name -eq 'msedge.exe' -and $_.ExecutablePath -and
+                [IO.Path]::GetFullPath($_.ExecutablePath) -ieq [IO.Path]::GetFullPath($edge) -and
+                $_.CommandLine -match "--remote-debugging-port=$port(?:\s|$)" -and $_.CommandLine -notmatch '--type='
+            }) | Select-Object -First 1
+            if ($browser) { break }
+            Start-Sleep -Milliseconds 250
+        } while ((Get-Date) -lt $until)
+        if (!$browser) { throw "Invalid Edge benchmark: browser root for port $port did not start." }
+        $startupPages = @(Get-EdgePageTargets $port | Where-Object { $_.targetId })
+        if ($startupPages.Count -gt 0) {
+            Navigate-EdgePageTarget $port ([string]$startupPages[0].targetId) "$fixture#polydeck-window-$i" (200 + $i)
+        } else {
+            [void](New-EdgePageTarget $port "$fixture#polydeck-window-$i" (200 + $i) $true)
+        }
         [void](Wait-ForEdgeTargets $port 1)
         $inventory = Get-ProcessInventory
         $browser = Get-EdgeBrowserRoot $port $inventory
@@ -217,27 +422,29 @@ function Start-EdgeWindows([int]$Views, [string]$Tag) {
     [pscustomobject]@{ Roots = @($roots); LauncherPids = @($launchers); LaunchMs = $total.Elapsed.TotalMilliseconds; Title = "verified visible, unminimized Edge windows=$($windows.Count); CDP pages=1 per window; $geometry"; Ports = @($ports); TargetCount = $Views; Windows = $windows }
 }
 
-function Close-OwnedRoots([int[]]$Roots) {
+function Close-OwnedRoots([int[]]$Roots, [switch]$RequireRunExit) {
     $inventory = Get-ProcessInventory
     $ownedTree = @(Get-Tree $Roots $inventory)
     $ownedIds = @($ownedTree | ForEach-Object { [int]$_.ProcessId })
     foreach ($id in $Roots) { Close-EdgeRootGracefully $id $inventory }
-    Close-FamilyWindowsGracefully $ownedIds
-    $windows = @(Get-VisibleFamilyWindows $ownedIds)
-    $windowOwners = @($windows | Select-Object -ExpandProperty pid -Unique)
-    foreach ($id in $windowOwners) {
-        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($process) { [void]$process.CloseMainWindow() }
-    }
-    foreach ($id in $Roots) {
-        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($process -and $process.MainWindowHandle -ne 0) { [void]$process.CloseMainWindow() }
-    }
+    # Close only the tested application's own top-level windows. Sending WM_CLOSE
+    # to WebView2/Edge descendants first can tear down their controllers out of
+    # order and leave the host event loop waiting after the parent window is gone.
+    Close-RootWindowsGracefully $Roots
     # WebView2 descendants can take longer than the app window to shut down.
     $deadline = (Get-Date).AddSeconds(30)
     do {
         $alive = @($ownedIds | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-        if ($alive.Count -eq 0) { return }
+        if ($alive.Count -eq 0) {
+            if ($RequireRunExit) {
+                $tracePath = Join-Path $env:LOCALAPPDATA 'PolydeckPlus\phase-c\diagnostics\shutdown-lifecycle.log'
+                $tracePattern = "pid=$($Roots[0]) run-exit(?:\s|$)"
+                if (!(Test-Path $tracePath) -or !(Select-String -Path $tracePath -Pattern $tracePattern -Quiet)) {
+                    throw "App process exited without a matching Tauri RunEvent::Exit trace for root PID $($Roots[0])."
+                }
+            }
+            return
+        }
         Start-Sleep -Milliseconds 250
     } while ((Get-Date) -lt $deadline)
     throw "Graceful benchmark cleanup failed for owned process-family PID(s): $($alive -join ', '). No forced termination was attempted."
@@ -301,7 +508,7 @@ function Measure-Run([string]$Scenario, [int]$Views, [int]$Trial, $Started, [str
         start_private_bytes=[long]$startMemory; end_private_bytes=[long]$endMemory; memory_growth_bytes=[long]($endMemory-$startMemory)
         avg_working_set_bytes=[long](($allSamples | ForEach-Object working | Measure-Object -Average).Average)
         avg_cpu_percent_all_cores=[Math]::Round($cpuPercent,3); avg_tree_process_count=[Math]::Round((($allSamples | ForEach-Object count | Measure-Object -Average).Average),2)
-        process_cleanup_verified=$false
+        process_cleanup_verified=$false; run_exit_event_verified='not-applicable'
         attribution='Root PID executable path verified; recursive parent-child process tree; local DevTools port identifies Edge browser roots; command lines and machine paths are redacted from repository evidence.'
     })
 }
@@ -309,18 +516,19 @@ function Measure-Run([string]$Scenario, [int]$Views, [int]$Trial, $Started, [str
 if (!(Test-Path $app)) { throw 'Build the app first.' }
 if (!$SkipEdge -and !$edge) { throw 'Microsoft Edge executable was not found in either standard Program Files location.' }
 if ($SettledSeconds -lt 1 -or $SampleSeconds -lt 3 -or $Trials -lt 1) { throw 'Use at least 1 settled second, 3 sampled seconds, and 1 trial.' }
+if ($ViewCounts.Count -eq 0 -or @($ViewCounts | Where-Object { $_ -notin @(1,2,4) }).Count -gt 0) { throw 'ViewCounts may contain only 1, 2, or 4.' }
 $existingApp = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath) -ieq $app })
 if ($existingApp.Count -gt 0) { throw "Close the existing Polydeck+ window before benchmarking; found verified PID(s): $(($existingApp.ProcessId) -join ', ')." }
 New-Item -ItemType Directory -Force -Path $evidence, $testRoot | Out-Null
 $runtime = Get-Item $app
 $runtimeVersion = (Get-Item (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application\msedgewebview2.exe') -ErrorAction SilentlyContinue).VersionInfo.FileVersion
 try {
-foreach ($views in @(1,2,4)) {
+foreach ($views in $ViewCounts) {
     foreach ($trial in 1..$Trials) {
         $tag = "v$views-t$trial"
         $poly = Start-Polydeck $views
         try { Measure-Run "Polydeck-$views-views" $views $trial $poly 'Polydeck' }
-        finally { Close-OwnedRoots $poly.Roots; if ($runRows.Count -gt 0 -and $runRows[-1].scenario -eq "Polydeck-$views-views") { $runRows[-1].process_cleanup_verified = $true } }
+        finally { Close-OwnedRoots $poly.Roots -RequireRunExit; if ($runRows.Count -gt 0 -and $runRows[-1].scenario -eq "Polydeck-$views-views") { $runRows[-1].process_cleanup_verified = $true; $runRows[-1].run_exit_event_verified = $true } }
         if (!$SkipEdge) {
             $edgeTabs = Start-EdgeTabs $views $tag
             try { Measure-Run "Edge-$views-ordinary-tabs" $views $trial $edgeTabs 'Edge' }
@@ -334,6 +542,17 @@ foreach ($views in @(1,2,4)) {
 }
 finally {
     $runRows | ForEach-Object { $_ | Add-Member -NotePropertyName app_file_version -NotePropertyValue $runtime.VersionInfo.FileVersion -Force; $_ | Add-Member -NotePropertyName webview2_runtime_version -NotePropertyValue $runtimeVersion -Force }
+    foreach ($row in $sampleRows) {
+        $row.pid = Get-EvidencePidAlias ([int]$row.pid)
+        $row.parent_pid = Get-EvidencePidAlias ([int]$row.parent_pid)
+        $row.root_pids = Convert-EvidencePidList ([string]$row.root_pids)
+        $row.launcher_pids = Convert-EvidencePidList ([string]$row.launcher_pids)
+    }
+    foreach ($row in $runRows) {
+        $row.verified_root_pids = Convert-EvidencePidList ([string]$row.verified_root_pids)
+        $row.launcher_pids = Convert-EvidencePidList ([string]$row.launcher_pids)
+        $row.process_ids = Convert-EvidencePidList ([string]$row.process_ids)
+    }
     $runRows | Export-Csv -NoTypeInformation -Encoding utf8 -Path $summaryPath
     $sampleRows | Export-Csv -NoTypeInformation -Encoding utf8 -Path $rawPath
 }
