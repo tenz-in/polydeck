@@ -1,0 +1,104 @@
+# Polydeck+ Proof of Concept Specification
+
+**Current status:** Approved Phase A baseline; Phase B detailed design is in review preparation. This is a specification, not an implementation.
+
+## Two independent decision gates
+
+### Technical GO
+
+- Native multi-WebView geometry and lifecycle work reliably.
+- Shared and isolated browser profiles work correctly.
+- Ordinary site authentication persists across application restarts.
+- Remote content is isolated from privileged application capabilities.
+
+### Product GO
+
+- Bluesky personal timeline and multiple Bluesky lists/custom feeds are usable.
+- Reddit personal home feed is usable.
+- Ordinary website authentication works and persists.
+- Narrow column layouts are sufficiently usable for daily browsing.
+
+LinkedIn is an optional compatibility target. Technical GO does not imply Product GO. Failure of the requested workflows means the product PoC did not succeed even if its shell and security model are sound.
+
+## Initial stack and scope
+
+- Tauri 2.13.0 with Rust-created child WebViews via Tauri/Wry and Microsoft WebView2 Evergreen on Windows 11.
+- Include the Tauri `unstable` Cargo feature because `Window::add_child`/multiwebview is gated by it; treat this as an explicit API-churn risk.
+- Minimal local workspace chrome only. No frontend framework, backend, database, social APIs, scraping, or OAuth integration.
+- Initial Phase C spike proves only native geometry/lifecycle, profiles, persistence, and isolation. Do not add an RSS parser, HTTP client, or RSS-specific dependency to this spike.
+- RSS/Atom remains a planned Phase D local feature, after the core technical gate passes and its dependencies are reviewed.
+
+## Functional product scope for Phase D
+
+1. Create, remove, reorder, and resize one to four site columns.
+2. Persist workspace configuration locally and provide back, forward, reload, loading/error state, and open externally.
+3. Provide shared or isolated profile selection with clear meaning: same profile shares cookies/storage; separate profile does not.
+4. Support a narrow mode with one visible selected site column and an in-shell column selector. Let the user choose this mode at wider window sizes too.
+5. Manually validate Bluesky timeline/list/custom feeds, Reddit home feed, and ordinary authenticated websites.
+6. Keep LinkedIn as an optional compatibility check. Do not conduct native LinkedIn OAuth in a WebView.
+7. If RSS/Atom proceeds in Phase D, accept user-supplied feeds and display feed entries as text/metadata. Do not scrape article bodies.
+
+## Technical acceptance criteria
+
+These are proposed project thresholds, not vendor guarantees. Use the same Windows 11 x64 machine, record OS build and WebView2 Runtime/Edge versions, and keep results separate from product workflow outcomes.
+
+| Area | Pass threshold |
+|---|---|
+| Multi-view | Four HTTPS views render together in one native window. Add/remove/reorder/resize and focus work through a 30-minute session without app crash or blank/stale view. |
+| Layout geometry | At 1920×1080 and 1280×720, all four views remain operable. Below 900 px client width, the app switches to one selected site view plus a visible selector. No shell overflow at 100%, 125%, and 150% Windows scaling. |
+| Navigation | Back, forward, reload, direct HTTP(S) URL entry, redirects, and popup policy pass with controlled pages. Unsupported schemes are blocked and reported. |
+| Profile/session | Login state in one view appears in another view with the same profile ID and survives a normal app restart. A different profile stays isolated. Test with at least two ordinary sites. |
+| Isolation | Security checks in [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) pass. Remote content cannot call local commands or access filesystem/app capabilities. |
+| Stability | A four-view, two-hour run with standard navigation and layout changes has no application crash or unrecovered WebView process failure. |
+| Startup | Cold start to interactive shell at or below 4 seconds, median of 10 launches; warm startup measured separately. Evergreen runtime is already installed. |
+| Resource | With four idle representative pages after 5 minutes, total app-related process-tree private working set is at or below 1.2 GB. With four pages active for 15 minutes, mean process-tree CPU over the final 5 minutes is at or below 35%, excluding video playback. Report median and peak as well as pass/fail. |
+| RSS, only in Phase D | If approved, valid RSS 2.0, Atom, malformed, oversized, redirect, timeout, and blocked local URL cases do not crash the app; entries render as text and links open normally. |
+
+## Product acceptance criteria
+
+Product GO is assessed only after Technical GO. At minimum, use task-based manual sessions on the target machine at 1280×720 and 1920×1080 with 100% and 150% Windows scaling. Record completion, errors, whether the site itself displays a checkpoint, and participant notes. Do not automate around provider controls.
+
+| Workflow | Product GO criterion |
+|---|---|
+| Bluesky personal timeline | User signs in, sees their personalized timeline, scrolls, opens a post, and returns to the workspace without re-authentication. |
+| Bluesky lists/custom feeds | User can reach at least two lists/custom feeds they already use, switch between them, and browse each in its column or selected-column mode. |
+| Reddit personal home feed | User signs in, loads their personal home feed, scrolls, opens a post, and returns to the workspace without re-authentication. |
+| Ordinary website authentication | User signs in to two ordinary websites and both sessions persist after closing and reopening Polydeck+. |
+| Narrow layouts | At 1280×720, user can choose selected-column mode, identify and operate the active site, reach every other column, and switch without horizontal scrolling the app shell. At least three of four representative tasks complete without layout-related failure. At 1920×1080, four-column browsing remains operable. |
+| Optional LinkedIn | Record ordinary browsing compatibility only. No Product GO dependency. |
+
+“Usable” requires the stated user workflow to complete in the page itself. A page load alone is not a pass. Site login checks, rate limits, blocks, or browser incompatibility must be recorded as failures/limitations; they must not be bypassed.
+
+## Comparative benchmark methodology
+
+Compare Polydeck+ to Microsoft Edge on the same Windows 11 x64 hardware and display. Record CPU, RAM, GPU, Windows build, power mode, Edge version, and WebView2 Runtime version. Use equivalent signed-in states for the same test account(s), identical URLs, viewport dimensions, DPI, network, and browser engine version wherever possible. Re-authenticate through the normal user flow in each browser; do not copy cookies between products.
+
+### Scenarios and duration
+
+For both Polydeck+ and Edge, measure one, two, and four simultaneous views/tabs using an identical ordered set of representative pages: Bluesky timeline/list, Reddit home feed, and an ordinary authenticated site. Keep the same pages visible and in the same order for each view count. Do not add extensions to Edge or inject scripts into provider pages.
+
+For each view count, run 10 cold launches and 10 warm launches. After loading, collect five minutes of settled idle data, then 15 minutes of a standardized active browsing task (same manual scroll/open/back cadence). For stability, run the four-view/four-tab scenario for two hours with the same periodic navigation and layout tasks. Repeat each benchmark run three times and report median, range, and outliers.
+
+### Measurements
+
+- Cold and warm launch-to-interactive-shell time.
+- Total process-tree private working set and peak memory: Polydeck+ host plus its WebView2 renderer/GPU/network subprocesses; Edge browser plus all renderer/GPU/network subprocesses.
+- Mean and peak CPU during settled idle and standardized active periods.
+- One, two, and four site views/tabs, including the same URLs and account states.
+- Stability: crashes, hung pages, renderer recovery, navigation failures, and task completion.
+- Responsiveness: record time from shell action to visible navigation start and column layout change; report median and p95 across at least 30 actions per run.
+
+### Separating shell/runtime overhead from website cost
+
+For both applications, measure a blank shell with zero site pages, then one/two/four blank WebViews or blank tabs, then the equivalent loaded sites. For each view count, estimate website-induced resource use as `loaded-site measurement − blank-view baseline`; estimate host/shell overhead as the zero-site baseline plus blank-view cost. Report both estimates and actual total consumption. These are comparative estimates: Edge process sharing and WebView2 process attribution can make per-page ownership imperfect. Capture process IDs and parent/child trees; do not present estimated website cost as exact accounting.
+
+Store raw per-second samples in CSV with run ID, platform, view count, scenario, elapsed time, memory, CPU, and event markers. Keep the test matrix and measurement tooling fixed between runs. Do not run this benchmark until Phase C implementation is approved and available.
+
+## Stop/go and fallback order
+
+- **Technical GO:** All four technical gate bullets and technical thresholds pass.
+- **Product GO:** All product workflows pass after Technical GO. If not, report product failure independently.
+- **Fallback 1 — Tauri to Wry:** Tauri's unstable child-WebView APIs or wrapper lifecycle prevent reliable geometry, lifecycle, or profile behavior, while direct Wry can meet the security and profile criteria.
+- **Fallback 2 — Wry to direct WebView2:** Wry lacks a required Windows-specific profile, popup, or permission control and direct WebView2 can address it with an acceptable native-code burden.
+- **Fallback 3 — direct WebView2 to Electron:** Chromium consistency and mature multi-content session APIs become hard requirements and the runtime size/Rust tradeoff is accepted.
+- **Stop:** The remote-content boundary cannot be demonstrated or target-site use would depend on bypassing provider restrictions.
