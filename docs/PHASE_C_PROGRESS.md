@@ -137,7 +137,7 @@ To measure lifecycle growth, start `scripts/phase-c-lifecycle-monitor.ps1 -RootP
 
 ### C-R4 — remote compatibility and security
 
-After identifying the sandbox DNS issue, Edge and Polydeck both rendered `example.com`; the Polydeck Bluesky child loaded the public Bluesky page. Reddit navigation reached Reddit but displayed its anti-bot “prove your humanity” challenge before the login flow. The user is completing site challenges and authentication manually in the already-open persistent Bluesky and Reddit WebViews. No credential, token, or cookie is to be requested, inspected, extracted, or stored by the test process. Authenticated compatibility and restart-persistence checks are waiting for the user's confirmation that both accounts are authenticated.
+After identifying the sandbox DNS issue, Edge and Polydeck both rendered `example.com`; the Polydeck Bluesky child loaded Bluesky and Reddit navigation reached Reddit. The user has now confirmed manual authentication and reports that actual personalised Bluesky and Reddit feeds display in Polydeck's persistent WebViews. This is recorded as a **user-reported current-state PASS**, not as independent verification of all required workflows. No credential, token, or cookie was requested, inspected, extracted, or stored. Bluesky main/list/custom-feed coverage, Reddit home/subreddit coverage, independent column navigation/scrolling, and persistence after restart remain to be validated.
 
 External-origin negative command/popup/permission tests remain **PENDING**. Fixture tests and shell navigation blocking remain earlier **PASS, controlled-only** evidence. The external-origin checks must be performed without adding privileged remote instrumentation; if a valid negative probe cannot be obtained within the shell-only security boundary, record it as pending rather than weakening that boundary.
 
@@ -149,8 +149,8 @@ External-origin negative command/popup/permission tests remain **PENDING**. Fixt
 | Polydeck benchmark process attribution | **PENDING runtime** | Fail-closed PID/path/tree instrumentation is implemented; the old zero-process row is invalid. |
 | Edge tab/window count and visibility | **PENDING runtime** | CDP target checks and visible-window checks are implemented; no repaired sample has been run yet. |
 | 25-cycle close/restore/reorder soak | **PENDING runtime** | Local-shell control implemented with timeout detection; no result yet. |
-| Bluesky/Reddit authentication | **PENDING user** | Manual sign-in requested; Reddit anti-bot challenge requires user action. |
-| Auth persistence across restart | **PENDING** | Requires user confirmation, followed by restart and site-state verification without examining secrets. |
+| Current Bluesky/Reddit authenticated pages | **PASS, user-reported** | User confirms both sites show personalised feeds in Polydeck. Specific feed types, independent columns, and restart persistence remain pending. |
+| Auth persistence across restart | **PENDING runtime** | User confirmed both accounts are authenticated; restart and normal site-state checks remain to be run without examining secrets. |
 | External-origin security negatives | **PENDING** | No safe controlled remote-origin probe executed. |
 | Screenshot files in repository | **PENDING** | Earlier screenshots were conversational only; no test-fixture capture saved as a repository artifact yet. |
 

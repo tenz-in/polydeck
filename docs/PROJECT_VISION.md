@@ -32,7 +32,18 @@ Do not introduce Android dependencies, browser-extension infrastructure, synchro
 
 ## Functional priorities
 
-Prioritise reading and browsing, independent website columns, persistent authentication sessions, Bluesky timelines/lists/custom feeds, Reddit feeds, RSS/Atom, workspace organisation, layout customisation, performance, stability, and security.
+### Primary platform workflows
+
+- **Bluesky:** Main feed, user lists, and custom feeds. Multiple independent Bluesky columns must be supported at once and share the corresponding persistent Bluesky authentication session.
+- **Reddit:** Personalised home feed and individual communities (subreddits). Multiple independent Reddit columns must be supported at once and share the corresponding persistent Reddit authentication session.
+- **Generic websites:** Preserve direct URL-based native WebView rendering and ordinary website authentication. Keep navigation and session behavior independent per column where the selected profile allows it.
+
+### Secondary and optional workflows
+
+- **RSS/Atom:** Secondary reading feature planned for Phase D, after the core native WebView architecture is validated and a minimal parser/dependency choice is approved.
+- **LinkedIn:** Optional future compatibility exploration only. It is not a mandatory compatibility target or acceptance criterion.
+
+Prioritise reading and browsing, independent website columns, persistent authentication sessions, workspace organisation, layout customisation, performance, stability, and security. Do not use platform APIs, scraping, or custom-feed replicas to deliver the Bluesky and Reddit workflows; display those sites through native WebViews.
 
 Do not add dedicated posting, commenting, reactions, or cross-posting until the core product is mature and a separate scope is approved. Existing interactive features offered by the original websites may remain available inside their native WebViews; do not artificially disable them. Dedicated posting is an optional long-term expansion.
 
@@ -41,8 +52,9 @@ Do not add dedicated posting, commenting, reactions, or cross-posting until the 
 - A local desktop shell with one to four configurable site columns.
 - Direct navigation, back/forward, reload, loading/error state, and pop-up handling.
 - Persistent browser profile(s), with explicit shared-session and isolated-session choices.
-- Site compatibility evaluation for Bluesky, Reddit, LinkedIn, and a generic website.
-- A basic RSS/Atom reader column as a separate, local feed-rendering mode.
+- Primary compatibility evaluation for Bluesky and Reddit workflows, plus ordinary generic websites.
+- Secondary RSS/Atom reader column as a separate, local feed-rendering mode, subject to the Phase D dependency review.
+- Optional LinkedIn compatibility exploration only, outside mandatory PoC acceptance.
 - Portable-folder feasibility and an installable Windows package comparison.
 
 ## Out of scope
@@ -56,6 +68,6 @@ Do not add dedicated posting, commenting, reactions, or cross-posting until the 
 
 **Technical GO** means native multi-WebView geometry and lifecycle work reliably; shared and isolated profiles behave as designed; authentication persists across app restarts; and remote site content cannot reach privileged application capabilities.
 
-**Product GO** is a separate decision. It requires usable Bluesky personal timeline plus multiple lists/custom feeds, Reddit personal home feed, ordinary website authentication that persists, and column layouts narrow enough for daily browsing. LinkedIn remains optional. A technically sound shell that fails these workflows is not a successful product PoC.
+**Product GO** is a separate decision. It requires usable Bluesky main feed, at least one user list and one custom feed; Reddit personal home feed and at least one subreddit; multiple independent same-platform columns that share their platform's persistent authentication session; ordinary website authentication that persists; and column layouts narrow enough for daily browsing. RSS/Atom is a secondary Phase D feature and LinkedIn is optional. A technically sound shell that fails the primary workflows is not a successful product PoC.
 
 The measurable criteria and benchmark method are in [POC_SPECIFICATION.md](POC_SPECIFICATION.md). Native RSS/Atom implementation is planned for Phase D after the Phase C core WebView spikes pass; it is not part of the initial spike.

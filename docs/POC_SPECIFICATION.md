@@ -1,6 +1,6 @@
 # Polydeck+ Proof of Concept Specification
 
-**Current status:** Approved Phase A baseline; Phase B detailed design is in review preparation. This is a specification, not an implementation.
+**Current status:** Phase A baseline and Phase B detailed design approved; Phase C technical spikes are in progress. This specification defines Phase D acceptance criteria and does not expand Phase C implementation scope.
 
 ## Two independent decision gates
 
@@ -13,12 +13,13 @@
 
 ### Product GO
 
-- Bluesky personal timeline and multiple Bluesky lists/custom feeds are usable.
-- Reddit personal home feed is usable.
+- Bluesky main feed, user lists, and custom feeds are usable in separate independent columns.
+- Reddit personalised home feed and individual subreddits are usable in separate independent columns.
+- Multiple columns for the same platform share that platform's persistent authentication session while keeping navigation and scrolling independent.
 - Ordinary website authentication works and persists.
 - Narrow column layouts are sufficiently usable for daily browsing.
 
-LinkedIn is an optional compatibility target. Technical GO does not imply Product GO. Failure of the requested workflows means the product PoC did not succeed even if its shell and security model are sound.
+RSS/Atom is a secondary Phase D reading feature; it is evaluated separately from the primary platform workflows. LinkedIn is optional future exploration and is not part of mandatory testing or acceptance. Technical GO does not imply Product GO. Failure of the primary workflows means the product PoC did not succeed even if its shell and security model are sound.
 
 ## Initial stack and scope
 
@@ -34,9 +35,10 @@ LinkedIn is an optional compatibility target. Technical GO does not imply Produc
 2. Persist workspace configuration locally and provide back, forward, reload, loading/error state, and open externally.
 3. Provide shared or isolated profile selection with clear meaning: same profile shares cookies/storage; separate profile does not.
 4. Support a narrow mode with one visible selected site column and an in-shell column selector. Let the user choose this mode at wider window sizes too.
-5. Manually validate Bluesky timeline/list/custom feeds, Reddit home feed, and ordinary authenticated websites.
-6. Keep LinkedIn as an optional compatibility check. Do not conduct native LinkedIn OAuth in a WebView.
-7. If RSS/Atom proceeds in Phase D, accept user-supplied feeds and display feed entries as text/metadata. Do not scrape article bodies.
+5. Manually validate Bluesky main feed, user lists, custom feeds, Reddit personalised home feed and subreddits, and ordinary authenticated websites.
+6. Support multiple independent columns from the same platform. Those columns share their platform's persistent profile/session while keeping navigation, scroll position, and column selection independent.
+7. Treat RSS/Atom as a secondary Phase D feature. If it proceeds, accept user-supplied feeds and display feed entries as text/metadata. Do not scrape article bodies.
+8. LinkedIn compatibility is optional future exploration, not a required check. Do not conduct native LinkedIn OAuth in a WebView.
 
 ## Technical acceptance criteria
 
@@ -48,6 +50,8 @@ These are proposed project thresholds, not vendor guarantees. Use the same Windo
 | Layout geometry | At 1920×1080 and 1280×720, all four views remain operable. Below 900 px client width, the app switches to one selected site view plus a visible selector. No shell overflow at 100%, 125%, and 150% Windows scaling. |
 | Navigation | Back, forward, reload, direct HTTP(S) URL entry, redirects, and popup policy pass with controlled pages. Unsupported schemes are blocked and reported. |
 | Profile/session | Login state in one view appears in another view with the same profile ID and survives a normal app restart. A different profile stays isolated. Test with at least two ordinary sites. |
+| Same-platform session sharing | At least two Bluesky child WebViews and two Reddit child WebViews can be open together, each platform's views use the same persistent profile, and their authentication survives restart. Bluesky and Reddit remain separate profile groups. |
+| Independent column state | Navigating or scrolling one column does not navigate or scroll another same-platform column; the other column retains its own page position and remains usable. |
 | Isolation | Security checks in [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) pass. Remote content cannot call local commands or access filesystem/app capabilities. |
 | Stability | A four-view, two-hour run with standard navigation and layout changes has no application crash or unrecovered WebView process failure. |
 | Startup | Cold start to interactive shell at or below 4 seconds, median of 10 launches; warm startup measured separately. Evergreen runtime is already installed. |
@@ -60,12 +64,15 @@ Product GO is assessed only after Technical GO. At minimum, use task-based manua
 
 | Workflow | Product GO criterion |
 |---|---|
-| Bluesky personal timeline | User signs in, sees their personalized timeline, scrolls, opens a post, and returns to the workspace without re-authentication. |
-| Bluesky lists/custom feeds | User can reach at least two lists/custom feeds they already use, switch between them, and browse each in its column or selected-column mode. |
-| Reddit personal home feed | User signs in, loads their personal home feed, scrolls, opens a post, and returns to the workspace without re-authentication. |
+| Bluesky main feed | User sees their personalised main feed, scrolls it, and keeps it usable while another Bluesky feed is open in a separate column. |
+| Bluesky user lists and custom feeds | User can reach at least one list and one custom feed they already use, display them in separate columns alongside the main feed, switch between columns, and browse each without re-authentication. |
+| Reddit home feed and subreddits | User sees their personalised home feed and at least one community (subreddit) in separate columns, scrolls/navigates each independently, and remains authenticated in both. |
+| Same-platform session reuse | After a normal application restart, the user remains authenticated in Bluesky and Reddit columns. Adding or navigating another column on the same platform does not prompt for a separate sign-in. |
 | Ordinary website authentication | User signs in to two ordinary websites and both sessions persist after closing and reopening Polydeck+. |
 | Narrow layouts | At 1280×720, user can choose selected-column mode, identify and operate the active site, reach every other column, and switch without horizontal scrolling the app shell. At least three of four representative tasks complete without layout-related failure. At 1920×1080, four-column browsing remains operable. |
-| Optional LinkedIn | Record ordinary browsing compatibility only. No Product GO dependency. |
+| Secondary RSS/Atom | If included in Phase D, user can add a feed they choose and read its entries. This is evaluated as a secondary capability and does not replace or waive any Bluesky or Reddit primary criterion. |
+
+LinkedIn is optional future exploration and has no mandatory acceptance row or Product GO dependency.
 
 “Usable” requires the stated user workflow to complete in the page itself. A page load alone is not a pass. Site login checks, rate limits, blocks, or browser incompatibility must be recorded as failures/limitations; they must not be bypassed.
 
@@ -75,7 +82,7 @@ Compare Polydeck+ to Microsoft Edge on the same Windows 11 x64 hardware and disp
 
 ### Scenarios and duration
 
-For both Polydeck+ and Edge, measure one, two, and four simultaneous views/tabs using an identical ordered set of representative pages: Bluesky timeline/list, Reddit home feed, and an ordinary authenticated site. Keep the same pages visible and in the same order for each view count. Do not add extensions to Edge or inject scripts into provider pages.
+For both Polydeck+ and Edge, measure one, two, and four simultaneous views/tabs using the same ordered primary workflows: Bluesky main feed plus a user list/custom feed, Reddit home feed plus a subreddit, and an ordinary authenticated site. Where multiple columns use the same platform, they must share that platform's browser profile while preserving independent navigation and scroll position. Keep the same pages, account states, viewport dimensions, and order for each view count. Do not add extensions to Edge, copy cookies between products, or inject scripts into provider pages.
 
 For each view count, run 10 cold launches and 10 warm launches. After loading, collect five minutes of settled idle data, then 15 minutes of a standardized active browsing task (same manual scroll/open/back cadence). For stability, run the four-view/four-tab scenario for two hours with the same periodic navigation and layout tasks. Repeat each benchmark run three times and report median, range, and outliers.
 

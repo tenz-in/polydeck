@@ -6,7 +6,11 @@
 - Consider an Android app for phones and tablets after desktop completion; begin with sideloadable APKs and reuse platform-independent Rust logic/UI components where practical.
 - Treat a Chrome/Edge/Chromium extension as optional exploration without current priority. No standalone webapp is planned.
 - Keep the product reading-first and local-first, with minimal dependencies and native website rendering wherever practical.
-- Prioritise independent site columns, persistent sessions, Bluesky timelines/lists/custom feeds, Reddit feeds, RSS/Atom, workspace organisation, layout options, performance, stability, and security.
+- **Primary workflows:** Bluesky main feed, user lists and custom feeds; Reddit personalised home feed and individual subreddits. Support multiple independent columns for each platform while sharing that platform's persistent authentication session.
+- Preserve generic URL-based native WebView rendering and ordinary website authentication; do not add platform APIs, scraping, or dedicated publishing features.
+- **Secondary:** RSS/Atom reading after the core WebView work, with a minimal dependency choice.
+- **Optional future exploration:** LinkedIn. It is not part of required compatibility tests or acceptance gates.
+- Continue to prioritise workspace organisation, layout options, performance, stability, and security.
 - Defer dedicated posting, commenting, reactions, and cross-posting until core product maturity and separate scope approval. Website-provided interactions remain available in WebViews. Dedicated posting is optional long-term work.
 - Do not introduce Android dependencies, extension infrastructure, synchronisation, or speculative cross-platform abstractions in Phase C.
 
@@ -36,16 +40,18 @@
 - Prove persistent shared and isolated WebView2 profiles.
 - Prove URL, popup, permission, and remote-content isolation policies.
 - Run a reduced, reproducible performance baseline against both ordinary Edge tabs and simultaneously visible Edge windows, using identical pages and test conditions. Defer exhaustive benchmarking to Phase D.
-- After the security boundary passes, perform early Bluesky and Reddit compatibility smoke tests. Mark unavailable or unverified acceptance criteria as pending.
+- After the security boundary passes, perform the already-approved early Bluesky and Reddit compatibility smoke tests. Mark unavailable or unverified acceptance criteria as pending. This does not expand the Phase C spike implementation scope.
 
 **Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
 
 ## Phase D: Functional PoC
 
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.
-- Evaluate Bluesky personal timeline, lists/custom feeds, Reddit personal home feed, and ordinary website authentication.
-- Implement planned RSS/Atom support only after the Phase C technical gate passes and after a separately reviewed dependency choice.
-- Keep LinkedIn as an optional compatibility target.
+- Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
+- Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
+- Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
+- Implement RSS/Atom as the secondary reading workflow only after the Phase C technical gate passes and after a separately reviewed minimal dependency choice.
+- LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 
 **Exit gate:** **Product GO** criteria pass independently of Technical GO. A technical pass alone is not product success.
