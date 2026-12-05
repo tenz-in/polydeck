@@ -4,22 +4,39 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Polydeck+ Technical Spike</title>
+    <title>Polydeck+ Phase C Technical Spikes</title>
     <link rel="stylesheet" href="./style.css">
     <script src="./app.js" defer></script>
   </head>
   <body>
     <main class="toolbar">
-      <section class="brand" aria-label="Polydeck+ technical spike">
+      <section class="brand" aria-label="Polydeck+ Phase C technical spike">
         <div class="mark" aria-hidden="true">P+</div>
-        <div><strong>Polydeck+</strong><span>Phase C · WebView boundary spike</span></div>
+        <div><strong>Polydeck+</strong><span>Phase C · native WebView spike</span></div>
       </section>
-      <section class="controls" aria-label="Security probes">
-        <button id="probe" type="button">Check shell capability</button>
-        <button id="blocked-nav" class="secondary" type="button">Probe external shell navigation</button>
+      <form id="navigate-form" class="address-bar">
+        <label class="visually-hidden" for="address">Website URL</label>
+        <input id="address" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://bsky.app or reddit.com">
+        <button type="submit">Open in <span id="active-label">A</span></button>
+      </form>
+      <section class="control-row">
+        <div class="control-group" aria-label="Visible columns">
+          <span>Columns</span>
+          <button type="button" data-count="1">1</button>
+          <button type="button" data-count="2">2</button>
+          <button type="button" data-count="4" class="active">4</button>
+        </div>
+        <div class="control-group" aria-label="Select active site">
+          <span>Active</span>
+          <button type="button" data-site="0" class="active">A</button>
+          <button type="button" data-site="1">B</button>
+          <button type="button" data-site="2">C</button>
+          <button type="button" data-site="3">D</button>
+        </div>
+        <button id="shell-probe" type="button" class="secondary">Test shell boundary</button>
+        <button id="shell-nav-probe" type="button" class="secondary">Probe external shell navigation</button>
       </section>
       <output id="status" aria-live="polite">Starting local shell…</output>
     </main>
-    <div class="column-label"><span>site-a</span><span>HTTPS · isolated capability surface</span></div>
   </body>
 </html>

@@ -1,5 +1,10 @@
 fn main() {
-    let attributes = tauri_build::Attributes::new()
-        .app_manifest(tauri_build::AppManifest::new().commands(&["shell_probe"]));
+    let attributes =
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+            "shell_probe",
+            "set_column_count",
+            "select_site",
+            "navigate_site",
+        ]));
     tauri_build::try_build(attributes).expect("Tauri build setup failed");
 }

@@ -3,5 +3,10 @@
   "identifier": "workspace-shell",
   "description": "The exact local shell view may call the narrow spike probe command.",
   "webviews": ["shell"],
-  "permissions": ["allow-shell-probe"]
+  "permissions": [
+    "allow-shell-probe",
+    "allow-set-column-count",
+    "allow-select-site",
+    "allow-navigate-site"
+  ]
 }

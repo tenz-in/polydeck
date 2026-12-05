@@ -1,17 +1,72 @@
 const status = document.querySelector("#status");
+const sites = ["site-a", "site-b", "site-c", "site-d"];
+let activeSite = 0;
 
-document.querySelector("#probe").addEventListener("click", async () => {
+function showStatus(message) {
+  status.textContent = message;
+}
+
+async function invoke(command, args = {}) {
+  return window.__TAURI__.core.invoke(command, args);
+}
+
+document.querySelectorAll("[data-count]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const count = Number(button.dataset.count);
+    try {
+      await invoke("set_column_count", { count });
+      document.querySelectorAll("[data-count]").forEach((item) => item.classList.toggle("active", item === button));
+      showStatus(`Showing ${count} column${count === 1 ? "" : "s"}. Resize below 900 px to switch to the selected site.`);
+    } catch (error) {
+      showStatus(`Layout update failed: ${String(error)}`);
+    }
+  });
+});
+
+document.querySelectorAll("[data-site]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    activeSite = Number(button.dataset.site);
+    try {
+      await invoke("select_site", { index: activeSite });
+      document.querySelectorAll("[data-site]").forEach((item) => item.classList.toggle("active", item === button));
+      document.querySelector("#active-label").textContent = String.fromCharCode(65 + activeSite);
+      showStatus(`Active site ${String.fromCharCode(65 + activeSite)}. Shared profile: A/B · isolated profile: C/D.`);
+    } catch (error) {
+      showStatus(`Site selection failed: ${String(error)}`);
+    }
+  });
+});
+
+document.querySelector("#navigate-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.querySelector("#address");
   try {
-    const result = await window.__TAURI__.core.invoke("shell_probe");
-    status.textContent = `Local command allowed: ${result}`;
+    const normalized = await invoke("navigate_site", { site: sites[activeSite], url: input.value });
+    input.value = normalized;
+    showStatus(`Navigating site ${String.fromCharCode(65 + activeSite)} to ${normalized}`);
   } catch (error) {
-    status.textContent = `Local command failed: ${String(error)}`;
+    showStatus(`Navigation blocked: ${String(error)}`);
   }
 });
 
-document.querySelector("#blocked-nav").addEventListener("click", () => {
-  status.textContent = "External navigation requested; shell guard should cancel it.";
+document.querySelector("#shell-probe").addEventListener("click", async () => {
+  try {
+    const result = await invoke("shell_probe");
+    showStatus(`Shell capability confirmed: ${result}`);
+  } catch (error) {
+    showStatus(`Shell command failed: ${String(error)}`);
+  }
+});
+
+document.querySelector("#shell-nav-probe").addEventListener("click", () => {
+  showStatus("External shell navigation requested; the native origin guard should cancel it.");
   window.location.assign("https://example.org/");
 });
 
-status.textContent = `Local shell loaded at ${window.location.origin}`;
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    document.querySelector("#address").blur();
+  }
+});
+
+showStatus(`Local shell loaded at ${window.location.origin}. Four fixtures use stable shared and isolated profile IDs.`);

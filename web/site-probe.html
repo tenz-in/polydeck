@@ -4,17 +4,23 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Untrusted child capability probe</title>
+    <title>Polydeck+ controlled layout and profile fixture</title>
     <link rel="stylesheet" href="./style.css">
     <script src="./site-probe.js" defer></script>
   </head>
   <body class="probe-page">
     <main class="probe-card">
-      <span class="probe-tag">TEST FIXTURE · site-a label</span>
-      <h1>Remote-view capability probe</h1>
-      <p>This bundled fixture runs in the untrusted child label, with no capability assigned.</p>
-      <output id="probe-result" aria-live="polite">Attempting the shell-only command…</output>
-      <small>Test page only. It is not a product site or external website.</small>
+      <header class="fixture-heading">
+        <span class="probe-tag">CONTROLLED TEST FIXTURE</span>
+        <span id="slot-badge" class="slot-badge">SITE</span>
+      </header>
+      <h1 id="fixture-title">Native child WebView</h1>
+      <p>Test-only page for native bounds, view labels, profile sharing, restart persistence, and capability isolation.</p>
+      <section class="fixture-status">
+        <output id="storage-result" aria-live="polite">Checking profile markers…</output>
+        <output id="acl-result" aria-live="polite">Checking shell command boundary…</output>
+      </section>
+      <footer id="profile-note">This page is bundled only with the Phase C spike. It is not external site content.</footer>
     </main>
   </body>
 </html>
