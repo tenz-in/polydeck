@@ -3,6 +3,8 @@
 **Status:** Phase C spikes executed; exit assessment is **NO-GO for Phase D pending required evidence**. This is an evidence gap, not a demonstrated Tauri architecture failure.
 **Started:** 2026-12-05
 
+**Latest verification session:** 2026-12-05. The built spike was launched and its accessibility tree and screenshot confirmed four native fixture children and live profile/ACL PASS messages. Activating native controls opened a Windows Security PIN prompt, so no UI action was attempted beyond observation. Runtime lifecycle, resize, focus and keyboard checks remain **PENDING**; no PIN was entered. The repository test suite was rerun: `cargo fmt -- --check`, `cargo test --locked` (4 passed), and `cargo check --locked` all passed. Rust emitted only incremental-cache hard-link fallback warnings.
+
 Phase C follows the approved sequence: first prove the local shell and remote-view capability boundary; then add native multi-view geometry and profile/session lifecycle; then run site smoke tests and a reduced Edge comparison. Every result below is scoped to the current spike build. Product GO and all Phase D criteria remain pending.
 
 ## C1 — Security boundary harness
@@ -28,7 +30,7 @@ Phase C follows the approved sequence: first prove the local shell and remote-vi
 | External-origin denial | **PENDING** | The host environment could not resolve `example.com` (`ERR_NAME_NOT_RESOLVED`). C1's capability proof uses a packaged test page with the untrusted child label; repeat against a real HTTPS origin when network access works. |
 | WebView2 profile directory creation | **PARTIAL** | The Tauri app-data path under `%APPDATA%` failed with `ACCESS_DENIED`; the ignored workspace target directory works. Verify app-local storage in the normal non-sandboxed launch before treating persistence as passed. |
 
-Screenshots of the shell navigation block and passing child-label ACL probe were captured during the review session. The external website error view was also captured and is retained here as a limitation, not a compatibility pass.
+Screenshots of the shell navigation block and passing child-label ACL probe were captured during the review session. The external website error view was also captured and is retained here as a limitation, not a compatibility pass. The current Phase C session screenshot is visible in the review conversation; exporting screenshot files into `docs/evidence/` remains **PENDING** because activating/capturing the native app is intercepted by Windows Security.
 
 ## C2 — Native geometry and profile spike
 
@@ -55,7 +57,7 @@ Screenshots of the shell navigation block and passing child-label ACL probe were
 | Repeated create/destroy lifecycle | **PENDING** | Close/restore controls are present, but repeated native cycles have not been observed in the running WebView2 host. |
 | Responsive resize and DPI | **PARTIAL** | Resize callback is compiled and four-column geometry is visible; narrow-width/DPI tests were not captured as evidence. |
 
-Screenshots of the four-column fixture and profile/ACL results were captured in the review session. They are visible in the task conversation; the current capture path did not export image files into the repository.
+Screenshots of the four-column fixture and profile/ACL results were captured in the review session. They are visible in the task conversation; the current capture path did not export image files into the repository. A fresh screenshot again shows four side-by-side native fixture cards with passing shared/isolated localStorage markers and denied shell-command probes. Export to the repository remains **PENDING**.
 
 ## C3 — Compatibility smoke and reduced benchmark
 
@@ -74,6 +76,19 @@ The reduced run is a single short process-family snapshot, not a verified proces
 - Two-hour stability test and provisional thresholds (cold start, idle memory, active CPU).
 - Product GO is a separate Phase D gate and remains pending, including authenticated Bluesky lists/custom feeds and Reddit home feed.
 
+## Status ledger for Phase C completion
+
+| Area | Status | Current evidence / remaining work |
+|---|---|---|
+| Locked build and unit checks | **PASS** | `cargo fmt -- --check`, `cargo test --locked` (4/4), and `cargo check --locked` rerun in the latest session. |
+| Native four-view creation and controlled geometry | **PASS, limited** | Four native fixture children were observed in the running desktop window. The earlier 1/2/4 switching result remains limited to the review-session observation. |
+| Profile marker sharing/isolation and restart persistence | **PASS, storage only** | The current accessibility tree shows shared A/B and isolated C/D marker tests passing, including marker reuse across app restarts. This does not establish third-party cookie/OAuth behavior. |
+| Close/restore/reorder, focus, keyboard, resize/narrow layout, shutdown | **PENDING** | Controls are present, but the Windows Security PIN overlay prevents UI activation. No lifecycle action or PIN entry was performed. |
+| External-origin security negatives and real popup/permission behavior | **PENDING** | Controlled local fixture ACL is positive evidence; actual external HTTPS negative probes and popup/permission attempts are still needed. |
+| Bluesky and Reddit compatibility | **PENDING** | No live remote page was verified in this session; no credentials entered. |
+| Edge comparison and stability | **PENDING** | Existing measurements are exploratory family snapshots. The window/tab setup and process ancestry are unverified; CPU and stability results are missing. |
+| Repository screenshot artifacts | **PENDING** | Screenshots are visible in the review conversation but not yet exported under `docs/evidence/`. |
+
 ## Phase C exit assessment
 
 | Technical GO outcome | Assessment |
@@ -83,7 +98,7 @@ The reduced run is a single short process-family snapshot, not a verified proces
 | Authentication persists across application restarts | **PENDING** — the fixture marker persists; no real login or cookie session was tested. |
 | Remote content is isolated from privileged capabilities | **PARTIAL** — shell-only command ACL and external shell navigation block passed locally; untrusted external-origin probes remain pending. |
 
-**Technical GO: NOT PASSED. Phase D is not authorized.** The evidence supports that the pinned Tauri child-WebView APIs compile and render four controlled views, but required lifecycle, authentication, external-origin, performance, and stability evidence is missing. No fallback trigger has been conclusively met; preserve the approved Tauri → Wry → direct WebView2 → Electron order for any approved continuation.
+**Technical GO: NOT PASSED. Phase D is not authorized.** The evidence supports that the pinned Tauri child-WebView APIs compile and render four controlled views, but required lifecycle, authentication, external-origin, performance, and stability evidence is missing. This is still an evidence gap, not demonstrated architectural failure. No fallback trigger has been conclusively met; preserve the approved Tauri → Wry → direct WebView2 → Electron order for any approved continuation.
 
 **Product GO: NOT ASSESSED.** Bluesky and Reddit compatibility and authenticated workflows were not verified. LinkedIn remains optional. The technical and product decision gates remain independent.
 
