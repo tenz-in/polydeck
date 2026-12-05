@@ -11,9 +11,13 @@ using System;
 using System.Runtime.InteropServices;
 public static class PhaseCWindowCheck {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 }
 '@
@@ -70,8 +74,74 @@ function Wait-ForEdgeTargets([int]$Port, [int]$Expected) {
     throw "Invalid Edge benchmark: DevTools did not report exactly $Expected page targets on port $Port."
 }
 
+function Get-EdgeBrowserRoot([int]$Port, $Inventory) {
+    $pattern = "--remote-debugging-port=$Port(?:\s|$)"
+    $roots = @($Inventory | Where-Object {
+        $_.Name -eq 'msedge.exe' -and $_.ExecutablePath -and
+        [IO.Path]::GetFullPath($_.ExecutablePath) -ieq [IO.Path]::GetFullPath($edge) -and
+        $_.CommandLine -match $pattern -and $_.CommandLine -notmatch '--type='
+    })
+    if ($roots.Count -ne 1) { throw "Invalid Edge benchmark: expected one verified browser process for unique debugging port $Port; found $($roots.Count)." }
+    $roots[0]
+}
+
+function Get-VisibleFamilyWindows([int[]]$ProcessIds) {
+    $ids = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($id in $ProcessIds) { [void]$ids.Add([int]$id) }
+    $found = [System.Collections.Generic.List[object]]::new()
+    $callback = [PhaseCWindowCheck+EnumWindowsProc]{
+        param([IntPtr]$handle, [IntPtr]$unused)
+        $owner = [uint32]0
+        [void][PhaseCWindowCheck]::GetWindowThreadProcessId($handle, [ref]$owner)
+        if ($ids.Contains([int]$owner) -and [PhaseCWindowCheck]::IsWindowVisible($handle) -and -not [PhaseCWindowCheck]::IsIconic($handle)) {
+            $rect = New-Object PhaseCWindowCheck+RECT
+            if ([PhaseCWindowCheck]::GetWindowRect($handle, [ref]$rect) -and ($rect.Right-$rect.Left) -ge 500 -and ($rect.Bottom-$rect.Top) -ge 400) {
+                $found.Add([pscustomobject]@{ pid=[int]$owner; handle=$handle.ToInt64(); left=$rect.Left; top=$rect.Top; right=$rect.Right; bottom=$rect.Bottom })
+            }
+        }
+        return $true
+    }
+    [void][PhaseCWindowCheck]::EnumWindows($callback, [IntPtr]::Zero)
+    @($found)
+}
+
+function Close-FamilyWindowsGracefully([int[]]$ProcessIds) {
+    $ids = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($id in $ProcessIds) { [void]$ids.Add([int]$id) }
+    $handles = [System.Collections.Generic.List[IntPtr]]::new()
+    $callback = [PhaseCWindowCheck+EnumWindowsProc]{
+        param([IntPtr]$handle, [IntPtr]$unused)
+        $owner = [uint32]0
+        [void][PhaseCWindowCheck]::GetWindowThreadProcessId($handle, [ref]$owner)
+        if ($ids.Contains([int]$owner)) { $handles.Add($handle) }
+        return $true
+    }
+    [void][PhaseCWindowCheck]::EnumWindows($callback, [IntPtr]::Zero)
+    foreach ($handle in $handles) {
+        $result = [IntPtr]::Zero
+        [void][PhaseCWindowCheck]::SendMessageTimeout($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero, 0x0002, 5000, [ref]$result)
+    }
+}
+
+function Close-EdgeRootGracefully([int]$RootPid, $Inventory) {
+    $rootProcess = $Inventory | Where-Object { [int]$_.ProcessId -eq $RootPid } | Select-Object -First 1
+    if (!$rootProcess -or $rootProcess.Name -ne 'msedge.exe') { return }
+    $match = [regex]::Match([string]$rootProcess.CommandLine, '--remote-debugging-port=(\d+)')
+    if (!$match.Success) { return }
+    $socket = $null
+    try {
+        $port = [int]$match.Groups[1].Value
+        $version = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/version" -TimeoutSec 2
+        $socket = [System.Net.WebSockets.ClientWebSocket]::new()
+        [void]$socket.ConnectAsync([uri]$version.webSocketDebuggerUrl, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $message = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Browser.close"}')
+        [void]$socket.SendAsync([ArraySegment[byte]]::new($message), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    } catch { }
+    finally { if ($socket) { $socket.Dispose() } }
+}
+
 function Start-Polydeck([int]$Views) {
-    $owned = Start-Process -FilePath $app -ArgumentList @('--phase-c-visible-views', "$Views") -PassThru
+    $owned = Start-Process -FilePath $app -ArgumentList @('--phase-c-visible-views', "$Views") -WorkingDirectory $root -PassThru
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $until = (Get-Date).AddSeconds(40)
     do {
@@ -82,7 +152,7 @@ function Start-Polydeck([int]$Views) {
         $title = $process.MainWindowTitle
         if ($title -match "\[visible=$Views; configured=$Views\]") {
             $timer.Stop()
-            return [pscustomobject]@{ Roots = @($owned.Id); LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = $title }
+            return [pscustomobject]@{ Roots = @($owned.Id); LauncherPid = $owned.Id; LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = $title }
         }
     } while ((Get-Date) -lt $until)
     throw "Invalid Polydeck benchmark: PID $($owned.Id) did not expose a visible window titled for $Views views."
@@ -95,14 +165,27 @@ function Start-EdgeTabs([int]$Views, [string]$Tag) {
     $arguments = @(
         "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--new-window'
     ) + $urls
-    $owned = Start-Process -FilePath $edge -ArgumentList $arguments -PassThru
-    $pages = Wait-ForEdgeTargets $port $Views
-    $inventory = Get-ProcessInventory; Assert-Root $owned.Id $edge $inventory
-    [pscustomobject]@{ Roots = @($owned.Id); LaunchMs = $null; Title = "CDP page targets=$($pages.Count); port=$port"; Port = $port; TargetCount = $pages.Count }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $launcher = Start-Process -FilePath $edge -ArgumentList $arguments -WorkingDirectory $root -PassThru
+    try {
+        $pages = Wait-ForEdgeTargets $port $Views
+        $inventory = Get-ProcessInventory
+        $browser = Get-EdgeBrowserRoot $port $inventory
+        Assert-Root ([int]$browser.ProcessId) $edge $inventory
+        $tree = @(Get-Tree @([int]$browser.ProcessId) $inventory)
+        $timer.Stop()
+        [pscustomobject]@{ Roots = @([int]$browser.ProcessId); LauncherPid = $launcher.Id; LaunchMs = $timer.Elapsed.TotalMilliseconds; Title = "verified Edge browser process=$($browser.ProcessId); CDP page targets=$($pages.Count); one browser window; port=$port"; Port = $port; TargetCount = $pages.Count }
+    } catch {
+        $inventory = Get-ProcessInventory
+        $browser = @($inventory | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -match "--remote-debugging-port=$Port(?:\s|$)" -and $_.CommandLine -notmatch '--type=' }) | Select-Object -First 1
+        if ($browser) { Close-OwnedRoots @([int]$browser.ProcessId) }
+        throw
+    }
 }
 
 function Start-EdgeWindows([int]$Views, [string]$Tag) {
     $roots = [System.Collections.Generic.List[int]]::new()
+    $launchers = [System.Collections.Generic.List[int]]::new()
     $ports = [System.Collections.Generic.List[int]]::new()
     $positions = @('0,0','960,0','0,600','960,600')
     $total = [Diagnostics.Stopwatch]::StartNew()
@@ -112,37 +195,46 @@ function Start-EdgeWindows([int]$Views, [string]$Tag) {
         $proc = Start-Process -FilePath $edge -ArgumentList @(
             "--user-data-dir=$profile", "--remote-debugging-port=$port", '--no-first-run', '--no-default-browser-check', '--new-window',
             "--window-position=$($positions[$i])", '--window-size=960,600', $fixture
-        ) -PassThru
-        $roots.Add($proc.Id); $ports.Add($port)
+        ) -WorkingDirectory $root -PassThru
+        $launchers.Add($proc.Id); $ports.Add($port)
+        [void](Wait-ForEdgeTargets $port 1)
+        $inventory = Get-ProcessInventory
+        $browser = Get-EdgeBrowserRoot $port $inventory
+        $roots.Add([int]$browser.ProcessId)
     }
-    foreach ($port in $ports) { [void](Wait-ForEdgeTargets $port 1) }
     $inventory = Get-ProcessInventory
     foreach ($id in $roots) { Assert-Root $id $edge $inventory }
     $windows = @()
     foreach ($id in $roots) {
-        $handle = [IntPtr](Get-Process -Id $id -ErrorAction Stop).MainWindowHandle
-        $rect = New-Object PhaseCWindowCheck+RECT
-        if ($handle -eq [IntPtr]::Zero -or !( [PhaseCWindowCheck]::IsWindowVisible($handle)) -or [PhaseCWindowCheck]::IsIconic($handle) -or !( [PhaseCWindowCheck]::GetWindowRect($handle, [ref]$rect))) {
-            throw "Invalid Edge window benchmark: PID $id has no visible, unminimized top-level window."
-        }
-        if (($rect.Right - $rect.Left) -lt 500 -or ($rect.Bottom - $rect.Top) -lt 400) { throw "Invalid Edge window benchmark: PID $id window bounds are too small." }
-        $windows += [pscustomobject]@{ pid=$id; handle=$handle.ToInt64(); left=$rect.Left; top=$rect.Top; right=$rect.Right; bottom=$rect.Bottom }
+        $family = @(Get-Tree @($id) $inventory | ForEach-Object { [int]$_.ProcessId })
+        $familyWindows = @(Get-VisibleFamilyWindows $family)
+        if ($familyWindows.Count -ne 1) { throw "Invalid Edge window benchmark: browser family $id has $($familyWindows.Count) visible top-level windows; expected one." }
+        $windows += $familyWindows
     }
     if ($windows.Count -ne $Views) { throw "Invalid Edge window benchmark: expected $Views visible windows; found $($windows.Count)." }
     $total.Stop()
     $geometry = ($windows | ForEach-Object { "PID $($_.pid):$($_.left),$($_.top)-$($_.right),$($_.bottom)" }) -join '; '
-    [pscustomobject]@{ Roots = @($roots); LaunchMs = $total.Elapsed.TotalMilliseconds; Title = "verified visible, unminimized Edge windows=$($windows.Count); CDP pages=1 per window; $geometry"; Ports = @($ports); TargetCount = $Views; Windows = $windows }
+    [pscustomobject]@{ Roots = @($roots); LauncherPids = @($launchers); LaunchMs = $total.Elapsed.TotalMilliseconds; Title = "verified visible, unminimized Edge windows=$($windows.Count); CDP pages=1 per window; $geometry"; Ports = @($ports); TargetCount = $Views; Windows = $windows }
 }
 
 function Close-OwnedRoots([int[]]$Roots) {
     $inventory = Get-ProcessInventory
     $ownedTree = @(Get-Tree $Roots $inventory)
     $ownedIds = @($ownedTree | ForEach-Object { [int]$_.ProcessId })
+    foreach ($id in $Roots) { Close-EdgeRootGracefully $id $inventory }
+    Close-FamilyWindowsGracefully $ownedIds
+    $windows = @(Get-VisibleFamilyWindows $ownedIds)
+    $windowOwners = @($windows | Select-Object -ExpandProperty pid -Unique)
+    foreach ($id in $windowOwners) {
+        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($process) { [void]$process.CloseMainWindow() }
+    }
     foreach ($id in $Roots) {
         $process = Get-Process -Id $id -ErrorAction SilentlyContinue
         if ($process -and $process.MainWindowHandle -ne 0) { [void]$process.CloseMainWindow() }
     }
-    $deadline = (Get-Date).AddSeconds(12)
+    # WebView2 descendants can take longer than the app window to shut down.
+    $deadline = (Get-Date).AddSeconds(30)
     do {
         $alive = @($ownedIds | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         if ($alive.Count -eq 0) { return }
@@ -169,21 +261,24 @@ function Measure-Run([string]$Scenario, [int]$Views, [int]$Trial, $Started, [str
         $timestamp = Get-Date
         $cpuTotal = 0.0; $memory = 0L; $workingSet = 0L
         foreach ($row in $tree) {
-            $pid = [int]$row.ProcessId
-            [void]$processSeen.Add($pid)
-            $proc = Get-Process -Id $pid -ErrorAction SilentlyContinue
+            $processId = [int]$row.ProcessId
+            [void]$processSeen.Add($processId)
+            $proc = Get-Process -Id $processId -ErrorAction SilentlyContinue
             if (!$proc) { continue }
             $cpuNow = [double]$proc.CPU
-            if ($cpuPrevious.ContainsKey($pid)) { $cpuTotal += [Math]::Max(0, $cpuNow - $cpuPrevious[$pid]) }
-            $cpuPrevious[$pid] = $cpuNow
+            if ($cpuPrevious.ContainsKey($processId)) { $cpuTotal += [Math]::Max(0, $cpuNow - $cpuPrevious[$processId]) }
+            $cpuPrevious[$processId] = $cpuNow
             $private = [long]$proc.PrivateMemorySize64
             $ws = [long]$proc.WorkingSet64
             $memory += $private; $workingSet += $ws
             $sampleRows.Add([pscustomobject]@{
                 scenario=$Scenario; views=$Views; trial=$Trial; sample_index=$second; sampled_at=$timestamp.ToString('o')
-                pid=$pid; parent_pid=[int]$row.ParentProcessId; process_name=$row.Name; executable_path=$row.ExecutablePath
-                command_line=$row.CommandLine; private_bytes=$private; working_set_bytes=$ws; cumulative_cpu_seconds=$cpuNow
-                root_pids=($Started.Roots -join ';'); attribution='Verified recursive Win32_Process ParentProcessId tree rooted at Start-Process PID; executable path matched.'
+                pid=$processId; parent_pid=[int]$row.ParentProcessId; process_name=$row.Name
+                executable_kind=$(if ($row.ExecutablePath -and [IO.Path]::GetFullPath($row.ExecutablePath) -ieq [IO.Path]::GetFullPath($app)) { 'Polydeck executable' } elseif ($edge -and $row.ExecutablePath -and [IO.Path]::GetFullPath($row.ExecutablePath) -ieq [IO.Path]::GetFullPath($edge)) { 'Edge executable' } elseif ($row.Name -eq 'msedgewebview2.exe') { 'WebView2 runtime' } else { 'Attributed child process' })
+                executable_path_available=[bool]$row.ExecutablePath; command_line='REDACTED; test profile, browser port and launch switches verified locally'
+                private_bytes=$private; working_set_bytes=$ws; cumulative_cpu_seconds=$cpuNow
+                root_pids=($Started.Roots -join ';'); launcher_pids=(@($Started.LauncherPid) + @($Started.LauncherPids) | Where-Object { $_ } | Sort-Object -Unique) -join ';'
+                attribution='Verified root executable and recursive Win32_Process ParentProcessId tree; Edge browser root additionally matched a unique localhost DevTools port.'
             })
         }
         $allSamples.Add([pscustomobject]@{ time=$timestamp; private=$memory; working=$workingSet; cpu=$cpuTotal; count=$tree.Count })
@@ -199,13 +294,15 @@ function Measure-Run([string]$Scenario, [int]$Views, [int]$Trial, $Started, [str
     $cpuPercent = 100.0 * [double]$avgCpu / [Environment]::ProcessorCount
     $runRows.Add([pscustomobject]@{
         scenario=$Scenario; app=$AppKind; views=$Views; trial=$Trial; settled_seconds=$SettledSeconds; sample_seconds=$SampleSeconds
-        verified_root_pids=($Started.Roots -join ';'); unique_process_count=$processSeen.Count; process_ids=(($processSeen | Sort-Object) -join ';')
+        verified_root_pids=($Started.Roots -join ';'); launcher_pids=(@($Started.LauncherPid) + @($Started.LauncherPids) | Where-Object { $_ } | Sort-Object -Unique) -join ';'
+        unique_process_count=$processSeen.Count; process_ids=(($processSeen | Sort-Object) -join ';')
         launch_to_verified_window_ms=$Started.LaunchMs; verified_ui_state=$windowConfigured
         avg_private_bytes=[long](($privateValues | Measure-Object -Average).Average); peak_private_bytes=[long](($privateValues | Measure-Object -Maximum).Maximum)
         start_private_bytes=[long]$startMemory; end_private_bytes=[long]$endMemory; memory_growth_bytes=[long]($endMemory-$startMemory)
         avg_working_set_bytes=[long](($allSamples | ForEach-Object working | Measure-Object -Average).Average)
         avg_cpu_percent_all_cores=[Math]::Round($cpuPercent,3); avg_tree_process_count=[Math]::Round((($allSamples | ForEach-Object count | Measure-Object -Average).Average),2)
-        attribution='Root PID path verified; recursive parent-child process tree; raw PID/path/command line and per-second counters in companion CSV.'
+        process_cleanup_verified=$false
+        attribution='Root PID executable path verified; recursive parent-child process tree; local DevTools port identifies Edge browser roots; command lines and machine paths are redacted from repository evidence.'
     })
 }
 
@@ -223,14 +320,14 @@ foreach ($views in @(1,2,4)) {
         $tag = "v$views-t$trial"
         $poly = Start-Polydeck $views
         try { Measure-Run "Polydeck-$views-views" $views $trial $poly 'Polydeck' }
-        finally { Close-OwnedRoots $poly.Roots }
+        finally { Close-OwnedRoots $poly.Roots; if ($runRows.Count -gt 0 -and $runRows[-1].scenario -eq "Polydeck-$views-views") { $runRows[-1].process_cleanup_verified = $true } }
         if (!$SkipEdge) {
             $edgeTabs = Start-EdgeTabs $views $tag
             try { Measure-Run "Edge-$views-ordinary-tabs" $views $trial $edgeTabs 'Edge' }
-            finally { Close-OwnedRoots $edgeTabs.Roots }
+            finally { Close-OwnedRoots $edgeTabs.Roots; if ($runRows.Count -gt 0 -and $runRows[-1].scenario -eq "Edge-$views-ordinary-tabs") { $runRows[-1].process_cleanup_verified = $true } }
             $edgeWindows = Start-EdgeWindows $views $tag
             try { Measure-Run "Edge-$views-visible-windows" $views $trial $edgeWindows 'Edge' }
-            finally { Close-OwnedRoots $edgeWindows.Roots }
+            finally { Close-OwnedRoots $edgeWindows.Roots; if ($runRows.Count -gt 0 -and $runRows[-1].scenario -eq "Edge-$views-visible-windows") { $runRows[-1].process_cleanup_verified = $true } }
         }
     }
 }
