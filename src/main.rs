@@ -113,6 +113,10 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
 
     let narrow = client.width < NARROW_WIDTH;
     let columns = state.visible_count.clamp(1, SITE_COUNT);
+    let actual_visible = if narrow { 1 } else { columns };
+    window.set_title(&format!(
+        "Polydeck+ — Phase C Technical Spikes [visible={actual_visible}; configured={columns}]"
+    ))?;
     let area_height = (client.height - SHELL_HEIGHT).max(1.0);
     let area_width = client.width.max(1.0);
     for slot in 0..SITE_COUNT {
@@ -342,8 +346,16 @@ fn navigate_site(window: Window, site: String, url: String) -> Result<String, St
 }
 
 fn main() {
+    let requested_columns = std::env::args()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-c-visible-views")
+        .and_then(|pair| pair[1].parse::<usize>().ok())
+        .filter(|count| (1..=SITE_COUNT).contains(count))
+        .unwrap_or(SITE_COUNT);
     let layout_state = Arc::new(Mutex::new(LayoutState {
-        visible_count: SITE_COUNT,
+        visible_count: requested_columns,
         selected: 0,
         order: [0, 1, 2, 3],
     }));
