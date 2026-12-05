@@ -1,5 +1,9 @@
 # Polydeck+ Phase C: Technical Spikes
 
+## Final closure status — 2026-12-05
+
+The approved Phase C scope adjustment and final evidence are recorded in [Phase C Closure Review](PHASE_C_CLOSURE_REVIEW.md) and [the final validation ledger](evidence/phase-c-final-validation-2026-12-05.md). External HTTPS shared/isolated profile markers and representative independent scroll/keyboard focus passed. Previously validated lifecycle shutdown and two-hour fixture stability remain PASS. Window resize/narrow transition and the required cold-start, private-working-set and active-CPU thresholds remain **PENDING**; one initial metric attempt was **INCONCLUSIVE** because WebView2 setup timed out after the harness changed `LOCALAPPDATA`. The harness now supplies a disposable test profile root without overriding that variable, but valid measurements are not yet available. Technical GO is **NO-GO / incomplete**; no fallback is justified. Phase D design is conditional on Technical GO and is not issued here.
+
 ## Latest closure review — 2026-12-05
 
 The final evidence assessment is recorded in [Phase C Closure Review](PHASE_C_CLOSURE_REVIEW.md). It supersedes earlier status snapshots below where evidence has since changed: the corrected nine-trial fixture shutdown matrix and two-hour fixture soak passed; authenticated Bluesky and Reddit sessions were manually confirmed after normal close/restart; no older Polydeck process remained during the final inspection. Direct external HTTPS cross-profile isolation, the private-working-set/cold-start/active-CPU thresholds, and remaining geometry checks are still pending. Technical GO remains **NO-GO / incomplete** under the original criteria. No fallback migration is demonstrated, and Phase D implementation remains unauthorized.
@@ -184,3 +188,7 @@ This follow-up supersedes earlier statements in this file that classified applic
 | Decision gates | **Technical GO: NOT PASSED; Product GO: NO-GO / pending** | Stability passed for fixture content. Direct external-origin cross-profile isolation, authenticated live-site shutdown and cleanup of two older test windows remain pending. Product GO still needs Bluesky custom-feed timeline, ordinary site auth and narrow-column usability. No fallback migration is justified. |
 
 The user's normal Edge profile was not attached to DevTools because that interface can inspect/control all authenticated tabs. The isolated Edge calibration profile was not taken past its first-run sign-in choice. No credentials, cookies, profiles or personal-feed screenshots were committed. Phase D implementation remains unauthorized.
+
+## Approved Phase C closure update — 2026-12-05
+
+The project owner approved moving full Edge comparison, exhaustive authenticated live-site performance, extended narrow-column daily-use testing, Bluesky custom-feed product acceptance, and broad ordinary-site authentication compatibility to Phase D. These remain pending. The core HTTPS shared/isolated marker, existing Bluesky/Reddit restart persistence, shell-only security boundary, lifecycle checks, geometry checks and local thresholds remain Phase C requirements. The profile marker probe passed; the local metric thresholds and full resize/narrow transition check did not complete. See the final validation ledger for exact scope and results.

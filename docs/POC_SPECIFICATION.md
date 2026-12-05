@@ -1,6 +1,20 @@
 # Polydeck+ Proof of Concept Specification
 
-**Current status:** Phase A baseline and Phase B detailed design approved; Phase C technical spikes are in progress. This specification defines Phase D acceptance criteria and does not expand Phase C implementation scope.
+**Current status:** Phase A and Phase B baselines are approved. Phase C uses the approved scope adjustment recorded below; its final technical gate is not yet passed. This specification defines Phase D acceptance criteria and does not authorise Phase D implementation.
+
+## Approved Phase C change control — 2026-12-05
+
+The project owner approved the following criteria adjustment for Phase C. The original requirements are preserved here for traceability; deferred items remain **PENDING** until Phase D validation and may not be reported as passed.
+
+| Original Phase C/PoC validation | Approved disposition | Phase D obligation |
+|---|---|---|
+| Full comparative Edge benchmarking | Defer exhaustive comparison; retain Phase C's essential local startup, private-working-set and CPU thresholds. | Compare Polydeck+ with ordinary Edge tabs and simultaneously visible Edge windows using equivalent workloads, states, duration and hardware. |
+| Exhaustive authenticated live-site performance testing | Defer after the core profile boundary and persistence are proven. | Measure representative authenticated Bluesky and Reddit workloads and report site-induced cost separately from shell/runtime overhead. |
+| Extended daily-use narrow-column usability testing | Defer extended user sessions; keep Phase C geometry, focus and narrow-transition checks mandatory. | Complete task-based narrow-column usability sessions at the approved display sizes and scaling levels. |
+| Bluesky custom-feed product acceptance | Defer only the product acceptance workflow. | Verify a user-selected custom feed alongside the main feed and a list in independent columns sharing the Bluesky session. |
+| “Ordinary site authentication persists across application restarts.” | Defer broad ordinary-site compatibility coverage. The core shared/isolated profile marker, persistence boundary and existing authenticated Bluesky/Reddit restart checks remain mandatory in Phase C. | Validate ordinary website sign-in and persistence under the existing product criterion; only broad coverage is deferred. |
+
+This change does not waive remote-origin security, lifecycle/shutdown, shared-versus-isolated profile behavior, authentication persistence in the existing primary platform profiles, native geometry, or the three provisional local performance thresholds below. LinkedIn remains optional and is not a gate.
 
 ## Two independent decision gates
 
@@ -8,8 +22,9 @@
 
 - Native multi-WebView geometry and lifecycle work reliably.
 - Shared and isolated browser profiles work correctly.
-- Ordinary site authentication persists across application restarts.
+- A harmless external HTTPS marker is shared only by views assigned the same profile; isolated profiles cannot read it. Existing Bluesky and Reddit authentication remains available after normal application restarts.
 - Remote content is isolated from privileged application capabilities.
+- The retained Phase C local startup, idle private-working-set and active-CPU thresholds pass.
 
 ### Product GO
 
@@ -75,6 +90,8 @@ Product GO is assessed only after Technical GO. At minimum, use task-based manua
 LinkedIn is optional future exploration and has no mandatory acceptance row or Product GO dependency.
 
 “Usable” requires the stated user workflow to complete in the page itself. A page load alone is not a pass. Site login checks, rate limits, blocks, or browser incompatibility must be recorded as failures/limitations; they must not be bypassed.
+
+The product criteria above remain the approved original product goals. The Phase C change-control table only defers specified validations to Phase D; it does not waive Product GO requirements.
 
 ## Comparative benchmark methodology
 

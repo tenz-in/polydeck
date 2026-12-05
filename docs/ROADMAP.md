@@ -39,8 +39,11 @@
 - Prove one-window native multi-WebView geometry and lifecycle.
 - Prove persistent shared and isolated WebView2 profiles.
 - Prove URL, popup, permission, and remote-content isolation policies.
-- Run a reduced, reproducible performance baseline against both ordinary Edge tabs and simultaneously visible Edge windows, using identical pages and test conditions. Defer exhaustive benchmarking to Phase D.
+- Validate the native view lifecycle, shared/isolated profile security and persistence, and the production shell-only security boundary.
+- Validate the retained local thresholds: ten cold launches with median ≤4 seconds; four-view idle private working set ≤1.2 GB after five minutes; representative active CPU mean ≤35% during the final approved five-minute interval.
+- Run only a reduced local baseline in Phase C. Full comparative Edge benchmarking is approved for deferral to Phase D; the eventual comparison must separately model ordinary Edge tabs and simultaneously visible Edge windows.
 - After the security boundary passes, perform the already-approved early Bluesky and Reddit compatibility smoke tests. Mark unavailable or unverified acceptance criteria as pending. This does not expand the Phase C spike implementation scope.
+- Phase C exit requires all retained security, lifecycle, profile, geometry, and local resource criteria to pass. Product GO is assessed separately.
 
 **Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
 
@@ -51,6 +54,7 @@
 - Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
 - Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
 - Implement RSS/Atom as the secondary reading workflow only after the Phase C technical gate passes and after a separately reviewed minimal dependency choice.
+- Complete the Phase C-approved deferred validation: full comparative Edge benchmarking; exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless Phase C needs this to prove the minimum profile boundary).
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 

@@ -90,3 +90,12 @@ The following results supersede the Phase A note above for checks actually execu
 - **PENDING:** Direct external-origin cross-profile negative testing, a longer release-build security matrix, and ordinary-site login persistence.
 
 See the [Phase C final blocker evidence ledger](evidence/phase-c-final-blocker-followup-2026-12-05.md) for test scope, limitations and the current decision gate.
+
+## Final Phase C profile isolation evidence — 2026-12-05
+
+- **PASS, external HTTPS marker isolation:** On `https://example.com`, views A/B shared the expected harmless localStorage marker; view C could not read the A/B marker; view D read the marker from C's isolated profile. The profile root was test-only and outside the repository. No real authentication storage was inspected.
+- **PASS, no new remote privilege:** The probe used no new command, Tauri capability, shell bridge, filesystem API, or remote-callable instrumentation. Existing external-origin denials for shell commands, privileged-shell navigation, local files, popups and geolocation remain the evidence for those distinct controls.
+- **PARTIAL:** The first marker-probe run closed normally and its dedicated test data was removed after app shutdown. A later geometry-only instance is minimized and awaits normal close; its profile will be removed only after WebView2 exits.
+- **PENDING:** Productive website cookie/auth sharing across independently configured real Bluesky and Reddit profile groups is supported by the separate earlier manual restart evidence; broad ordinary-site authentication compatibility remains approved for Phase D. A full release-build security regression matrix is also pending.
+
+See [the final validation ledger](evidence/phase-c-final-validation-2026-12-05.md).

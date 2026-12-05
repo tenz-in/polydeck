@@ -1,5 +1,7 @@
 # Polydeck+ Phase C Closure Review
 
+**Latest addendum:** The 2026-12-05 closure assessment below supersedes earlier “proposal only” language and the prior pending result for the direct HTTPS marker probe. The Phase C scope adjustment is approved. The historical review is retained for traceability.
+
 **Status:** Closure review prepared; original Technical GO criteria are not yet satisfied.
 
 **Evidence date:** 2026-12-05
@@ -103,3 +105,44 @@ After approval of the change-control proposal, the product may defer the specifi
 3. Run the approved cold-start ten-launch measurement and five-minute four-view idle PWS measurement under an allowed host execution environment; run the representative active CPU workload.
 4. Review the proposed criteria change. Until approved, evaluate the original acceptance criteria.
 5. Reassess Technical GO and only then decide whether to prepare Phase D detailed design. Phase D implementation remains unauthorized.
+
+## Approved scope adjustment and final assessment — 2026-12-05
+
+The project owner approved the deferrals listed in the earlier change-control proposal. The proposal is now **APPROVED** and the acceptance criteria were updated in [POC_SPECIFICATION.md](POC_SPECIFICATION.md) and [ROADMAP.md](ROADMAP.md). Deferred work remains pending; the earlier text above is preserved as the review history.
+
+### Final evidence ledger
+
+| Check | Status | Evidence and limitation |
+|---|---|---|
+| External HTTPS shared/isolated marker | **PASS** | Four native views on `https://example.com` showed A/B shared marker visibility, C isolated from A/B, and D sharing only the isolated marker. The markers were harmless `localStorage` test values in a disposable profile. No authentication storage was inspected. |
+| Remote-origin privileged IPC | **PASS, prior negative-test scope** | Existing external-origin test evidence denied the shell command. The marker probe added no command, capability, or remote-callable test privilege. |
+| Existing navigation, file, popup and permission restrictions | **PASS, prior test scope** | Existing negative tests blocked privileged-shell navigation and `file:` navigation, denied popups and geolocation, and denied the shell command. This session did not repeat them. |
+| Disposable probe profile cleanup | **PENDING final instance** | The first marker-probe run exited normally and cleanup completed. A later geometry-only probe instance is minimized and awaiting normal close; its profile must not be removed while WebView2 is using it. |
+| Native four-view rendering/geometry | **PASS, representative** | Four HTTPS views rendered in one native window throughout the direct profile probe. |
+| Independent scroll and keyboard focus | **PASS, representative** | Scrolling and PageDown in A, then B, moved each column independently while C/D stayed at their prior positions. |
+| Window resizing and automatic narrow transition | **PENDING** | Maximize/restore and width-threshold transitions were not captured as a reliable measured change; the UI bridge's attempted resize interaction did not establish the client width. The existing code threshold is not itself runtime evidence. |
+| Existing authenticated Bluesky/Reddit persistence | **PASS, earlier manual evidence** | The already-approved manual sign-in and restart check showed both personalised feeds after relaunch. No credentials, cookies, or tokens were inspected or stored. |
+| Cold start, ten launches, median ≤4 seconds | **PENDING / INCONCLUSIVE attempt** | No valid sample was recorded. The first corrected harness attempt overrode `LOCALAPPDATA`; Tauri's setup panicked while creating WebView2 (`0x800705B4`). The zero-sample CSV is intentionally rejected. The harness was changed to pass an explicit disposable profile root without changing `LOCALAPPDATA`, but a valid ten-launch series has not been completed. |
+| Four-view idle private working set ≤1.2 GB after five minutes | **PENDING** | No valid five-minute sample exists. The metric is `PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize`; private bytes and total working set are not substitutes. |
+| Active CPU mean ≤35% over approved final five-minute interval | **PENDING** | No valid 15-minute controlled active run was completed. |
+| Lifecycle and two-hour fixture stability | **PASS, prior evidence** | The already-successful nine shutdown trials and two-hour fixture soak are retained from prior Phase C evidence and were not repeated. |
+| Full Edge comparison and deferred product validation | **PENDING, approved for Phase D** | Full Edge tabs-versus-visible-windows comparison, exhaustive authenticated live performance, extended narrow daily-use, Bluesky custom-feed product acceptance, and broad ordinary-site authentication are deferred per the approved change control. |
+
+The existing privacy-safe [four-column fixture screenshot](evidence/phase-c-fixture-four-column.jpg) shows the app geometry. No screenshot of authenticated feeds is included. The external-marker probe screenshot was observed live but not saved as a repository image; the reproducible observations are recorded in [the 2026-12-05 evidence ledger](evidence/phase-c-final-validation-2026-12-05.md).
+
+### Technical and product decision
+
+**Technical GO under the approved adjusted criteria: NO-GO / incomplete.** Shared/isolated profile behavior, remote-origin shell isolation in the previously tested scope, representative independent view interaction, and earlier fixture lifecycle checks pass. Window resize/narrow transition and all three retained local performance thresholds are still pending. No demonstrated architecture failure or fallback trigger exists; retain the pinned Rust/Tauri/WebView2 architecture.
+
+**Product GO: PENDING.** The five approved Phase D deferrals remain product requirements, not passes. Phase D implementation is not authorized. A Phase D detailed design is conditional on Technical GO; because that gate was not achieved, no `PHASE_D_DETAILED_DESIGN.md` is issued at this closure gate.
+
+### Architecture review
+
+Tauri 2.13.0, Wry 0.58.2, Rust and WebView2 remain in place with the shell-only capability boundary. The existing deviation is unchanged: unstable child-WebView calls remain distributed in `src/main.rs`; the planned narrow `native_views.rs` compatibility seam is still required before broad product work. This is not a demonstrated functional or security defect. The measurement harness now passes a disposable profile root via a test-only process argument instead of overriding `LOCALAPPDATA`; it adds no web capability or dependency.
+
+### Remaining Phase C exit work
+
+1. Complete a reliable resize plus <900-logical-pixel transition check.
+2. Complete ten valid cold-start samples using the corrected disposable-profile harness.
+3. Complete the five-minute four-view idle private-working-set check and 15-minute active CPU run.
+4. Reassess the technical gate only after these results exist. Full Edge and the approved product-validation items remain Phase D pending.
