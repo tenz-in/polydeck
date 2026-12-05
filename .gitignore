@@ -3,4 +3,15 @@
 /gen/
 /permissions/
 /artifacts/phase-c/edge-profiles/
+# Browser profiles and authentication state must stay outside the repository.
+/profiles/
+/runtime-data/
+**/WebView2/
+**/Cookies
+**/Network/Cookies
+**/Local State
+# Local credentials and runtime diagnostics.
+/.env
+/.env.*
+!/.env.example
 *.log

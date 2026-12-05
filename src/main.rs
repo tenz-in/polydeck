@@ -54,6 +54,17 @@ fn is_test_fixture_url(url: &url::Url) -> bool {
         && url.password().is_none()
 }
 
+fn get_profile_root() -> Result<PathBuf, String> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| "Windows LOCALAPPDATA is unavailable.".to_owned())?;
+    let root = PathBuf::from(local_app_data)
+        .join("PolydeckPlus")
+        .join("phase-c")
+        .join("webview-data");
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    Ok(root)
+}
+
 fn deny_new_window(
     _: url::Url,
     _: tauri::webview::NewWindowFeatures,
@@ -294,10 +305,7 @@ async fn restore_site(
     if window.get_webview(&site).is_some() {
         return Err("Site view is already open.".into());
     }
-    let profile_root = std::env::current_dir()
-        .map_err(|error| error.to_string())?
-        .join("target/phase-c/webview-data");
-    fs::create_dir_all(&profile_root).map_err(|error| error.to_string())?;
+    let profile_root = get_profile_root()?;
     add_test_site(&window, index, &profile_root, &new_boot_id())
         .map_err(|error| error.to_string())?;
     let snapshot = {
@@ -389,9 +397,7 @@ fn main() {
                 LogicalSize::new(1440.0, SHELL_HEIGHT),
             )?;
 
-            let profile_root: PathBuf =
-                std::env::current_dir()?.join("target/phase-c/webview-data");
-            fs::create_dir_all(&profile_root)?;
+            let profile_root = get_profile_root().map_err(std::io::Error::other)?;
             let boot_id = new_boot_id();
             for index in 0..SITE_COUNT {
                 add_test_site(&window, index, &profile_root, &boot_id)?;
