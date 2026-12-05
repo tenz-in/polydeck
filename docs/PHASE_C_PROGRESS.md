@@ -1,9 +1,9 @@
 # Polydeck+ Phase C: Technical Spikes
 
-**Status:** Phase C spikes executed; exit assessment is **NO-GO for Phase D pending required evidence**. This is an evidence gap, not a demonstrated Tauri architecture failure.
+**Status:** Phase C exit assessment is **Technical NO-GO / Product NO-GO pending blockers**. A single-view app process remained alive after its window was closed; external-origin security negatives and the comparative benchmark remain unverified. No framework migration is recommended from this evidence.
 **Started:** 2026-12-05
 
-**Latest verification session:** 2026-12-05. The rebuilt spike was interactively exercised using fresh screenshot-mapped coordinates after the user dismissed Windows Security. One child close/restore cycle completed, restore recreated the child with its stable shared profile, reorder-to-first changed the visible order, and a half-width window transitioned to the selected single view. A keyboard key reached a focused child input. Fixture runtime probes observed no returned popup window, a rejected geolocation request, and a blocked `file:` navigation. The Windows Security prompt previously followed an AX-index click without a screenshot mapping; that action was not repeated. `cargo fmt -- --check`, `cargo test --locked` (4 passed), `cargo check --locked`, and `cargo build --locked` all passed after the app was closed. Graceful close removed the app window from the native window inventory.
+**Latest verification session:** 2026-12-05. The relocated LocalAppData WebView2 profile reopened authenticated Bluesky and Reddit feeds after restart. Bluesky main feed and two saved lists rendered; Reddit home and `/r/technology/` rendered. Two Bluesky columns shared the same session; independent scroll and navigation were observed. The 25-cycle native close/restore soak and 50 reorder calls completed in 11.711 seconds with each native call below its 8-second deadline. A focused fixture input accepted keyboard text and the narrow-layout threshold selected one view. During benchmark cleanup, a verified Polydeck process remained alive after the top-level window disappeared; it is recorded as a shutdown **FAIL**. No credentials, cookies or tokens were inspected or stored. See [runtime validation evidence](evidence/phase-c-runtime-validation-2026-12-05.md).
 
 Phase C follows the approved sequence: first prove the local shell and remote-view capability boundary; then add native multi-view geometry and profile/session lifecycle; then run site smoke tests and a reduced Edge comparison. Every result below is scoped to the current spike build. Product GO and all Phase D criteria remain pending.
 
@@ -123,35 +123,45 @@ Host inspection showed WLAN DNS configured through the local gateway and WinHTTP
 
 If the host-side path fails again, manually open `https://example.com/` in Edge and Polydeck, then in a normal host PowerShell run `Resolve-DnsName example.com` and `curl.exe -I https://example.com/`. Compare those two outcomes. Do not alter DNS or proxy settings as part of this diagnostic.
 
-### C-R2 — benchmark instrumentation repaired; measurements pending
+### C-R2 — process attribution and reduced benchmark
 
-The prior zero-process Polydeck row remains explicitly invalid and is not used for comparison. `scripts/phase-c-benchmark.ps1` now fails closed unless it can verify the launched executable path, root PID and recursive `Win32_Process.ParentProcessId` tree. It records per-process PID, parent PID, executable path, command line, private bytes, working set and CPU counters alongside summary samples. It rejects missing/zero samples. Edge ordinary-tab counts are checked using a dedicated local DevTools port; separate Edge windows use isolated profiles and require visible, unminimized top-level windows. Polydeck exposes its configured and actual visible view counts in its native window title and accepts a local Phase C startup argument to select 1, 2 or 4 visible views. The argument adds no remote capability.
+The initial zero-process comparison remains invalid. The runner now uses the verified Polydeck root PID/path and recursive parent-child tree. Edge's transient `Start-Process` launcher is separated from the browser root identified by its unique local DevTools port; CDP verifies actual page targets. Visible windows are enumerated across each owned process family. Paths and command lines are redacted from committed raw evidence; the script never reads user Edge profiles. PowerShell parsing is **PASS**.
 
-The repaired runner's syntax is **PASS**. Runtime attribution, window-count verification, repeated trial output, cold/warm startup, and comparative measurements are **PENDING**; do not draw a performance conclusion from the old rows. The runner compares the same bundled fixture in Polydeck and Edge, not authenticated production sites. It separates Polydeck/Edge process trees from website rendering by using a controlled fixture, but this cannot quantify the broader site-specific workload penalty.
+One 1-view Polydeck fixture sample completed (5-second settle, ten one-second samples, 17 attributed processes). Mean private bytes were 391,466,598; peak 404,602,880; mean working set 981,585,920; sample-window memory change −15,769,600 bytes. The process family did not exit within the 30-second graceful cleanup window, so scenario cleanup is **FAIL** and the reduced comparison is **INCONCLUSIVE**. No Edge comparison row was completed, and no comparative performance conclusion is reported. Two Edge launch issues were isolated and repaired (transient launcher PID and graceful browser close through its test-only DevTools connection), but the full matrix was not rerun after the Polydeck shutdown failure.
 
-### C-R3 — repeatable lifecycle harness
+### C-R3 — lifecycle, responsive layout and shutdown
 
-A local-shell-only “Run 25 lifecycle cycles” action now repeats site D close/restore and two reorder operations per cycle. Each native invoke has an 8-second deadline and the control reports progress or a failure. The action invokes only existing shell-authorized commands; site WebViews receive no additional command or capability. A companion process-family monitor records per-PID private memory, working set, CPU counters and parent-path evidence while that UI soak runs. The harnesses are implemented but have not yet been run on the rebuilt app: **PENDING**. Repeated resize/narrow transitions, focus/keyboard matrix, and external deadlock diagnostics remain pending. Keyboard focus/input, resize, and shutdown still require visible-window interaction; the benchmark runner checks graceful close and owned-process cleanup without force-killing.
-
-To measure lifecycle growth, start `scripts/phase-c-lifecycle-monitor.ps1 -RootPid <Polydeck PID> -SampleSeconds 60` in a host PowerShell while the rebuilt test app is open, then use the local-shell soak control during its sample window. The monitor fails if the root path changes, any sample has zero process/memory, or the verified root exits. Raw samples go to `docs/evidence/phase-c-lifecycle-processes.csv`; the report compares the mean private bytes in the first and last half of the interval. This is an instrumented short soak, not the deferred two-hour stability test.
-
-### C-R4 — remote compatibility and security
-
-After identifying the sandbox DNS issue, Edge and Polydeck both rendered `example.com`; the Polydeck Bluesky child loaded Bluesky and Reddit navigation reached Reddit. The user has now confirmed manual authentication and reports that actual personalised Bluesky and Reddit feeds display in Polydeck's persistent WebViews. This is recorded as a **user-reported current-state PASS**, not as independent verification of all required workflows. No credential, token, or cookie was requested, inspected, extracted, or stored. Bluesky main/list/custom-feed coverage, Reddit home/subreddit coverage, independent column navigation/scrolling, and persistence after restart remain to be validated.
-
-External-origin negative command/popup/permission tests remain **PENDING**. Fixture tests and shell navigation blocking remain earlier **PASS, controlled-only** evidence. The external-origin checks must be performed without adding privileged remote instrumentation; if a valid negative probe cannot be obtained within the shell-only security boundary, record it as pending rather than weakening that boundary.
-
-### Current evidence ledger
-
-| Check | Status | Evidence / remaining limitation |
+| Check | Status | Evidence / limit |
 |---|---|---|
-| DNS diagnosis | **PASS, attribution** | Codex sandbox fails resolution; Windows host, Edge and Polydeck resolve/reach tested HTTPS. No network configuration changed. |
-| Polydeck benchmark process attribution | **PENDING runtime** | Fail-closed PID/path/tree instrumentation is implemented; the old zero-process row is invalid. |
-| Edge tab/window count and visibility | **PENDING runtime** | CDP target checks and visible-window checks are implemented; no repaired sample has been run yet. |
-| 25-cycle close/restore/reorder soak | **PENDING runtime** | Local-shell control implemented with timeout detection; no result yet. |
-| Current Bluesky/Reddit authenticated pages | **PASS, user-reported** | User confirms both sites show personalised feeds in Polydeck. Specific feed types, independent columns, and restart persistence remain pending. |
-| Auth persistence across restart | **PENDING runtime** | User confirmed both accounts are authenticated; restart and normal site-state checks remain to be run without examining secrets. |
-| External-origin security negatives | **PENDING** | No safe controlled remote-origin probe executed. |
-| Screenshot files in repository | **PENDING** | Earlier screenshots were conversational only; no test-fixture capture saved as a repository artifact yet. |
+| 25 close/restore cycles | **PASS** | All native calls returned within 8-second deadlines; total 11.711 seconds. |
+| Reorder operations | **PASS** | Two reorder operations per cycle, 50 total. |
+| Shared/isolated profile markers | **PASS** | A/B shared and C/D isolated markers survived application restart. |
+| Focus and keyboard input | **PASS, limited** | Focused local fixture accepted `phase-c`; cross-view focus and sustained input remain pending. |
+| Narrow breakpoint transition | **PASS, limited** | At 416 logical pixels the app selected the focused single view; daily-use width/usability and repeated transitions remain pending. |
+| Graceful shutdown/process cleanup | **FAIL** | The benchmark's verified Polydeck process remained alive after its window disappeared and after a graceful close request. No force termination was used. Further app launches were stopped to avoid accumulating processes. |
+| Memory growth during repeated operations | **PENDING** | The lifecycle monitor was not paired with the 25-cycle soak. |
+| Two-hour stability run | **PENDING / deferred** | Not run; short soak does not substitute. |
 
-The Phase C gate remains **Technical NO-GO pending validation**, not an architectural failure. **Product GO is not assessed.** Phase D remains unauthorized.
+### C-R4 — authenticated site compatibility and security
+
+| Check | Status | Evidence / limit |
+|---|---|---|
+| Relocated persistent profile and session restoration | **PASS** | After restart, both websites displayed authenticated feeds from the user-approved WebView2 profile. No credentials, cookies or tokens were inspected. |
+| Bluesky main feed | **PASS** | Main timeline loaded in the native WebView. |
+| Bluesky saved lists | **PASS** | Two user lists rendered posts in separate native views sharing the Bluesky profile. |
+| Bluesky custom feeds | **PENDING** | Feed catalog entries were visible; a custom-feed timeline was not separately confirmed. |
+| Reddit personal home feed | **PASS** | Personalised home feed rendered. |
+| Reddit community | **PASS** | `/r/technology/` rendered. |
+| Independent navigation and scrolling | **PASS** | A Bluesky column and Reddit column navigated/scrolled independently. |
+| Ordinary website auth persistence | **PENDING** | No unrelated ordinary website sign-in was tested. |
+| External-origin command/permission/popup negatives | **PENDING** | Shell-only local fixture denies all registered commands; popup, geolocation and local-file restrictions are controlled-fixture evidence. Remote-origin injection was not added because it would require privileged test instrumentation. |
+| Privileged-shell external navigation | **PASS, controlled** | The local shell's external navigation probe was cancelled and the shell remained on its local origin. |
+
+### Current decision gates
+
+| Gate | Status | Reason |
+|---|---|---|
+| Technical GO | **NO-GO** | Graceful process cleanup failed; external-origin negative security tests are pending. The result does not demonstrate a need to migrate from Tauri. |
+| Product GO | **NO-GO / pending** | Bluesky main/lists and Reddit home/community work; custom feed confirmation, ordinary website authentication, and daily-use narrow-column usability remain pending. |
+
+Phase D remains unauthorized. Continue only after review and explicit Phase D approval.
