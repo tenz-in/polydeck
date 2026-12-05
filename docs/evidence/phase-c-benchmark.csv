@@ -1,0 +1,4 @@
+"scenario","settled_seconds","sample_seconds","process_count","sampled_pids","private_bytes","attribution"
+"Polydeck-4-native-views","10","20","16","1372;5716;10576;11676;11936;14956;20504;22452;27796;30896;31348;32388;32952;33188;33304;34664","377233408","Processes of target executable family started after isolated launch; parent tree cannot be queried in this host."
+"Edge-4-ordinary-tabs","10","20","11","5772;6620;7292;8688;12916;18024;25508;28416;30704;32096;34280","263610368","Processes of target executable family started after isolated launch; parent tree cannot be queried in this host."
+"Edge-4-visible-windows","10","20","33","2572;4352;4720;6548;6688;8512;8832;11136;13236;13712;13944;14636;16024;19664;22788;24712;24816;25556;28472;29592;30436;31188;31632;34484;34604;34944;35068;35144;35456;35460;35468;35628;35648","774885376","Processes of target executable family started after isolated launch; parent tree cannot be queried in this host."

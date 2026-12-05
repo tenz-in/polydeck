@@ -55,7 +55,14 @@ Screenshots of the shell navigation block and passing child-label ACL probe were
 
 Screenshots of the four-column fixture and profile/ACL results were captured in the review session. They are visible in the task conversation; the current capture path did not export image files into the repository.
 
-## Pending Phase C checks
+## C3 — Compatibility smoke and reduced benchmark
+
+- Bluesky and Reddit navigation were attempted through the shell, but the UI action did not produce a verified remote page. The host previously returned `ERR_NAME_NOT_RESOLVED` for external domains. **Both provider smoke checks remain pending; no compatibility result is inferred.** No credentials were entered.
+- A reproducible reduced memory comparison and raw snapshots are in [phase-c-benchmark.md](PHASE_C_BENCHMARK.md) and [phase-c-benchmark.csv](evidence/phase-c-benchmark.csv). It uses the same bundled fixture for Polydeck+ and Edge, with intended Edge tab and positioned-window cases. The tab count and simultaneous window visibility could not be verified; the visible-window row is excluded from conclusions.
+
+The reduced run is a single short process-family snapshot, not a verified process-tree benchmark. The host's Edge/browser process-family run occurred while system memory use was 85%. CPU sampling was discarded as invalid.
+
+## Remaining Phase C checks
 
 - Add/remove/reorder lifecycle, repeated view creation/destruction, resize/DPI/focus/z-order matrix.
 - Cookie-based authentication sharing and persistence across restarts; OAuth behavior.
@@ -64,5 +71,18 @@ Screenshots of the four-column fixture and profile/ACL results were captured in 
 - Edge comparison for 1 and 2 views, cold/warm startup, reliable process-tree memory, CPU, responsiveness and stability using identical live URLs and equivalent authentication states. Current four-fixture memory snapshots do not satisfy those criteria.
 - Two-hour stability test and provisional thresholds (cold start, idle memory, active CPU).
 - Product GO is a separate Phase D gate and remains pending, including authenticated Bluesky lists/custom feeds and Reddit home feed.
+
+## Phase C exit assessment
+
+| Technical GO outcome | Assessment |
+|---|---|
+| Native multi-WebView geometry and lifecycle work reliably | **PARTIAL** — four children render and the 1/2/4 geometry controls work; dynamic add/remove/reorder, repeat-cycle stability, and the full resize/focus matrix remain untested. |
+| Shared and isolated browser profiles work correctly | **PARTIAL** — controlled localStorage markers show the intended sharing/isolation. Real browser authentication state has not been tested. |
+| Authentication persists across application restarts | **PENDING** — the fixture marker persists; no real login or cookie session was tested. |
+| Remote content is isolated from privileged capabilities | **PARTIAL** — shell-only command ACL and external shell navigation block passed locally; untrusted external-origin probes remain pending. |
+
+**Technical GO: NOT PASSED. Phase D is not authorized.** The evidence supports that the pinned Tauri child-WebView APIs compile and render four controlled views, but required lifecycle, authentication, external-origin, performance, and stability evidence is missing. No fallback trigger has been conclusively met; preserve the approved Tauri → Wry → direct WebView2 → Electron order for any approved continuation.
+
+**Product GO: NOT ASSESSED.** Bluesky and Reddit compatibility and authenticated workflows were not verified. LinkedIn remains optional. The technical and product decision gates remain independent.
 
 No RSS dependencies, social APIs, scraping, external backend, or website-integration code has been introduced. Phase C exit does not authorize Phase D; its GO/NO-GO gate remains closed until the pending technical evidence is reviewed.
