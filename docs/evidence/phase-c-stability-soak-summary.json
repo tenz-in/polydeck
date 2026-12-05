@@ -1,0 +1,17 @@
+{
+  "duration_minutes": 120,
+  "sample_interval_seconds": 60,
+  "valid_samples": 121,
+  "view_count": 4,
+  "mean_private_bytes": 278695970,
+  "baseline_private_bytes": 279912107,
+  "final_private_bytes": 278367232,
+  "edge_growth_bytes": -1544875,
+  "mean_working_set_bytes": 592082013,
+  "mean_idle_cpu_percent_all_cores": 0.0893,
+  "process_cleanup_verified": true,
+  "run_exit_event_verified": true,
+  "raw_evidence": "phase-c-stability-soak.csv",
+  "cpu_intervals": 120,
+  "elapsed_seconds": 7227.6
+}

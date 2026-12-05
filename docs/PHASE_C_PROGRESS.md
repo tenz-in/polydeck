@@ -165,3 +165,18 @@ One 1-view Polydeck fixture sample completed (5-second settle, ten one-second sa
 | Product GO | **NO-GO / pending** | Bluesky main/lists and Reddit home/community work; custom feed confirmation, ordinary website authentication, and daily-use narrow-column usability remain pending. |
 
 Phase D remains unauthorized. Continue only after review and explicit Phase D approval.
+
+## C-F1–C-F5 follow-up — 2026-12-05
+
+This follow-up supersedes earlier statements in this file that classified application shutdown as a demonstrated Tauri failure. See the detailed [final blocker evidence ledger](evidence/phase-c-final-blocker-followup-2026-12-05.md).
+
+| Area | Current status | Latest evidence |
+|---|---|---|
+| Native close and process cleanup | **PASS, fixture scope** | Normal UI Alt+F4 exited one, two and four native fixture views. The corrected runner passed nine repeated 1/2/4 trials with matching `RunEvent::Exit` and process-family cleanup. The previous failure came from synthetic `SC_CLOSE` and stale descendant attribution after parent PID reuse. |
+| External-origin security | **PASS, with one pending negative** | On `example.com`, shell command, popup and geolocation attempts were denied; navigation to the privileged shell origin and `file:` were blocked. Direct remote-origin cross-profile isolation remains pending. |
+| Reduced Polydeck baseline | **PASS, not comparative** | Three trials each for 1/2/4 local fixture views. Mean process-family private bytes: 137.4, 169.9 and 251.2 MiB. Edge workloads were not safely instrumented, so no comparison is claimed. |
+| Two-hour stability | **PASS, fixture scope** | 121 samples over 7,227.6 seconds; mean private memory 278,695,970 bytes, final decile 1,544,875 bytes below the first decile, mean idle CPU 0.0893% normalized by actual interval length and logical processors; normal close, process cleanup and `RunEvent::Exit` verified. |
+| Compatibility | **PARTIAL** | Prior authenticated Bluesky main/list and Reddit home/community checks remain PASS. Bluesky custom-feed timeline, ordinary website authentication and daily-use narrow-column readability remain pending. |
+| Decision gates | **Technical GO: NOT PASSED; Product GO: NO-GO / pending** | Stability passed for fixture content. Direct external-origin cross-profile isolation, authenticated live-site shutdown and cleanup of two older test windows remain pending. Product GO still needs Bluesky custom-feed timeline, ordinary site auth and narrow-column usability. No fallback migration is justified. |
+
+The user's normal Edge profile was not attached to DevTools because that interface can inspect/control all authenticated tabs. The isolated Edge calibration profile was not taken past its first-run sign-in choice. No credentials, cookies, profiles or personal-feed screenshots were committed. Phase D implementation remains unauthorized.

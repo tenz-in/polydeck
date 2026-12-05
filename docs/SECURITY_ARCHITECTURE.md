@@ -80,3 +80,13 @@ Treat every external website, feed, redirect, popup, download, and persisted bro
 5. Site URLs, cookies, access tokens, and feed bodies never appear in app diagnostic logs.
 
 These are proposed verification gates and have not been run in Phase A.
+
+## Phase C runtime evidence update — 2026-12-05
+
+The following results supersede the Phase A note above for checks actually executed during Phase C:
+
+- **PASS, external-origin limited:** From an `example.com` HTTPS site WebView, a test-only probe found the registered shell command denied, popup creation denied, geolocation denied, navigation to `tauri.localhost` blocked, and `file:` navigation blocked. The probe is gated behind `--phase-c-external-security-probe`; it adds no remote capability or command.
+- **PASS, controlled profile fixture:** Site labels A/B shared the intended profile marker while C/D remained isolated. Existing authentication persistence for the user's Bluesky and Reddit profiles was observed after restart without reading credentials, cookies or tokens.
+- **PENDING:** Direct external-origin cross-profile negative testing, a longer release-build security matrix, and ordinary-site login persistence.
+
+See the [Phase C final blocker evidence ledger](evidence/phase-c-final-blocker-followup-2026-12-05.md) for test scope, limitations and the current decision gate.

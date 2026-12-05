@@ -1,5 +1,7 @@
 # Phase C runtime validation — 2026-12-05
 
+> **Status update:** This is the original runtime ledger. Later evidence supersedes its shutdown, external-origin security, and benchmark status rows. Use the [final blocker follow-up ledger](phase-c-final-blocker-followup-2026-12-05.md) for the current Phase C assessment.
+
 ## Privacy and environment
 
 Windows 11 host, Tauri Phase C build, Windows WebView2 runtime. The relocated WebView2 data directory outside the repository was used. The tests did not inspect credentials, cookies or tokens. No social account was modified. The only committed screenshot shows local controlled fixtures, not a personal feed.
