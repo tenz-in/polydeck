@@ -91,7 +91,7 @@ Tauri exposes the relevant Rust builder hooks in 2.13.0: `profile_identifier`, `
 
 ### App command ACL
 
-The local shell may need a few native actions: `get_workspace`, `navigate_site`, `set_active_site`, and `set_column_layout`. Register the exact command list with `tauri_build::AppManifest::commands` so Tauri generates `allow-<command_snake_case>`/`deny-<command_snake_case>` ACL permissions. Do not add an unrestricted command such as `eval`, arbitrary path access, shell execution, or arbitrary URL scheme launch. Tauri documents `AppManifest` as its way to generate per-command permissions. [AppManifest](https://docs.rs/tauri-build/2.8.0/tauri_build/struct.AppManifest.html), [Tauri build customization](https://docs.rs/tauri-build/2.8.0/tauri_build/)
+The local shell may need a few native actions: `get_workspace`, `navigate_site`, `set_active_site`, and `set_column_layout`. Register the exact command list with `tauri_build::AppManifest::commands` so Tauri generates `allow-<command-kebab-case>`/`deny-<command-kebab-case>` ACL permission identifiers (for example, `set_active_site` becomes `allow-set-active-site`; the ACL still names the command itself with underscores). Do not add an unrestricted command such as `eval`, arbitrary path access, shell execution, or arbitrary URL scheme launch. Tauri documents `AppManifest` as its way to generate per-command permissions. [AppManifest](https://docs.rs/tauri-build/2.8.0/tauri_build/struct.AppManifest.html), [Tauri build customization](https://docs.rs/tauri-build/2.8.0/tauri_build/)
 
 Illustrative build-time registration (names are the complete allowlisted command surface, not an open-ended command dispatcher):
 
@@ -125,10 +125,10 @@ Capability shape (with only the generated permissions the shell needs):
   "identifier": "workspace-shell",
   "webviews": ["shell"],
   "permissions": [
-    "allow-get_workspace",
-    "allow-navigate_site",
-    "allow-set_active_site",
-    "allow-set_column_layout"
+    "allow-get-workspace",
+    "allow-navigate-site",
+    "allow-set-active-site",
+    "allow-set-column-layout"
   ]
 }
 ```

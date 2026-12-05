@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Polydeck+ Technical Spike</title>
+    <link rel="stylesheet" href="./style.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main class="toolbar">
+      <section class="brand" aria-label="Polydeck+ technical spike">
+        <div class="mark" aria-hidden="true">P+</div>
+        <div><strong>Polydeck+</strong><span>Phase C · WebView boundary spike</span></div>
+      </section>
+      <section class="controls" aria-label="Security probes">
+        <button id="probe" type="button">Check shell capability</button>
+        <button id="blocked-nav" class="secondary" type="button">Probe external shell navigation</button>
+      </section>
+      <output id="status" aria-live="polite">Starting local shell…</output>
+    </main>
+    <div class="column-label"><span>site-a</span><span>HTTPS · isolated capability surface</span></div>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+/target/
+/dist/
+/gen/
+/permissions/
+/artifacts/phase-c/edge-profiles/
+*.log
