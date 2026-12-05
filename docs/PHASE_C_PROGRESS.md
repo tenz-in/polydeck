@@ -105,3 +105,51 @@ The reduced run is a single short process-family snapshot, not a verified proces
 **Product GO: NOT ASSESSED.** Bluesky and Reddit compatibility and authenticated workflows were not verified. LinkedIn remains optional. The technical and product decision gates remain independent.
 
 No RSS dependencies, social APIs, scraping, external backend, or website-integration code has been introduced. Phase C exit does not authorize Phase D; its GO/NO-GO gate remains closed until the pending technical evidence is reviewed.
+
+## Blocker-resolution addendum — 2026-12-05
+
+This addendum supersedes earlier Phase C statements that attributed the remote-site failures to host DNS. It does not change the approved Tauri architecture or Phase C scope.
+
+### C-R1 — DNS and HTTPS diagnosis
+
+| Surface | DNS | HTTPS | Result |
+|---|---|---|---|
+| Codex execution environment | `bsky.app`, `www.reddit.com` and `example.com` fail name resolution; `curl` exits with resolver error | Cannot establish HTTPS because resolution fails | **FAIL, environment-specific** |
+| Windows host | The configured WLAN resolver returns addresses for all three hosts | Direct `curl` reaches HTTPS endpoints; Reddit and example.com returned successful responses. Bluesky rejected HEAD with 405, which still confirms DNS/TCP/TLS reached the service; no GET was needed for this diagnosis. | **PASS** |
+| Microsoft Edge | `https://example.com/` rendered its expected page in an isolated task tab | Page rendered | **PASS** |
+| Polydeck+ WebView2 | `https://example.com/` rendered in a child WebView | Page rendered | **PASS** |
+
+Host inspection showed WLAN DNS configured through the local gateway and WinHTTP/WinINET proxy set to direct/no proxy. No DNS setting or security control was changed. This evidence locates the observed lookup failure in the Codex execution environment/sandbox. It does not prove that every proxy, firewall, or WebView2 networking configuration is correct; only the tested host and app HTTPS requests passed.
+
+If the host-side path fails again, manually open `https://example.com/` in Edge and Polydeck, then in a normal host PowerShell run `Resolve-DnsName example.com` and `curl.exe -I https://example.com/`. Compare those two outcomes. Do not alter DNS or proxy settings as part of this diagnostic.
+
+### C-R2 — benchmark instrumentation repaired; measurements pending
+
+The prior zero-process Polydeck row remains explicitly invalid and is not used for comparison. `scripts/phase-c-benchmark.ps1` now fails closed unless it can verify the launched executable path, root PID and recursive `Win32_Process.ParentProcessId` tree. It records per-process PID, parent PID, executable path, command line, private bytes, working set and CPU counters alongside summary samples. It rejects missing/zero samples. Edge ordinary-tab counts are checked using a dedicated local DevTools port; separate Edge windows use isolated profiles and require visible, unminimized top-level windows. Polydeck exposes its configured and actual visible view counts in its native window title and accepts a local Phase C startup argument to select 1, 2 or 4 visible views. The argument adds no remote capability.
+
+The repaired runner's syntax is **PASS**. Runtime attribution, window-count verification, repeated trial output, cold/warm startup, and comparative measurements are **PENDING**; do not draw a performance conclusion from the old rows. The runner compares the same bundled fixture in Polydeck and Edge, not authenticated production sites. It separates Polydeck/Edge process trees from website rendering by using a controlled fixture, but this cannot quantify the broader site-specific workload penalty.
+
+### C-R3 — repeatable lifecycle harness
+
+A local-shell-only “Run 25 lifecycle cycles” action now repeats site D close/restore and two reorder operations per cycle. Each native invoke has an 8-second deadline and the control reports progress or a failure. The action invokes only existing shell-authorized commands; site WebViews receive no additional command or capability. The harness is implemented but has not yet been run on this build: **PENDING**. Process-tree leak/growth monitoring during the soak, repeated resize/narrow transitions, focus/keyboard matrix, and forced-deadlock diagnostics remain pending. Keyboard focus/input, resize, and shutdown still require visible-window interaction; the benchmark runner checks graceful close and owned-process cleanup without force-killing.
+
+### C-R4 — remote compatibility and security
+
+After identifying the sandbox DNS issue, Edge and Polydeck both rendered `example.com`; the Polydeck Bluesky child loaded the public Bluesky page. Reddit navigation reached Reddit but displayed its anti-bot “prove your humanity” challenge before the login flow. The user is completing site challenges and authentication manually in the already-open persistent Bluesky and Reddit WebViews. No credential, token, or cookie is to be requested, inspected, extracted, or stored by the test process. Authenticated compatibility and restart-persistence checks are waiting for the user's confirmation that both accounts are authenticated.
+
+External-origin negative command/popup/permission tests remain **PENDING**. Fixture tests and shell navigation blocking remain earlier **PASS, controlled-only** evidence. The external-origin checks must be performed without adding privileged remote instrumentation; if a valid negative probe cannot be obtained within the shell-only security boundary, record it as pending rather than weakening that boundary.
+
+### Current evidence ledger
+
+| Check | Status | Evidence / remaining limitation |
+|---|---|---|
+| DNS diagnosis | **PASS, attribution** | Codex sandbox fails resolution; Windows host, Edge and Polydeck resolve/reach tested HTTPS. No network configuration changed. |
+| Polydeck benchmark process attribution | **PENDING runtime** | Fail-closed PID/path/tree instrumentation is implemented; the old zero-process row is invalid. |
+| Edge tab/window count and visibility | **PENDING runtime** | CDP target checks and visible-window checks are implemented; no repaired sample has been run yet. |
+| 25-cycle close/restore/reorder soak | **PENDING runtime** | Local-shell control implemented with timeout detection; no result yet. |
+| Bluesky/Reddit authentication | **PENDING user** | Manual sign-in requested; Reddit anti-bot challenge requires user action. |
+| Auth persistence across restart | **PENDING** | Requires user confirmation, followed by restart and site-state verification without examining secrets. |
+| External-origin security negatives | **PENDING** | No safe controlled remote-origin probe executed. |
+| Screenshot files in repository | **PENDING** | Earlier screenshots were conversational only; no test-fixture capture saved as a repository artifact yet. |
+
+The Phase C gate remains **Technical NO-GO pending validation**, not an architectural failure. **Product GO is not assessed.** Phase D remains unauthorized.
