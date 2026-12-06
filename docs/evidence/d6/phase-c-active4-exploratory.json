@@ -1,0 +1,16 @@
+{
+  "view_count": 4,
+  "duration_seconds": 900,
+  "measurement_interval_seconds": {
+    "start": 600.275,
+    "end": 900.431,
+    "samples": 61
+  },
+  "cpu_metric": "process-family interval CPU percent normalized across all logical cores",
+  "final_interval_mean_percent": 0.751,
+  "final_interval_max_sample_percent": 5.076,
+  "workload_status": "exploratory only; static local fixture with scripted navigation/reload interactions, not representative browsing",
+  "acceptance_status": "pending; numerical data does not satisfy active CPU criterion",
+  "post_window_shutdown_trace": "not captured",
+  "raw_csv": "kept locally under ignored target/d6_3_measurements; contains process identifiers and is not committed"
+}

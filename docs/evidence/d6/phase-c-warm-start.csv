@@ -1,0 +1,8 @@
+trial,process_count,launch_to_verified_four_view_ms,verified_view_count,profile_reused,normal_close,cleanup_verified,process_family_absent_observed_ms_after_close
+1,16,7800.9,4,true,true,true,2032
+2,16,9687.1,4,true,true,true,1440
+3,16,9668.4,4,true,true,true,1621
+4,16,9709.1,4,true,true,true,3042
+5,16,5211.9,4,true,true,true,2433
+6,16,5543.5,4,true,true,true,1627
+7,16,5558.2,4,true,true,true,1823

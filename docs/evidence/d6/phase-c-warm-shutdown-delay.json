@@ -1,0 +1,17 @@
+{
+  "context": "warm-start harness attempt 8 after seven completed four-view trials",
+  "tracked_process_family_count_before_close": 16,
+  "normal_window_close_trace": true,
+  "run_exit_trace": true,
+  "run_exit_observed_ms_after_close": 276,
+  "family_still_reported_active_at_harness_deadline_seconds": 30,
+  "family_members_reported_at_deadline": {
+    "polydeck_root": 1,
+    "webview2": 15
+  },
+  "original_process_ids_absent_at_follow_up_seconds_after_close": 285.1,
+  "exact_natural_exit_time_per_process": "not captured; observed interval is greater than 30 seconds and no more than 285.1 seconds",
+  "forced_termination": false,
+  "interpretation": "delayed natural process-family termination, not a persistent orphan demonstrated; one run exceeded the 30-second cleanup deadline and requires follow-up before lifecycle acceptance",
+  "raw_diagnostics": "temporary run root removed only after all tracked process IDs were verified absent; raw process IDs were not committed"
+}

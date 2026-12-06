@@ -1,0 +1,15 @@
+{
+  "view_count": 4,
+  "duration_seconds": 600,
+  "settling_seconds": 300,
+  "measurement_window_seconds": 300,
+  "private_working_set_metric": "PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize",
+  "private_working_set_peak_bytes_after_settling": 212938752,
+  "private_working_set_threshold_bytes": 1200000000,
+  "private_working_set_threshold_pass": true,
+  "idle_cpu_mean_percent_all_cores_after_settling": 0.126,
+  "idle_cpu_max_sample_percent_all_cores_after_settling": 1.796,
+  "samples": 121,
+  "measurement_samples": 61,
+  "measurement_status": "complete; subsequent normal-close trace was not verified, recorded separately"
+}

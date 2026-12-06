@@ -1,1 +1,8 @@
-trial,root_pid,attributed_process_ids,launch_to_verified_four_view_ms,verified_view_count,normal_close,cleanup_verified
+trial,process_count,launch_to_verified_four_view_ms,verified_view_count,normal_close,cleanup_verified,process_family_absent_observed_ms_after_close
+1,16,7640.3,4,true,true,2227
+2,16,9428.2,4,true,true,1426
+4,16,8619.0,4,true,true,2362
+5,16,5791.0,4,true,true,1843
+6,16,10110.8,4,true,true,2040
+7,16,9829.4,4,true,true,1674
+9,16,7574.0,4,true,true,1631

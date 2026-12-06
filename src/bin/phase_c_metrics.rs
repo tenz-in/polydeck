@@ -125,6 +125,7 @@ mod windows_metrics {
     struct ProcRow {
         pid: u32,
         parent: u32,
+        image: String,
     }
 
     fn last_error() -> io::Error {
@@ -216,6 +217,9 @@ mod windows_metrics {
             rows.push(ProcRow {
                 pid: entry.process_id,
                 parent: entry.parent_process_id,
+                image: String::from_utf16_lossy(&entry.exe_file)
+                    .trim_end_matches('\0')
+                    .to_owned(),
             });
             entry.size = std::mem::size_of::<ProcessEntry32W>() as Dword;
             ok = unsafe { Process32NextW(snapshot.0, &mut entry) };
@@ -250,6 +254,36 @@ mod windows_metrics {
         let mut result: Vec<_> = ids.into_iter().collect();
         result.sort_unstable();
         Ok(result)
+    }
+
+    fn tracked_rows<'a>(tracked: &BTreeMap<u32, u64>, rows: &'a [ProcRow]) -> Vec<&'a ProcRow> {
+        rows.iter()
+            .filter(|row| tracked.contains_key(&row.pid))
+            .collect()
+    }
+
+    fn lifecycle_trace_events(diagnostics: &Path, root: u32) -> (bool, bool, Option<u128>) {
+        let Ok(log) = fs::read_to_string(lifecycle_trace_path(diagnostics)) else {
+            return (false, false, None);
+        };
+        let mut close = false;
+        let mut exit = false;
+        let mut close_timestamp = None;
+        for line in log.lines().filter(|line| {
+            line.split_whitespace()
+                .any(|field| field == format!("pid={root}"))
+        }) {
+            let event = line.split_whitespace().nth(2).unwrap_or_default();
+            match event {
+                "window-close-requested" => {
+                    close = true;
+                    close_timestamp = line.split_whitespace().next().and_then(|x| x.parse().ok());
+                }
+                "run-exit" => exit = true,
+                _ => {}
+            }
+        }
+        (close, exit, close_timestamp)
     }
 
     #[derive(Default)]
@@ -519,7 +553,7 @@ mod windows_metrics {
         root_start: u64,
         diagnostics: &Path,
         timeout: Duration,
-    ) -> io::Result<()> {
+    ) -> io::Result<u128> {
         let ids = family(root, root_start)?;
         let mut tracked = BTreeMap::new();
         for pid in &ids {
@@ -537,6 +571,10 @@ mod windows_metrics {
         println!(
             "Verified fixture window is ready. Close only this Polydeck window with Alt+F4 to finish."
         );
+        let mut close_observed_at = None;
+        let mut close_trace_unix_ms = None;
+        let mut last_seen_after_close = BTreeMap::<u32, u128>::new();
+        let mut polls_after_close = 0u64;
         let deadline = Instant::now() + timeout;
         loop {
             for pid in family(root, root_start)? {
@@ -544,61 +582,91 @@ mod windows_metrics {
                     tracked.insert(pid, started);
                 }
             }
-            let any_alive = tracked
-                .iter()
-                .any(|(pid, expected)| process_start(*pid).is_ok_and(|actual| actual == *expected));
-            if !any_alive {
-                if !fs::read_to_string(lifecycle_trace_path(diagnostics)).is_ok_and(|log| {
-                    let root_lines: Vec<_> = log
-                        .lines()
-                        .filter(|line| {
-                            line.split_whitespace()
-                                .any(|field| field == format!("pid={root}"))
-                        })
-                        .collect();
-                    root_lines
-                        .iter()
-                        .any(|line| line.contains("window-close-requested"))
-                        && root_lines.iter().any(|line| line.contains("run-exit"))
-                }) {
-                    return Err(io::Error::other(
-                        "normal close was not verified by window-close and RunEvent::Exit traces",
+            let rows = process_rows()?;
+            let (close_logged, exit_logged, close_unix_ms) =
+                lifecycle_trace_events(diagnostics, root);
+            if close_observed_at.is_none() && close_logged {
+                close_observed_at = Some(Instant::now());
+                close_trace_unix_ms = close_unix_ms;
+            }
+            if let Some(close_at) = close_observed_at {
+                polls_after_close += 1;
+                for row in tracked_rows(&tracked, &rows) {
+                    if process_start(row.pid).is_ok_and(|actual| {
+                        tracked
+                            .get(&row.pid)
+                            .is_some_and(|expected| actual == *expected)
+                    }) {
+                        last_seen_after_close.insert(row.pid, close_at.elapsed().as_millis());
+                    }
+                }
+            }
+            let active_rows = tracked_rows(&tracked, &rows);
+            let mut active_owned = Vec::new();
+            for row in active_rows {
+                match (tracked.get(&row.pid), process_start(row.pid)) {
+                    (Some(expected), Ok(actual)) if actual == *expected => {
+                        active_owned.push(format!(
+                            "pid={} parent={} image={}",
+                            row.pid, row.parent, row.image
+                        ));
+                    }
+                    // A PID that was reused by a newer process is no longer the
+                    // original child. Creation time prevents attribution leakage.
+                    (Some(_), Ok(_)) => {}
+                    (Some(_), Err(error)) => active_owned.push(format!(
+                        "pid={} parent={} image={} status=query-inconclusive ({error})",
+                        row.pid, row.parent, row.image
+                    )),
+                    (None, _) => {}
+                }
+            }
+            if active_owned.is_empty() && close_logged && exit_logged {
+                let observed_all_absent_ms = close_observed_at
+                    .map(|close_at| close_at.elapsed().as_millis())
+                    .unwrap_or_default();
+                let max_last_seen_ms = last_seen_after_close
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or_default();
+                let mut csv = String::from(
+                    "root_pid,process_pid,process_created_100ns,last_live_observation_ms_after_close,all_absent_observed_ms_after_close,process_snapshot_absent_on_completion\n",
+                );
+                for (pid, created) in &tracked {
+                    csv.push_str(&format!(
+                        "{root},{pid},{created},{},{observed_all_absent_ms},true\n",
+                        last_seen_after_close
+                            .get(pid)
+                            .map(u128::to_string)
+                            .unwrap_or_default()
                     ));
                 }
-                return Ok(());
+                fs::write(diagnostics.join("shutdown-process-timing.csv"), csv)?;
+                fs::write(
+                    diagnostics.join("shutdown-process-timing.json"),
+                    format!(
+                        "{{\n  \"root_pid\": {root},\n  \"window_close_trace_unix_ms\": {},\n  \"run_exit_trace\": true,\n  \"tracked_family_processes\": {},\n  \"last_live_observation_ms_after_close\": {max_last_seen_ms},\n  \"all_absent_observed_ms_after_close\": {observed_all_absent_ms},\n  \"process_snapshot_polls_after_close\": {polls_after_close},\n  \"completion_basis\": \"all original PID+creation-time pairs absent from fresh Toolhelp32 process snapshots\"\n}}\n",
+                        close_trace_unix_ms.unwrap_or_default(),
+                        tracked.len()
+                    ),
+                )?;
+                return Ok(observed_all_absent_ms);
             }
             if Instant::now() >= deadline {
-                let rows = process_rows().unwrap_or_default();
-                let survivors: Vec<_> = tracked
-                    .iter()
-                    .filter_map(|(pid, expected)| {
-                        let actual = process_start(*pid).ok()?;
-                        (actual == *expected).then(|| {
-                            let parent = rows
-                                .iter()
-                                .find(|row| row.pid == *pid)
-                                .map(|row| row.parent)
-                                .unwrap_or_default();
-                            let image = process_path(*pid)
-                                .ok()
-                                .and_then(|path| {
-                                    path.file_name()
-                                        .map(|name| name.to_string_lossy().into_owned())
-                                })
-                                .unwrap_or_else(|| "<unavailable>".to_owned());
-                            format!("pid={pid} parent={parent} image={image}")
-                        })
-                    })
-                    .collect();
+                let survivors = if active_owned.is_empty() {
+                    "no matching PID+creation-time rows in the active process snapshot, but close/exit traces were incomplete".to_owned()
+                } else {
+                    active_owned.join("; ")
+                };
                 let _ = fs::write(
                     diagnostics.join("process-family-after-timeout.txt"),
-                    survivors.join("\n"),
+                    survivors.clone(),
                 );
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     format!(
-                        "graceful process-family close exceeded timeout; survivors: {}; no forced termination attempted",
-                        survivors.join("; ")
+                        "normal close did not verify process-family cleanup and exit traces by the deadline: {survivors}; no forced termination attempted"
                     ),
                 ));
             }
@@ -610,11 +678,24 @@ mod windows_metrics {
         format!("\"{}\"", text.replace('"', "\"\""))
     }
 
+    fn write_shutdown_summary(
+        output: &Path,
+        view_count: usize,
+        shutdown_ms: u128,
+    ) -> io::Result<()> {
+        fs::write(
+            output.with_extension("shutdown.json"),
+            format!(
+                "{{\n  \"view_count\": {view_count},\n  \"process_family_absent_observed_ms_after_close\": {shutdown_ms},\n  \"normal_close_trace\": true,\n  \"run_exit_trace\": true,\n  \"disposable_profile_cleanup\": true\n}}\n"
+            ),
+        )
+    }
+
     fn launch_and_close(
         app: &Path,
         roots: &TestRunRoots,
         view_count: usize,
-    ) -> io::Result<(u32, f64, Vec<u32>)> {
+    ) -> io::Result<(u32, f64, usize, u128)> {
         let launched_at = Instant::now();
         let mut child = spawn_app(app, roots, view_count, false)?;
         let root_pid = child.id();
@@ -651,7 +732,7 @@ mod windows_metrics {
             &process_ids,
             "before-close",
         )?;
-        wait_for_normal_close(
+        let shutdown_ms = wait_for_normal_close(
             child.id(),
             start,
             &roots.diagnostics,
@@ -663,7 +744,12 @@ mod windows_metrics {
                 "app exited with unexpected status {status}"
             )));
         }
-        Ok((root_pid, ready.as_secs_f64() * 1000.0, process_ids))
+        Ok((
+            root_pid,
+            ready.as_secs_f64() * 1000.0,
+            process_ids.len(),
+            shutdown_ms,
+        ))
     }
 
     fn write_failed_trial(path: &Path, trial: usize, error: &io::Error, roots: &TestRunRoots) {
@@ -684,34 +770,57 @@ mod windows_metrics {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut file = File::create(output)?;
-        writeln!(
-            file,
-            "trial,root_pid,attributed_process_ids,launch_to_verified_four_view_ms,verified_view_count,normal_close,cleanup_verified"
-        )?;
-        let failures = output.with_file_name("phase-c-cold-start-failures.csv");
-        fs::write(&failures, "trial,error\n")?;
         let mut samples = Vec::new();
-        for trial in 1..=10 {
-            let roots = TestRunRoots::create(4, false)?;
-            let (root_pid, ready_ms, process_ids) = match launch_and_close(app, &roots, 4) {
-                Ok(result) => result,
-                Err(error) => {
-                    write_failed_trial(&failures, trial, &error, &roots);
-                    return Err(error);
+        let mut maximum_attempt = 0usize;
+        if output.exists() {
+            let existing = fs::read_to_string(output)?;
+            for line in existing.lines().skip(1) {
+                let fields: Vec<_> = line.split(',').collect();
+                if fields.len() < 7 {
+                    continue;
                 }
-            };
-            samples.push(ready_ms);
+                let trial = fields[0].parse::<usize>().unwrap_or_default();
+                maximum_attempt = maximum_attempt.max(trial);
+                if fields[3] == "4" && fields[4] == "true" && fields[5] == "true" {
+                    if let Ok(ready_ms) = fields[2].parse::<f64>() {
+                        samples.push(ready_ms);
+                    }
+                }
+            }
+        } else {
+            let mut file = File::create(output)?;
             writeln!(
                 file,
-                "{trial},{root_pid},{},{ready_ms:.1},4,true,true",
-                csv_escape(
-                    &process_ids
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(";")
-                )
+                "trial,process_count,launch_to_verified_four_view_ms,verified_view_count,normal_close,cleanup_verified,process_family_absent_observed_ms_after_close"
+            )?;
+        }
+        let failures = output.with_file_name("phase-c-cold-start-failures.csv");
+        if !failures.exists() {
+            fs::write(&failures, "trial,error\n")?;
+        } else if let Ok(existing) = fs::read_to_string(&failures) {
+            for line in existing.lines().skip(1) {
+                if let Some(trial) = line.split(',').next().and_then(|x| x.parse::<usize>().ok()) {
+                    maximum_attempt = maximum_attempt.max(trial);
+                }
+            }
+        }
+        while samples.len() < 10 {
+            maximum_attempt += 1;
+            let trial = maximum_attempt;
+            let roots = TestRunRoots::create(4, false)?;
+            let (_root_pid, ready_ms, process_count, shutdown_ms) =
+                match launch_and_close(app, &roots, 4) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        write_failed_trial(&failures, trial, &error, &roots);
+                        return Err(error);
+                    }
+                };
+            samples.push(ready_ms);
+            let mut file = fs::OpenOptions::new().append(true).open(output)?;
+            writeln!(
+                file,
+                "{trial},{process_count},{ready_ms:.1},4,true,true,{shutdown_ms}"
             )?;
             roots.cleanup()?;
             file.flush()?;
@@ -723,7 +832,7 @@ mod windows_metrics {
         fs::write(
             summary,
             format!(
-                "{{\n  \"launches\": 10,\n  \"median_launch_to_verified_four_view_ms\": {median:.1},\n  \"threshold_ms\": 4000,\n  \"threshold_pass\": {},\n  \"profile_cleanup\": \"completed after verified process-family exit\"\n}}\n",
+                "{{\n  \"valid_launches\": 10,\n  \"total_attempts\": {maximum_attempt},\n  \"median_launch_to_verified_four_view_ms\": {median:.1},\n  \"threshold_ms\": 4000,\n  \"threshold_pass\": {},\n  \"profile_cleanup\": \"completed after verified process-family exit\"\n}}\n",
                 median <= 4000.0
             ),
         )?;
@@ -743,28 +852,22 @@ mod windows_metrics {
         let mut file = File::create(output)?;
         writeln!(
             file,
-            "trial,root_pid,attributed_process_ids,launch_to_verified_four_view_ms,verified_view_count,profile_reused,normal_close,cleanup_verified"
+            "trial,process_count,launch_to_verified_four_view_ms,verified_view_count,profile_reused,normal_close,cleanup_verified,process_family_absent_observed_ms_after_close"
         )?;
         let mut samples = Vec::new();
         for trial in 1..=10 {
-            let (root_pid, ready_ms, process_ids) = match launch_and_close(app, &roots, 4) {
-                Ok(result) => result,
-                Err(error) => {
-                    write_failed_trial(&failures, trial, &error, &roots);
-                    return Err(error);
-                }
-            };
+            let (_root_pid, ready_ms, process_count, shutdown_ms) =
+                match launch_and_close(app, &roots, 4) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        write_failed_trial(&failures, trial, &error, &roots);
+                        return Err(error);
+                    }
+                };
             samples.push(ready_ms);
             writeln!(
                 file,
-                "{trial},{root_pid},{},{ready_ms:.1},4,true,true,true",
-                csv_escape(
-                    &process_ids
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(";")
-                )
+                "{trial},{process_count},{ready_ms:.1},4,true,true,true,{shutdown_ms}"
             )?;
             file.flush()?;
         }
@@ -815,13 +918,14 @@ mod windows_metrics {
             Duration::from_secs(30),
         ) {
             if root_window(child.id(), "Polydeck+").is_some() {
-                wait_for_normal_close(
+                let shutdown_ms = wait_for_normal_close(
                     child.id(),
                     start,
                     &roots.diagnostics,
                     Duration::from_secs(30),
                 )?;
                 let _ = child.wait()?;
+                write_shutdown_summary(output, view_count, shutdown_ms)?;
                 roots.cleanup()?;
             }
             return Err(error);
@@ -968,13 +1072,14 @@ mod windows_metrics {
             )
         };
         fs::write(summary, body)?;
-        wait_for_normal_close(
+        let shutdown_ms = wait_for_normal_close(
             child.id(),
             start,
             &roots.diagnostics,
             Duration::from_secs(30),
         )?;
         let _ = child.wait()?;
+        write_shutdown_summary(output, view_count, shutdown_ms)?;
         roots.cleanup()?;
         Ok(())
     }
@@ -1006,7 +1111,7 @@ mod windows_metrics {
         println!(
             "Review all four EXTERNAL HTTPS PROFILE PROBE overlays: A/B must share the marker; C/D must show isolation from A/B and share only their isolated marker. Then close this Polydeck window with Alt+F4."
         );
-        wait_for_normal_close(
+        let shutdown_ms = wait_for_normal_close(
             child.id(),
             start,
             &roots.diagnostics,
@@ -1017,14 +1122,14 @@ mod windows_metrics {
         fs::write(
             output,
             format!(
-                "{{\n  \"probe_window_ready\": true,\n  \"launch_to_ready_ms\": {:.1},\n  \"normal_close_traces\": true,\n  \"process_family_cleanup\": true,\n  \"disposable_profile_cleanup\": true,\n  \"external_marker_visual_review\": \"recorded separately in Phase C evidence ledger\"\n}}\n",
+                "{{\n  \"probe_window_ready\": true,\n  \"launch_to_ready_ms\": {:.1},\n  \"normal_close_traces\": true,\n  \"process_family_cleanup\": true,\n  \"process_family_absent_observed_ms_after_close\": {shutdown_ms},\n  \"disposable_profile_cleanup\": true,\n  \"external_marker_visual_review\": \"recorded separately in Phase C evidence ledger\"\n}}\n",
                 ready.as_secs_f64() * 1000.0
             ),
         )?;
         Ok(())
     }
 
-    pub fn interactive_fixture(app: &Path) -> io::Result<()> {
+    pub fn interactive_fixture(app: &Path, output: &Path) -> io::Result<()> {
         let roots = TestRunRoots::create(4, false)?;
         let mut child = spawn_app(app, &roots, 4, false)?;
         let launched_at = Instant::now();
@@ -1051,13 +1156,14 @@ mod windows_metrics {
         println!(
             "Controlled four-view fixture is ready. Use CUA to check resize, focus, keyboard input, independent scrolling, and narrow transition. Close with Alt+F4 when finished."
         );
-        wait_for_normal_close(
+        let shutdown_ms = wait_for_normal_close(
             child.id(),
             start,
             &roots.diagnostics,
             Duration::from_secs(900),
         )?;
         let _ = child.wait()?;
+        write_shutdown_summary(output, 4, shutdown_ms)?;
         roots.cleanup()?;
         Ok(())
     }
@@ -1091,10 +1197,36 @@ mod windows_metrics {
                 sample_view_count(&app, &output, Duration::from_secs(seconds), true, 4)
             }
             "external-profile-probe" => external_profile_probe(&app, &output),
-            "fixture" => interactive_fixture(&app),
+            "fixture" => interactive_fixture(&app, &output),
             _ => Err(io::Error::other(
                 "unknown mode; choose cold-start, idle4, or active4",
             )),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{ProcRow, tracked_rows};
+        use std::collections::BTreeMap;
+
+        #[test]
+        fn cleanup_uses_active_process_snapshot_not_open_process_handles() {
+            let tracked = BTreeMap::from([(100, 1_000), (101, 1_100)]);
+            let exited_rows = vec![ProcRow {
+                pid: 999,
+                parent: 1,
+                image: "unrelated.exe".into(),
+            }];
+            assert!(tracked_rows(&tracked, &exited_rows).is_empty());
+
+            let one_remaining = vec![ProcRow {
+                pid: 101,
+                parent: 100,
+                image: "msedgewebview2.exe".into(),
+            }];
+            let active = tracked_rows(&tracked, &one_remaining);
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].pid, 101);
         }
     }
 }

@@ -1,0 +1,11 @@
+{
+  "view_count": 4,
+  "build_type": "release",
+  "normal_close_trace": true,
+  "run_exit_trace": true,
+  "process_family_absent_observed_ms_after_close": 1420,
+  "completion_basis": "all original PID and creation-time pairs absent from fresh active Toolhelp32 process snapshots",
+  "forced_termination": false,
+  "authenticated_profiles_touched": false,
+  "disposable_profile_cleanup": true
+}

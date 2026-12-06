@@ -1,0 +1,13 @@
+{
+  "views": 2,
+  "workload": "local controlled fixture; idle",
+  "settle_seconds": 300,
+  "measurement_seconds": 300,
+  "samples": 61,
+  "metric": "PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize",
+  "private_working_set_peak_bytes": 192122880,
+  "idle_cpu_mean_percent_all_cores": 0.128,
+  "idle_cpu_max_sample_percent_all_cores": 1.301,
+  "measurement_valid": true,
+  "cleanup_status": "INCONCLUSIVE: normal-close and run-exit traces absent; 14 attributed processes reported at the harness 30-second deadline; follow-up natural exit time not captured; disposable profile retained"
+}

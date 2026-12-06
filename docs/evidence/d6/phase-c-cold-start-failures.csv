@@ -1,3 +1,4 @@
 trial,valid_sample,reason
-1,false,"Four-view setup and normal Tauri exit were observed; WebView2 descendants remained attributable at the 30-second cleanup deadline. No startup duration accepted; no force termination."
-2,false,"Four-view setup and normal Tauri exit were observed; WebView2 descendants remained attributable at the 30-second cleanup deadline. No startup duration accepted; no force termination."
+3,false,"Closed before the four-view setup-ready marker; excluded from startup sample."
+8,false,"Normal close and process-family cleanup were not verified by the 30-second deadline; no close/exit trace."
+10,false,"Normal close and process-family cleanup were not verified by the 30-second deadline; no close/exit trace."
