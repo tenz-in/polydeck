@@ -1,25 +1,27 @@
 # Polydeck+ Phase C Closure Review
 
-**Latest addendum:** The 2026-12-05 closure assessment below supersedes earlier “proposal only” language and the prior pending result for the direct HTTPS marker probe. The Phase C scope adjustment is approved. The historical review is retained for traceability.
+**Latest decision (2026-12-06): Phase C CLOSED — Conditional Technical GO.** The project owner approved transition to Phase D design based on the demonstrated architecture and accepted security, profile, authentication, lifecycle, stability, and geometry evidence. Full Technical GO is not claimed; cold-start, four-view idle private-working-set, active-CPU, and full comparative Edge validation remain mandatory in Phase D6. The historical review and original thresholds remain below for traceability.
 
-**Status:** Closure review prepared; original Technical GO criteria are not yet satisfied.
+**Status:** Phase C closed conditionally; full Technical GO remains pending D6 evidence.
 
-**Evidence date:** 2026-12-05
+**Evidence date:** 2026-12-06
 
-**Baseline:** `58c9bd0`
-**Scope:** Windows desktop technical spikes only. This review does not change the approved Phase C or Phase D acceptance criteria.
+**Baseline:** `0fe9ebc`
+**Scope:** Windows desktop technical spikes and the owner-approved Phase C closure/Phase D validation transfer recorded below. Original performance thresholds are preserved.
 
 ## Decision summary
 
-The evidence continues to support Rust, Tauri 2.13.0, and native WebView2 as a feasible architecture. No architecture fallback trigger has been demonstrated. The four-view fixture, profile-sharing tests, prior lifecycle soak, corrected shutdown matrix, and real authenticated Bluesky/Reddit restart check provide meaningful evidence.
+The evidence supports retaining Rust, Tauri 2.13.0, and native WebView2 for the functional PoC. No architecture fallback trigger has been demonstrated. Accepted evidence includes four-view fixture behavior, external HTTPS profile isolation, authenticated Bluesky/Reddit restart behavior, prior lifecycle and shutdown checks, and the two-hour fixture stability run. The project owner approved a conditional transition to D1–D7 design while preserving the unfinished performance acceptance criteria for D6.
 
-**Technical GO under the original approved criteria: NO-GO / incomplete.** Direct external-origin cross-profile isolation, correct four-view private-working-set measurement, the cold-start threshold, representative active CPU, and remaining geometry/focus checks are not validated. These are evidence gaps; they are not demonstrated architectural failures.
+**Full Technical GO under the original criteria: NOT ACHIEVED.** The cold-start, four-view idle private-working-set, active-CPU, and comparative Edge results remain pending. Their missing results are not measured threshold failures. This remains an evidence gap, not a demonstrated architectural failure.
 
 **Product GO: PENDING.** The core authenticated feeds have been observed, but the approved usability, custom-feed, community, ordinary-site authentication, and narrow-layout acceptance work is not complete.
 
-The proposed scope change in this report is for review only. No approved acceptance criterion is changed here. A Phase D design is not attached because the direct external-origin profile isolation test remains an essential security validation blocker and the proposed D1–D7 decomposition is not present in the approved repository documents.
+**Historical note:** When this review was first drafted, the change-control proposal and Phase D design were pending review. The project owner subsequently approved the conditional Phase C closure and D6 transfer. The Phase D design draft is included below as a separate review artifact; no implementation is authorized.
 
-## Evidence ledger
+## Initial closure evidence ledger (historical)
+
+This point-in-time ledger is preserved for traceability. Later evidence and the 2026-12-06 owner-approved conditional closure below supersede any conflicting status in this initial review.
 
 | Area | Status | Evidence and limits |
 |---|---|---|
@@ -180,3 +182,15 @@ Consequently none of the three performance thresholds has a valid measured value
 The project owner accepted the three successful native resize/narrow/restoration transitions as satisfying Phase C's native geometry behavior. The temporary spike toolbar overlap/clipping is explicitly unresolved and assigned to Phase D1; it is not a passed visual-fit criterion and does not gate Technical GO under this approved adjustment.
 
 **Technical GO remains NO-GO / incomplete solely because the three mandatory performance thresholds lack valid artifacts.** No architecture failure is demonstrated. Since the conditional Technical GO was not achieved, `PHASE_D_DETAILED_DESIGN.md` is not prepared at this review gate. The Phase D UI defect and five previously approved deferred validation activities remain pending.
+
+## Owner-approved conditional closure — 2026-12-06
+
+This section supersedes the previous phase-status and design-preparation language above. The prior measurements and acceptance history are retained without reclassification.
+
+**Phase C: CLOSED — Conditional Technical GO.** By explicit project-owner decision, the demonstrated native multi-WebView architecture, security isolation, profile persistence, authenticated platform compatibility, lifecycle behavior, and fixture stability provide sufficient evidence to proceed to Phase D design. **Full Technical GO has not been achieved.** The measured-result status remains unchanged: the cold-start CSV is header-only and its JSON summary is absent; the idle and active CSVs and summaries are absent. No performance value or threshold pass is inferred from manual execution.
+
+The cold-start, four-view post-settling private-working-set, representative active-CPU, and full comparative Edge requirements are transferred to Phase D6. The original limits and methodology remain intact. They are mandatory for full Technical GO and must pass before final Phase D Product GO. No further Phase C benchmark attempt was made or requested.
+
+The three native resize/narrow/restoration transitions remain accepted. The temporary spike toolbar overlap is an unresolved D1 UI issue and is not a visual-fit pass. All other accepted security, profile, authentication, lifecycle, shutdown, and stability evidence remains as previously recorded.
+
+The Phase D design is available as a review draft: [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md). **No Phase D implementation is authorized.** The design and D1 UI/UX direction must receive explicit approval before implementation begins.

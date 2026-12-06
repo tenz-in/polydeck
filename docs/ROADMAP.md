@@ -43,11 +43,11 @@
 - Validate the retained local thresholds: ten cold launches with median ≤4 seconds; four-view idle private working set ≤1.2 GB after five minutes; representative active CPU mean ≤35% during the final approved five-minute interval.
 - Run only a reduced local baseline in Phase C. Full comparative Edge benchmarking is approved for deferral to Phase D; the eventual comparison must separately model ordinary Edge tabs and simultaneously visible Edge windows.
 - After the security boundary passes, perform the already-approved early Bluesky and Reddit compatibility smoke tests. Mark unavailable or unverified acceptance criteria as pending. This does not expand the Phase C spike implementation scope.
-- Phase C exit requires all retained security, lifecycle, profile, geometry, and local resource criteria to pass. Product GO is assessed separately.
+- Original Phase C exit criteria required all retained security, lifecycle, profile, geometry, and local resource thresholds to pass. The project owner approved a conditional phase transition on 2026-12-06; all four outstanding performance requirements remain mandatory in D6 and are not passed by that decision.
 
-**Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
+**Exit gate:** The owner-approved outcome is **Phase C: CLOSED — Conditional Technical GO.** Full Technical GO remains pending the four D6 items below. Product GO is assessed independently and is not implied.
 
-**Current status (2026-12-05; measurement review updated 2026-12-06):** Phase C remains at the closure gate. Prior security, profile isolation/persistence, lifecycle, shutdown, and soak results are retained. The approved three-cycle native view transition/restoration passes. The narrow spike toolbar overlap is an unresolved Phase D1 UI issue, not a visual-fit pass. The cold-start CSV is header-only and the idle/active outputs are missing, so all three performance thresholds remain unevaluated. The pinned architecture remains in place; no Phase D implementation is authorized.
+**Current status (owner decision 2026-12-06):** Phase C is closed with Conditional Technical GO. Prior security, profile isolation/persistence, lifecycle, shutdown, fixture stability, authenticated compatibility, and accepted three-cycle native geometry evidence are retained. Existing output inspection found only a header-only cold-start CSV; idle/active result files and summaries are absent. All three local performance thresholds remain **PENDING / not evaluated**, and full Edge comparison remains pending. The toolbar overlap is an unresolved Phase D1 UI issue, not a visual-fit pass. Preserve the pinned architecture.
 
 ## Phase D: Functional PoC
 
@@ -56,12 +56,13 @@
 - Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
 - Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
 - Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
-- Implement RSS/Atom as the secondary reading workflow only after the Phase C technical gate passes and after a separately reviewed minimal dependency choice.
-- Complete the Phase C-approved deferred validation: full comparative Edge benchmarking; exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless Phase C needs this to prove the minimum profile boundary).
+- Implement RSS/Atom as the secondary reading workflow only after the owner-approved Phase C transition and a separately reviewed minimal dependency choice. It does not replace or waive D6's full Technical GO requirements.
+- Complete D6 technical validation: ten-launch cold-start median ≤4,000 ms; four-view idle private working set ≤1.2 GB after five-minute settling; representative active CPU mean ≤35% in the final five minutes of a 15-minute run; and full comparative Edge benchmarking. These remain mandatory for full Technical GO and before final Product GO.
+- Complete the other Phase C-approved deferred validation: exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless already established as minimum profile evidence).
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 
-**Exit gate:** **Product GO** criteria pass independently of Technical GO. A technical pass alone is not product success.
+**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. The D1–D7 design and UI/UX direction require explicit review before implementation begins.
 
 ## Phase E: Post-PoC Decision
 

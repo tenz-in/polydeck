@@ -1,0 +1,240 @@
+# Polydeck+ Phase D Detailed Design
+
+**Status:** Draft for design review. Prepared after the owner-approved conditional Phase C closure. This document authorizes no Phase D implementation. Explicit approval of this design and the UI/UX direction is required first.
+
+**Platform:** Windows 11 desktop first  
+**Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
+**Phase C decision:** **CLOSED — Conditional Technical GO.** Full Technical GO remains pending the D6 requirements in this design.
+
+## Design decision and boundaries
+
+Retain the approved Rust + Tauri 2.13.0 + native WebView2 architecture. Use one native parent window, a small bundled local shell WebView, and one to four native child WebViews for direct HTTP(S) website content. Keep workspace configuration in local JSON and authentication data in persistent WebView2 profiles. There is no backend, database, social API, scraping, synchronization, or dedicated publishing feature.
+
+Tauri's desktop multi-WebView APIs remain behind the existing `unstable` feature and are a maintenance risk. Introduce only the narrow `native_views.rs` compatibility module described below; do not add a WebView framework or speculative cross-platform layer. Preserve the fallback order **Tauri → Wry → direct WebView2 → Electron**; no fallback is justified by current evidence.
+
+Existing website-provided interactions remain available inside their native WebViews. Polydeck+ adds no dedicated posting, commenting, reaction, or cross-posting flows. LinkedIn remains optional future exploration.
+
+## Pinned baseline and dependency policy
+
+| Component | Baseline / decision |
+|---|---|
+| Rust toolchain | Phase C recorded Rust/Cargo 1.99.1 on `x86_64-pc-windows-msvc`; Phase B's minimum is Rust 1.92.0. Confirm the toolchain file/CI pin before implementation. |
+| Tauri | `=2.13.0`, default Wry runtime plus the required `unstable` feature for Rust child-WebView APIs. |
+| Tauri build | `tauri-build =2.8.0`. |
+| Tauri CLI | `2.13.0` when used; keep CLI/build tool aligned with the pinned Tauri baseline. |
+| Direct Rust dependency | `url =2.5.7` for URL parsing/validation. |
+| Wry | `0.58.2` resolved through the locked Tauri graph; do not add a direct Wry dependency or independently float it. |
+| WebView2 | Evergreen runtime on Windows. Record the actual runtime and Edge version for every D6 benchmark. |
+| Shell UI | Bundled static HTML/CSS/JavaScript; no frontend framework or npm runtime. |
+| Workspace data | Versioned local JSON; no database. |
+| License | Preserve the project's Apache License 2.0; review compatibility and required notices for any newly approved dependency. |
+| RSS/Atom | No dependency is approved or added in this design. D5 proposals below require separate approval. |
+
+Commit `Cargo.lock` and keep the above pins unchanged unless a reviewed compatibility or security issue requires a version update. Keep filesystem, shell, updater, asset-protocol, and devtools capabilities out of remote WebViews. Add an opener plugin only if D1/D2 acceptance requires an explicit user-initiated “open externally” action and the shell-only permission can be narrowly scoped.
+
+## Minimal application architecture
+
+```text
+Tauri / Rust process
+└── Native parent window: workspace
+    ├── Local bundled WebView: shell (the only privileged label)
+    │   └── Workspace, column controls, address/navigation toolbar, settings
+    └── Native site WebViews: site-a ... site-d (no Tauri command capability)
+        └── Direct HTTP(S) pages with persistent WebView2 profile assignments
+```
+
+The local shell owns workspace controls and sends narrowly validated requests to Rust. Rust owns column state, workspace JSON, profile assignment, navigation policy, and native child handles. Each site WebView renders its URL directly. It does not inject scripts into websites, extract page content, or call a platform API.
+
+### `native_views.rs` compatibility boundary
+
+Place only unstable Tauri/Wry child-WebView operations in `native_views.rs`:
+
+- Create a site WebView from a validated external HTTP(S) URL and approved profile configuration.
+- Set logical-pixel bounds and visibility.
+- Focus or navigate a child view when requested by trusted shell state.
+- Close a child and release its retained handle.
+- Coordinate the reviewed parent shutdown path.
+
+Keep workspace rules, JSON persistence, URL policy, and product state outside this module. Avoid holding application-state locks while invoking native operations. Use the async/separate-thread pattern required by the pinned Tauri API for operations that can deadlock, including child creation on Windows. On a Tauri/Wry upgrade, review this module and rerun the D6 child-view geometry, focus, close, profile, and security regression checks before accepting the upgrade.
+
+## D1 — Application Shell and UI/UX
+
+### Scope and structure
+
+Prepare a minimal, content-focused shell with these regions:
+
+1. **Workspace bar:** workspace selector and a small set of workspace actions.
+2. **Navigation toolbar:** back, forward, reload, URL field, open action, and settings entry.
+3. **Column header row:** short editable title, active/focus indication, profile group indicator, and column menu.
+4. **Native content area:** child WebViews positioned by Rust beneath the shell chrome.
+5. **Narrow mode:** one selected native site view plus a visible in-shell column selector; switching columns preserves each page's view and session.
+
+The shell remains a local static WebView. It must not host remote content in its privileged WebView. Use the accepted 900 logical-pixel transition as the initial narrow-mode breakpoint; confirm the effective client-area behavior during D1 implementation and usability review. Do not require horizontal scrolling of the shell.
+
+The temporary Phase C toolbar-label overlap/clipping is an **unresolved D1 UI issue**, not a Phase C visual-fit pass. Correct it in the product shell. This design establishes technical regions and responsibilities only; final styling, typography, spacing, colors, and visual direction require a separate explicit review before implementation.
+
+### Accessibility and behavior
+
+- All shell actions have accessible names, visible keyboard focus, predictable tab order, and keyboard activation.
+- Provide keyboard focus movement between shell controls and native site columns; Escape returns focus from the site area to the shell where appropriate.
+- Respect Windows contrast and text scaling settings; do not rely on color alone to indicate the active column or profile group.
+- Ensure the column selector exposes each column's title and active state to UI Automation/screen readers.
+- Site document accessibility remains provided by WebView2 and the original website; Polydeck+ does not rewrite site content.
+
+### D1 acceptance
+
+- Product chrome fits at 1280×720 and 1920×1080, at the tested 100% and 150% scaling levels, with no overlap/clipping of required controls.
+- At widths below the agreed breakpoint, the selected site view and selector are visible; switching between columns restores the intended site view and focus.
+- At wider widths, four columns can be identified and operated; resize updates child bounds without gaps, stale views, or shell/content overlap.
+- The temporary toolbar defect is resolved and reviewed. Technical structure may be implemented only after this design and the final visual direction are approved.
+
+## D2 — Column Management
+
+Implement one to four independent columns with create, remove, reorder, and resize controls. Use a small Rust-owned vector of column records keyed by stable local IDs; avoid a general-purpose layout framework.
+
+Each column stores its direct URL, display title, order, profile ID, and last selected state. Default title is derived from the URL host; users may set a local custom title. Column menus provide back, forward, reload, copy/open URL, profile assignment, and close. A column's navigation and scroll state remain independent of its siblings. Multiple Bluesky columns use the same persistent Bluesky profile; multiple Reddit columns use the same Reddit profile. Isolation remains available for other user-selected profile groups.
+
+The native-view layer computes layout bounds from the parent client area. Four-column mode divides the content area into equal or user-adjusted widths; narrow mode sets non-selected views invisible and sizes the selected view to the full content region. Reorder changes slot bounds and headers without recreating WebViews unless Tauri requires it. Remove closes exactly one child and releases only its native handle.
+
+### D2 acceptance
+
+- Add and close columns up to the four-column maximum; no orphan child view remains after close.
+- Reorder all four columns repeatedly; titles, URLs, profile IDs, and active focus follow their column IDs.
+- Resize boundaries update native WebView bounds and visibility correctly in wide and narrow modes.
+- Back, forward, reload, direct HTTP(S) URL entry, and custom titles work independently per column.
+- Repeated create/close/reorder/resize operations finish without deadlock, stale geometry, or unbounded process-family memory growth.
+
+## D3 — Workspace Management
+
+Store a versioned JSON document under Tauri's app-local-data directory. Store only workspace names, column order/URLs/titles, selected column, layout settings, and stable profile identifiers. Do not put credentials, cookies, access tokens, page contents, or browsing history into the JSON file. Keep WebView2 profile directories outside the repository and preserve them across normal application updates.
+
+Use a small schema with an integer format version and bounded values. Validate every URL and profile reference when loading. Write updates to a temporary sibling file and replace the prior file only after a successful serialization/write; if parsing fails, preserve the invalid file for recovery and offer a default workspace rather than silently discarding it. No sync or database is introduced.
+
+Workspace restoration creates the native views after the shell and navigation policy are initialized. Restore the prior layout, order, selected column, URLs, and profile assignments. Do not promise exact scroll/session restoration beyond the persistent WebView2 behavior that D6 verifies.
+
+### D3 acceptance
+
+- Create, rename, select, and delete local workspaces; restore the selected workspace after a normal app restart.
+- Preserve profile assignments and shared authentication without reading or exporting profile contents.
+- Reject malformed/unsupported URLs and invalid JSON values safely; a corrupt configuration does not prevent a fresh workspace from opening.
+- Verify config writes are local, atomic enough to avoid partial replacement, and contain no credentials or session data.
+
+## D4 — Primary Platform Workflows
+
+All platform workflows use generic URL-based native WebViews. Polydeck+ does not call Bluesky, Reddit, or LinkedIn APIs and does not scrape or transform site content.
+
+### Bluesky
+
+- Provide easy user navigation to the main feed, existing user lists, and custom feeds through the website UI or user-provided URLs.
+- Support the main feed, a list, and a custom feed in separate columns. These columns share the persistent Bluesky profile while preserving independent URL/navigation/scroll state.
+- Product acceptance is manual and read-oriented. No posting, replies, likes, reposts, or other account modifications are part of the test plan.
+
+### Reddit
+
+- Support the authenticated personal home feed and individual community URLs in separate columns.
+- Reddit columns share the persistent Reddit profile and keep navigation/scroll state independent.
+- Do not vote, comment, post, react, or otherwise modify the account during validation.
+
+### Generic sites and authentication
+
+- Direct HTTP(S) navigation remains available for ordinary sites, with per-column profile selection and native WebView2 website behavior.
+- Authentication is performed by the user on the original website. Polydeck+ does not capture credentials or inspect cookies/tokens.
+- Preserve normal provider checkpoints and site restrictions; record incompatibility rather than bypassing it.
+
+### D4 acceptance
+
+- Manually validate Bluesky main feed, at least one existing list, and one custom feed in independent columns with a shared persistent Bluesky session.
+- Manually validate Reddit home feed and at least one community in independent columns with a shared persistent Reddit session.
+- For both platforms, authenticate manually if required, restart normally, and confirm sessions remain available without inspecting authentication storage.
+- Confirm scrolling and navigation in one column does not alter another column's URL or scroll position.
+- Verify one ordinary website login and persistence as specified by the approved product criterion. Broad ordinary-site coverage remains part of the D6 deferred test plan.
+
+## D5 — RSS/Atom
+
+RSS/Atom is secondary. Do not add its dependencies until a separate D5 dependency approval. The current dependency proposal is deliberately limited to one feed parser plus one HTTP client; candidate release information was checked on 2026-12-06:
+
+| Candidate | Proposed use | Review notes |
+|---|---|---|
+| [`feed-rs` 3.0.0](https://docs.rs/crate/feed-rs/3.0.0) | Parse Atom and RSS in one crate. | It also supports JSON Feed; decide whether that extra format is acceptable. Verify MSRV against the pinned project toolchain, license, dependency tree, parser limits, and maintenance status before approval. |
+| [`ureq` 3.6.0](https://docs.rs/crate/ureq/3.6.0) | Bounded HTTPS GET for user-supplied feeds without introducing a separate async runtime. | Current docs report rustls with aws-lc-rs as the default TLS path. Review TLS feature choice, transitive size, MSRV, timeout, redirect, and response-size controls before approval. Run blocking retrieval away from the UI/event thread using Tauri's existing runtime support if approved. |
+
+Versions above are a research snapshot, not Cargo pins. Recheck current versions and licenses at the D5 approval decision. Do not add a framework, feed database, background service, or article-body extractor.
+
+### D5 behavior and acceptance proposal
+
+- Let the user add a feed by URL and read entry title, date, summary, and source link as text/metadata.
+- Render feed-provided text escaped as text; do not load remote HTML into the privileged shell or scrape linked article bodies.
+- Use bounded response sizes, request timeouts, HTTPS certificate validation, and redirect validation. Reject local files and loopback/private-network destinations unless a separately reviewed safe policy explicitly allows them.
+- Test RSS 2.0, Atom, malformed XML, oversized response, redirect, timeout, invalid URL, and network failure without app crash.
+- D5 remains conditional on dependency approval; it is not allowed to delay D1–D4 or the Phase D6 closure decision.
+
+## D6 — Integration, Performance and Quality Assurance
+
+D6 combines integration regression with all deferred technical and product validation. Do not repeat previously accepted Phase C evidence without a regression reason; retain its artifacts and identify the exact regression trigger when a retest is needed.
+
+### Mandatory technical acceptance
+
+1. **Cold startup:** Ten valid cold launches; median time from process launch to verified interactive four-view state is ≤4,000 ms. Every trial must include the verified executable/window/setup trace, process-family attribution, normal shutdown, and cleanup. Reject incomplete runs; record initialization failures separately from valid launch samples and investigate recurring setup timeouts before retrying. Existing Rust utility: `phase_c_metrics cold-start`.
+2. **Idle private working set:** Four native fixture views; five-minute settling period followed by the five-minute measurement window in the corrected Rust utility. Measure the complete verified application process family with `PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize`; post-settling maximum ≤1,200,000,000 bytes. Do not substitute private bytes or total working set.
+3. **Active CPU:** Four native fixture views and a representative 15-minute controlled scroll/navigation/back workload. Mean process-family CPU over the final 300 seconds ≤35%, normalized and reported per the approved utility/method. Preserve raw samples and attribution.
+4. **Comparative Edge benchmark:** Compare Polydeck+ with both ordinary Edge tabs and simultaneously visible Edge windows. Follow the full [approved benchmark methodology](POC_SPECIFICATION.md#comparative-benchmark-methodology): ten cold and ten warm launches per view count, three repeat runs, one/two/four equivalent views, five-minute settled idle, 15-minute active browsing, and the approved two-hour stability run. Match hardware, URLs, viewport/DPI, authentication state, network, and duration. Report process-tree private working set, CPU, launch time, stability, and responsiveness. Separate blank shell/view baselines from loaded website costs and label estimates as estimates. No relative performance advantage is assumed.
+5. **Security/profile regression:** Keep the production shell-only capability boundary. Recheck external-origin command denial, local-origin navigation denial, file/local-resource restriction, popup denial, permission denial, and shared-versus-isolated storage with disposable profiles. Never inspect real authentication cookies or tokens.
+6. **Lifecycle/stability regression:** Check close/restore/reorder/resize/focus, normal shutdown and process-family cleanup. Previously passed nine-trial shutdown matrix and two-hour fixture soak remain accepted unless code changes create a regression reason.
+
+The three local performance thresholds and full Edge comparison were transferred from Phase C by explicit owner approval. They remain **PENDING** until valid D6 measurements are reviewed. Their definitions remain unchanged. Use the existing Rust utilities and outputs; do not add another measurement system without an identified defect in those utilities.
+
+### Deferred product and live-site validation
+
+- Exhaustive authenticated live-site resource/performance runs for Bluesky and Reddit, reported separately from fixture and shell/runtime costs.
+- Extended daily-use narrow-column sessions at 1280×720 and 1920×1080, including 100% and 150% scaling. Record completion, errors, site checkpoints, and layout-related failures.
+- Bluesky custom-feed product acceptance alongside the main feed and a list in shared-session columns.
+- Reddit personalized home feed and one or more communities in independent shared-session columns.
+- Ordinary website authentication compatibility and persistence, with any authentication done manually by the user on the original website.
+- Cross-platform browser support, Android, browser extension, and LinkedIn remain out of Phase D scope.
+
+### D6 execution and acceptance
+
+- Use the same Windows 11 machine, power mode, WebView2 Evergreen installation, and controlled fixtures for comparisons; record OS, display scaling, CPU/RAM/GPU, Edge version, and WebView2 version.
+- For live sites, use the user's normal authenticated profile only with explicit manual interaction when needed. Do not capture personal feed screenshots or inspect/store credentials, cookies, or tokens. Do not publish, comment, vote, react, or modify accounts.
+- Produce raw, privacy-safe CSV samples, machine-readable summaries, test-run metadata, and screenshots only from non-personal fixtures. Every result has `PASS`, `FAIL`, `PENDING`, or `INCONCLUSIVE` plus scope and limitations.
+- All mandatory technical thresholds pass and security/lifecycle regressions pass before full Technical GO can be reported. Product validation may be reported separately; all primary product criteria must pass before Product GO.
+
+## D7 — Final Technical and Product Acceptance
+
+At D7, publish two separate decisions:
+
+- **Full Technical GO:** pinned architecture operates reliably; shell/remote security boundary, shared/isolated profile behavior, authentication persistence, geometry/lifecycle, and all D6 performance thresholds and comparative benchmark evidence satisfy their approved criteria.
+- **Product GO:** Bluesky main feed/lists/custom feeds, Reddit personalized home/community workflows, shared authentication, independent columns, generic site browsing/authentication, narrow daily-use usability, and any approved RSS/Atom secondary criteria meet the product acceptance tests.
+
+Do not infer either result from the other. Phase C's Conditional Technical GO is phase sequencing permission only, not a D7 result. **Both full Technical GO and Product GO must pass before production development is approved.** Any missing or ambiguous result remains `PENDING` or `INCONCLUSIVE`; no threshold is presumed passed.
+
+## Implementation sequence and gates
+
+1. **Review gate (current):** Approve this D1–D7 design and the D1 UI/UX direction. No Phase D implementation before explicit approval.
+2. **D1:** Implement the minimal shell regions, keyboard/accessibility behavior, and resolve the narrow toolbar defect. Keep final visual treatments to the separately approved direction.
+3. **Compatibility seam:** Before broad column work, move only unstable child-WebView calls behind `native_views.rs`; review the small boundary and run a targeted geometry/security regression.
+4. **D2–D3:** Implement independent column controls and versioned local JSON workspace restoration.
+5. **D4:** Integrate generic URL browsing and manually validate primary Bluesky and Reddit workflows; preserve shared sessions and independent column state.
+6. **D5:** Proceed only after its separate dependency approval; keep RSS/Atom secondary.
+7. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
+8. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
+
+## Technical risks and unresolved decisions
+
+| Risk / decision | Current plan |
+|---|---|
+| Unstable Tauri child-WebView APIs | Contain in `native_views.rs`; pin versions; review release/API churn and regression-test before upgrades. |
+| Performance thresholds have no valid result files | Carry to D6 unchanged; use existing corrected Rust utility; do not claim success before valid samples. |
+| Tauri/WebView2 process attribution | Verify root executable, parent-child process family, WebView2 renderer instances, normal close, and cleanup for each measurement; report ambiguity rather than guessing. |
+| Website behavior/checkpoints vary over time | Use manual workflows and record site behavior; do not spoof, scrape, or automate around provider controls. |
+| Long-term WebView2 profile compatibility | Preserve profile paths and back up only as a user-controlled app-data operation; never read or export auth storage. Test app upgrade/restart behavior. |
+| Toolbar overlap and final visual language | Toolbar defect is assigned to D1. Exact visual design remains for separate approval before implementation. |
+| Workspace JSON format and recovery | Use small versioned schema and safe fallback; decide migrations and backup retention during D3. |
+| Profile defaults and user control | Keep named platform groups shared by default and generic profiles explicit; review the settings language and isolated-profile affordance in D1/D3. |
+| RSS/Atom dependencies and network safety | `feed-rs`/`ureq` are candidates only. D5 needs separate license/MSRV/dependency-size approval and a safe redirect/private-address policy. |
+| External browser launch | Decide if needed for D2; if approved, use a shell-only allowlisted HTTP(S) action and a scoped opener capability. |
+| Distribution/runtime packaging | Keep Windows-first and use installed Evergreen WebView2. Evaluate installer/portable packaging and signing only after PoC acceptance; no production distribution decision is made here. |
+
+## Out of scope
+
+No backend, database, synchronization service, social platform API, scraping, credential/session inspection, dedicated posting actions, Android implementation, browser extension, standalone webapp, or LinkedIn mandatory workflow. No dependency migration is planned absent demonstrated technical necessity.

@@ -1,14 +1,20 @@
 # Polydeck+ Phase C: Technical Spikes
 
-## Final closure status — 2026-12-05
+## Current owner-approved decision — 2026-12-06
+
+**Phase C: CLOSED — Conditional Technical GO.** This phase transition is an owner-approved sequencing decision based on demonstrated native multi-WebView architecture, security isolation, profile persistence, authenticated Bluesky/Reddit compatibility, lifecycle behavior, and fixture stability. **Full Technical GO is not claimed.** The cold-start, idle private-working-set, and active-CPU results are missing or invalid, and full comparative Edge benchmarking remains pending. These requirements and thresholds transfer to Phase D6 and remain mandatory for full Technical GO and before the final Phase D Product GO decision. Existing measurement utilities are retained; no further Phase C benchmark attempts are authorized or planned. The narrow spike toolbar overlap remains an unresolved Phase D1 UI issue, not a visual-fit pass. Phase D implementation waits for explicit approval of its detailed design and UI/UX direction.
+
+The Phase C sections and status tables below are a chronological execution record. Their local PASS/PENDING snapshots remain intact as historical evidence; the owner-approved closure and linked latest evidence records above supersede stale statuses.
+
+## Historical closure snapshot — 2026-12-05
 
 The approved Phase C scope adjustment and final evidence are recorded in [Phase C Closure Review](PHASE_C_CLOSURE_REVIEW.md) and [the final validation ledger](evidence/phase-c-final-validation-2026-12-05.md). External HTTPS shared/isolated profile markers and representative independent scroll/keyboard focus passed. Previously validated lifecycle shutdown and two-hour fixture stability remain PASS. Window resize/narrow transition and the required cold-start, private-working-set and active-CPU thresholds remain **PENDING**; one initial metric attempt was **INCONCLUSIVE** because WebView2 setup timed out after the harness changed `LOCALAPPDATA`. The harness now supplies a disposable test profile root without overriding that variable, but valid measurements are not yet available. Technical GO is **NO-GO / incomplete**; no fallback is justified. Phase D design is conditional on Technical GO and is not issued here.
 
-## Latest closure review — 2026-12-05
+## Closure review snapshot — 2026-12-05
 
 The final evidence assessment is recorded in [Phase C Closure Review](PHASE_C_CLOSURE_REVIEW.md). It supersedes earlier status snapshots below where evidence has since changed: the corrected nine-trial fixture shutdown matrix and two-hour fixture soak passed; authenticated Bluesky and Reddit sessions were manually confirmed after normal close/restart; no older Polydeck process remained during the final inspection. Direct external HTTPS cross-profile isolation, the private-working-set/cold-start/active-CPU thresholds, and remaining geometry checks are still pending. Technical GO remains **NO-GO / incomplete** under the original criteria. No fallback migration is demonstrated, and Phase D implementation remains unauthorized.
 
-**Current status:** Phase C exit assessment is **Technical NO-GO / incomplete; Product GO pending**. See the latest closure review above for superseding evidence. No framework migration is recommended from this evidence.
+**Historical status snapshot (2026-12-05):** Phase C exit assessment was **Technical NO-GO / incomplete; Product GO pending**. The owner-approved conditional closure at the start of this document supersedes that phase status; original full Technical GO criteria remain pending as recorded.
 **Started:** 2026-12-05
 
 **Earlier verification session snapshot:** 2026-12-05. The relocated LocalAppData WebView2 profile reopened authenticated Bluesky and Reddit feeds after restart. Bluesky main feed and two saved lists rendered; Reddit home and `/r/technology/` rendered. Two Bluesky columns shared the same session; independent scroll and navigation were observed. The 25-cycle native close/restore soak and 50 reorder calls completed in 11.711 seconds with each native call below its 8-second deadline. A focused fixture input accepted keyboard text and the narrow-layout threshold selected one view. During benchmark cleanup, a verified Polydeck process remained alive after the top-level window disappeared; it is recorded as a shutdown **FAIL**. Later corrected shutdown evidence and the final account restart check are summarized above. No credentials, cookies or tokens were inspected or stored. See [runtime validation evidence](evidence/phase-c-runtime-validation-2026-12-05.md).

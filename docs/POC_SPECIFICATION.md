@@ -1,6 +1,6 @@
 # Polydeck+ Proof of Concept Specification
 
-**Current status:** Phase A and Phase B baselines are approved. Phase C uses the approved scope adjustment recorded below; its final technical gate is not yet passed. This specification defines Phase D acceptance criteria and does not authorise Phase D implementation.
+**Current status:** Phase A and Phase B baselines are approved. Phase C is closed with a **Conditional Technical GO** by project-owner decision dated 2026-12-06. Full Technical GO has not been achieved. The remaining mandatory measurements are transferred to Phase D6 below. This specification defines Phase D acceptance criteria and does not authorise Phase D implementation.
 
 ## Approved Phase C change control — 2026-12-05
 
@@ -21,6 +21,19 @@ This change does not waive remote-origin security, lifecycle/shutdown, shared-ve
 The three documented snap-left/maximize cycles are accepted as evidence for Phase C native-view transition behavior: the four configured views reduce to one visible selected view and restore to four. This accepts native geometry switching and restoration for the Phase C technical gate; it does not constitute a visual-fit pass.
 
 The temporary spike shell's toolbar-label overlap/clipping at the narrow snapped width is an unresolved UI issue assigned to **Phase D1 — Application Shell and UI/UX**. Do not spend further Phase C effort polishing the temporary spike interface. Phase D1 must resolve and verify the issue as part of the product shell; narrow daily-use usability remains pending. This adjustment does not waive any of the three local performance thresholds.
+
+## Approved conditional Phase C closure and D6 transfer — 2026-12-06
+
+The project owner authorises the status **Phase C: CLOSED — Conditional Technical GO.** The demonstrated native multi-WebView architecture, accepted security isolation, persistent profiles, authenticated Bluesky/Reddit compatibility, lifecycle behavior, and fixture stability are sufficient to proceed to Phase D design. This is not full Technical GO; no missing threshold is marked as passed.
+
+| Original acceptance criterion | Phase C disposition | Mandatory Phase D6 completion |
+|---|---|---|
+| Cold-start median ≤4,000 ms across ten valid launches | **PENDING / not evaluated** | Run ten valid cold starts using the existing Rust utility; validate launch rows, timestamps, process attribution, normal close, and cleanup; report median against the unchanged 4,000 ms threshold. |
+| Four-view idle private working set ≤1.2 GB after five-minute settling | **PENDING / not evaluated** | Use the existing corrected Rust utility; retain five-minute settling and the post-settling measurement window; use process-family `PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize`; apply the unchanged 1,200,000,000-byte maximum. |
+| Four-view active CPU mean ≤35% during the final five minutes of a 15-minute representative workload | **PENDING / not evaluated** | Use the existing Rust utility and a controlled four-fixture-view workload; record the final-five-minute process-family CPU mean against the unchanged 35% threshold. |
+| Full comparative Edge benchmark | **PENDING / deferred** | Compare 1/2/4 equivalent views against ordinary Edge tabs and simultaneously visible Edge windows, with matched workload, authentication state, duration, and hardware. Report application/runtime baseline separately from website-induced resource use. |
+
+These items remain mandatory for **full Technical GO** and must pass before the final **Phase D Product GO** decision. A conditional transition changes phase sequencing only; it does not waive, revise, or pre-approve any result. No Phase C benchmark is to be repeated.
 
 ## Two independent decision gates
 
@@ -48,7 +61,7 @@ RSS/Atom is a secondary Phase D reading feature; it is evaluated separately from
 - Include the Tauri `unstable` Cargo feature because `Window::add_child`/multiwebview is gated by it; treat this as an explicit API-churn risk.
 - Minimal local workspace chrome only. No frontend framework, backend, database, social APIs, scraping, or OAuth integration.
 - Initial Phase C spike proves only native geometry/lifecycle, profiles, persistence, and isolation. Do not add an RSS parser, HTTP client, or RSS-specific dependency to this spike.
-- RSS/Atom remains a planned Phase D local feature, after the core technical gate passes and its dependencies are reviewed.
+- RSS/Atom remains a planned secondary Phase D local feature after the owner-approved Phase C transition and separate dependency review. It does not substitute for D6 full Technical GO requirements.
 
 ## Functional product scope for Phase D
 
@@ -81,7 +94,7 @@ These are proposed project thresholds, not vendor guarantees. Use the same Windo
 
 ## Product acceptance criteria
 
-Product GO is assessed only after Technical GO. At minimum, use task-based manual sessions on the target machine at 1280×720 and 1920×1080 with 100% and 150% Windows scaling. Record completion, errors, whether the site itself displays a checkpoint, and participant notes. Do not automate around provider controls.
+Product GO is assessed from its own workflow evidence and reported separately from full Technical GO. Neither gate implies the other. The final D7 decision requires both gates to pass before production development is considered. At minimum, use task-based manual sessions on the target machine at 1280×720 and 1920×1080 with 100% and 150% Windows scaling. Record completion, errors, whether the site itself displays a checkpoint, and participant notes. Do not automate around provider controls.
 
 | Workflow | Product GO criterion |
 |---|---|
