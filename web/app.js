@@ -1,28 +1,28 @@
 const status = document.querySelector("#status");
-const sites = ["site-a", "site-b", "site-c", "site-d"];
-let activeSite = 0;
-let visibleColumns = 4;
-let dialogColumn = 0;
-let dialogMode = "url";
+const columnBar = document.querySelector("#column-bar");
+const columnTemplate = document.querySelector("#column-template");
+const columnForm = document.querySelector("#column-form");
+const columnValue = document.querySelector("#column-value");
+let layout = null;
 let activePanel = null;
 let panelReturnFocus = null;
+let editColumnId = null;
+let editMode = "rename";
+let pointerResize = null;
+let pointerReorder = null;
+let suppressSelectClick = false;
+let resizeTimer = 0;
+let resizeQueue = Promise.resolve();
 
 function announce(message) { status.textContent = message; }
-async function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
-function setActiveSite(index) {
-  activeSite = index;
-  document.querySelectorAll(".column-header").forEach((header) => {
-    const active = Number(header.dataset.column) === index;
-    header.classList.toggle("is-active", active);
-    header.querySelector(".column-select").setAttribute("aria-current", String(active));
-  });
-}
-
+function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
+function selectedColumn() { return layout?.columns.find(column => column.id === layout.selectedId); }
+function buttonBySelector(selector) { return columnBar.querySelector(selector); }
 
 const savedTheme = localStorage.getItem("polydeck-shell-theme");
 const initialTheme = ["light", "dark", "system"].includes(savedTheme) ? savedTheme : "system";
 document.body.dataset.theme = initialTheme;
-document.querySelectorAll('input[name="theme"]').forEach((input) => {
+document.querySelectorAll('input[name="theme"]').forEach(input => {
   input.checked = input.value === initialTheme;
   input.addEventListener("change", () => {
     document.body.dataset.theme = input.value;
@@ -30,10 +30,10 @@ document.querySelectorAll('input[name="theme"]').forEach((input) => {
     announce(`${input.value[0].toUpperCase()}${input.value.slice(1)} theme selected.`);
   });
 });
+
 const settingsPanel = document.querySelector("#settings-panel");
 const columnPanel = document.querySelector("#column-form");
-const columnForm = document.querySelector("#column-form");
-const valueField = document.querySelector("#column-value");
+
 async function openPanel(panel, focusTarget) {
   if (activePanel) await closePanel();
   panelReturnFocus = document.activeElement;
@@ -45,6 +45,7 @@ async function openPanel(panel, focusTarget) {
     focusTarget?.focus();
   } catch (error) { announce(`Could not open panel: ${String(error)}`); }
 }
+
 async function closePanel() {
   if (!activePanel) return;
   activePanel.hidden = true;
@@ -55,107 +56,297 @@ async function closePanel() {
   if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
   panelReturnFocus = null;
 }
+
+function syncWidths() {
+  if (!layout) return;
+  let left = 0;
+  for (const [index, column] of layout.columns.entries()) {
+    const header = buttonBySelector(`.column-header[data-id="${CSS.escape(column.id)}"]`);
+    if (header) header.style.flexBasis = `${column.width * 100}%`;
+    left += column.width;
+    const divider = buttonBySelector(`.column-divider[data-boundary="${index}"]`);
+    if (divider) {
+      divider.hidden = index >= layout.columns.length - 1;
+      divider.style.left = `${left * 100}%`;
+      divider.setAttribute("aria-valuenow", String(Math.round(left * 100)));
+      divider.setAttribute("aria-valuetext", `${Math.round(left * 100)} percent of workspace`);
+    }
+  }
+}
+
+function render(nextLayout) {
+  layout = nextLayout;
+  if (!layout) return;
+  const currentId = layout.focusedId || layout.selectedId;
+  document.body.classList.toggle("focus-mode", Boolean(layout.focusedId));
+  columnBar.replaceChildren();
+  layout.columns.forEach((column, index) => {
+    const fragment = columnTemplate.content.cloneNode(true);
+    const header = fragment.querySelector(".column-header");
+    header.dataset.id = column.id;
+    header.setAttribute("aria-label", `Column ${column.title}`);
+    header.classList.toggle("is-current", column.id === currentId);
+    header.style.flexBasis = `${column.width * 100}%`;
+    const select = header.querySelector(".column-select");
+    select.dataset.id = column.id;
+    select.setAttribute("aria-label", `Select column ${column.title}`);
+    select.setAttribute("aria-current", String(column.id === currentId));
+    header.querySelector(".column-title").textContent = column.title;
+    const badge = header.querySelector(".column-profile");
+    badge.textContent = column.profileId === "shared" ? "S" : "I";
+    badge.classList.toggle("isolated", column.profileId === "isolated");
+    badge.setAttribute("aria-label", `${column.profileId} profile`);
+    header.querySelectorAll("[data-nav]").forEach(button => {
+      button.dataset.id = column.id;
+      button.setAttribute("aria-label", `${button.dataset.nav} in ${column.title}`);
+    });
+    header.querySelectorAll("[data-action]").forEach(button => { button.dataset.id = column.id; });
+    const focusAction = header.querySelector('[data-action="focus"]');
+    if (layout.focusedId === column.id) focusAction.textContent = "Restore all columns";
+    const closeAction = header.querySelector('[data-action="close"]');
+    closeAction.disabled = layout.columns.length <= 1;
+    closeAction.title = closeAction.disabled ? "At least one column must remain open" : "Close column";
+    const duplicateAction = header.querySelector('[data-action="duplicate"]');
+    duplicateAction.disabled = layout.columns.length >= 4;
+    duplicateAction.title = duplicateAction.disabled ? "The PoC supports at most four columns" : "Duplicate column";
+    columnBar.append(header);
+    if (index < layout.columns.length - 1) {
+      const divider = fragment.querySelector(".column-divider");
+      divider.dataset.boundary = String(index);
+      divider.setAttribute("aria-valuemin", "0");
+      divider.setAttribute("aria-valuemax", "100");
+      divider.setAttribute("aria-valuenow", String(Math.round((layout.columns.slice(0, index + 1).reduce((sum, item) => sum + item.width, 0)) * 100)));
+      columnBar.append(divider);
+    }
+  });
+  const picker = document.querySelector("#column-switcher");
+  const priorPicker = picker.value;
+  picker.replaceChildren(...layout.columns.map(column => {
+    const option = document.createElement("option");
+    option.value = column.id;
+    option.textContent = column.title;
+    return option;
+  }));
+  picker.value = layout.focusedId || layout.selectedId || priorPicker;
+  document.querySelector("#restore-column").disabled = layout.closedColumns.length === 0 || layout.columns.length >= 4;
+  document.querySelector("#add-column").disabled = layout.columns.length >= 4;
+  const restoreFocus = document.querySelector("#restore-focus");
+  restoreFocus.hidden = !layout.focusedId;
+  syncWidths();
+}
+
+async function refresh() {
+  try { render(await invoke("get_layout")); }
+  catch (error) { announce(`Could not read column layout: ${String(error)}`); }
+}
+
+async function updateLayout(command, args = {}, message = "Column layout updated.") {
+  try {
+    const result = await invoke(command, args);
+    if (result?.columns) render(result);
+    if (message) announce(message);
+    return result;
+  } catch (error) {
+    announce(`Action failed: ${String(error)}`);
+    return null;
+  }
+}
+
 document.querySelector("#settings-button").addEventListener("click", () => {
   openPanel(settingsPanel, settingsPanel.querySelector('input[name="theme"]:checked'));
 });
-document.querySelectorAll("[data-close-panel]").forEach((button) => button.addEventListener("click", closePanel));
+document.querySelectorAll("[data-close-panel]").forEach(button => button.addEventListener("click", closePanel));
 
-async function openColumnDialog(mode, index) {
-  dialogMode = mode;
-  dialogColumn = index;
-  const title = document.querySelector(`.column-title[data-title="${index}"]`);
-  const urlLabels = mode === "url";
-  document.querySelector("#column-dialog-title").textContent = urlLabels ? "Change column URL" : "Rename column";
-  document.querySelector("#column-value-label").textContent = urlLabels ? "Website URL" : "Column title";
-  valueField.type = urlLabels ? "url" : "text";
-  valueField.placeholder = urlLabels ? "https://example.com" : "Column title";
-  valueField.value = urlLabels ? "" : title.textContent;
-  document.querySelector("#column-dialog-note").textContent = "Changes apply only to this column.";
-  await openPanel(columnPanel, valueField);
+function openColumnPanel(mode, id) {
+  editMode = mode;
+  editColumnId = id;
+  const column = layout.columns.find(item => item.id === id);
+  const isUrl = mode === "url";
+  document.querySelector("#column-panel-title").textContent = isUrl ? "Change column URL" : "Rename column";
+  document.querySelector("#column-value-label").textContent = isUrl ? "Website URL" : "Column title";
+  columnValue.type = isUrl ? "url" : "text";
+  columnValue.placeholder = isUrl ? "https://example.com" : "Column title";
+  columnValue.value = isUrl ? column.url : column.title;
+  document.querySelector("#column-panel-note").textContent = "Changes apply only to this column.";
+  openPanel(columnPanel, columnValue);
 }
-columnForm.addEventListener("submit", async (event) => {
+
+columnForm.addEventListener("submit", async event => {
   event.preventDefault();
-  const value = valueField.value.trim();
-  if (!value) { valueField.focus(); return; }
-  if (dialogMode === "rename") {
-    document.querySelector(`.column-title[data-title="${dialogColumn}"]`).textContent = value.slice(0, 48);
-    document.querySelector(`.column-select[data-site="${dialogColumn}"]`).setAttribute("aria-label", `Select ${value.slice(0, 48)}`);
-    announce(`Column renamed to ${value.slice(0, 48)}.`);
-    await closePanel();
+  const value = columnValue.value.trim();
+  if (!value || !editColumnId) return;
+  const column = layout.columns.find(item => item.id === editColumnId);
+  if (editMode === "rename") {
+    const result = await updateLayout("rename_column", { id: editColumnId, title: value }, `Renamed ${column?.title || "column"}.`);
+    if (result) await closePanel();
     return;
   }
-  try {
-    await invoke("navigate_site", { site: sites[dialogColumn], url: value });
-    setActiveSite(dialogColumn);
-    announce(`Navigating ${document.querySelector(`.column-title[data-title="${dialogColumn}"]`).textContent}.`);
-    await closePanel();
-  } catch (error) {
-    document.querySelector("#column-dialog-note").textContent = `Navigation blocked: ${String(error)}`;
-    valueField.focus();
+  const result = await updateLayout("navigate_column", { id: editColumnId, url: value }, `Navigating ${column?.title || "column"}.`);
+  if (result) await closePanel();
+  else { document.querySelector("#column-panel-note").textContent = "That URL could not be opened. Use an external HTTP or HTTPS address."; columnValue.focus(); }
+});
+
+document.querySelector("#add-column").addEventListener("click", () => updateLayout("add_column", {}, "Added a new column."));
+document.querySelector("#equalize-columns").addEventListener("click", () => updateLayout("equalize_columns", {}, "Column widths equalized."));
+document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
+document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
+document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
+
+async function closeColumnMenus(except = null) {
+  const menus = [...columnBar.querySelectorAll(".column-menu[open]")].filter(menu => menu !== except);
+  if (!menus.length) return;
+  menus.forEach(menu => { menu.open = false; });
+  document.body.classList.remove("panel-open");
+  await invoke("set_shell_panel", { open: false }).catch(error => announce(`Could not close column menu: ${String(error)}`));
+}
+
+columnBar.addEventListener("click", async event => {
+  const menuSummary = event.target.closest(".column-menu > summary");
+  if (menuSummary) {
+    event.preventDefault();
+    const menu = menuSummary.parentElement;
+    const opening = !menu.open;
+    await closeColumnMenus(menu);
+    if (opening) {
+      try {
+        await invoke("set_shell_panel", { open: true });
+        document.body.classList.add("panel-open");
+        menu.open = true;
+      } catch (error) { announce(`Could not open column menu: ${String(error)}`); }
+    }
+    return;
+  }
+  const navButton = event.target.closest("button[data-nav]");
+  if (navButton) {
+    await invoke("navigate_history", { id: navButton.dataset.id, action: navButton.dataset.nav })
+      .catch(error => announce(`Navigation failed: ${String(error)}`));
+    return;
+  }
+  const selectButton = event.target.closest("button.column-select");
+  if (selectButton) {
+    if (suppressSelectClick) { suppressSelectClick = false; return; }
+    const result = await updateLayout("select_column", { id: selectButton.dataset.id }, "Selected column.");
+    if (result) columnBar.querySelector(`.column-select[data-id="${CSS.escape(result.selectedId)}"]`)?.focus();
+    return;
+  }
+  const actionButton = event.target.closest("button[data-action]");
+  if (!actionButton || actionButton.disabled) return;
+  const { action, id } = actionButton.dataset;
+  await closeColumnMenus();
+  if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
+  if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
+  if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
+  if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
+  if (action === "profile") { await updateLayout("set_profile", { id, profileId: actionButton.dataset.profile }, "Updated browser profile. This reloads only the selected column."); return; }
+  if (action === "focus") {
+    const next = layout.focusedId === id ? null : id;
+    await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");
   }
 });
 
-document.querySelectorAll("[data-site]").forEach((button) => button.addEventListener("click", async () => {
-  const index = Number(button.dataset.site);
-  try {
-    await invoke("select_site", { index });
-    setActiveSite(index);
-    announce(`Selected column ${button.getAttribute("aria-label").replace("Select ", "")}.`);
-  } catch (error) { announce(`Column selection failed: ${String(error)}`); }
-}));
-
-document.querySelector("#layout-button").addEventListener("click", async () => {
-  const next = visibleColumns === 1 ? 2 : visibleColumns === 2 ? 4 : 1;
-  try {
-    await invoke("set_column_count", { count: next });
-    visibleColumns = next;
-    document.querySelector("#layout-count").textContent = String(next);
-    announce(`${next} ${next === 1 ? "column" : "columns"} shown. Column widths are currently equal.`);
-  } catch (error) { announce(`Layout change failed: ${String(error)}`); }
-});
-document.querySelector("#add-column").addEventListener("click", async () => {
-  if (visibleColumns >= sites.length) { announce("All four available columns are shown."); return; }
-  const next = visibleColumns + 1;
-  try {
-    await invoke("set_column_count", { count: next });
-    visibleColumns = next;
-    document.querySelector("#layout-count").textContent = String(next);
-    announce(`Showing ${next} columns. Column creation and custom sizing are part of D2.`);
-  } catch (error) { announce(`Could not show another column: ${String(error)}`); }
+columnBar.addEventListener("pointerdown", event => {
+  const select = event.target.closest(".column-select");
+  if (!select || event.button !== 0) return;
+  pointerReorder = { id: select.dataset.id, x: event.clientX, y: event.clientY, started: false };
 });
 
-document.querySelectorAll("[data-menu]").forEach((button) => button.addEventListener("click", async () => {
-  const index = Number(button.dataset.index);
-  button.closest("details").open = false;
-  if (button.dataset.menu === "rename" || button.dataset.menu === "url") {
-    openColumnDialog(button.dataset.menu, index);
-  }
-}));
+columnBar.addEventListener("pointermove", event => {
+  if (!pointerReorder) return;
+  if (!pointerReorder.started && Math.hypot(event.clientX - pointerReorder.x, event.clientY - pointerReorder.y) < 7) return;
+  pointerReorder.started = true;
+  const header = event.target.closest(".column-header");
+  columnBar.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target"));
+  if (header && header.dataset.id !== pointerReorder.id) header.classList.add("is-drop-target");
+});
+
+columnBar.addEventListener("pointerup", async event => {
+  if (!pointerReorder) return;
+  const reorder = pointerReorder;
+  pointerReorder = null;
+  columnBar.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target"));
+  if (!reorder.started) return;
+  suppressSelectClick = true;
+  setTimeout(() => { suppressSelectClick = false; }, 0);
+  const header = event.target.closest(".column-header");
+  if (!header || header.dataset.id === reorder.id) return;
+  const targetIndex = layout.columns.findIndex(column => column.id === header.dataset.id);
+  await updateLayout("move_column", { id: reorder.id, targetIndex }, "Reordered columns; live WebViews retained.");
+});
+columnBar.addEventListener("pointercancel", () => {
+  pointerReorder = null;
+  columnBar.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target"));
+});
+
+function queueResize(boundary, x, width) {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const prefix = layout.columns.slice(0, boundary).reduce((sum, column) => sum + column.width, 0);
+    const pair = layout.columns[boundary].width + layout.columns[boundary + 1].width;
+    const leftShare = ((x / width) - prefix) / pair;
+    resizeQueue = resizeQueue.then(async () => {
+      const next = await invoke("resize_boundary", { boundary, leftShare });
+      // Keep the divider DOM node alive while it owns pointer capture. Replacing
+      // the column bar during a drag cancels capture after the first update.
+      layout = next;
+      syncWidths();
+    }).catch(error => announce(`Resize failed: ${String(error)}`));
+  }, 30);
+}
+
+columnBar.addEventListener("pointerdown", event => {
+  const divider = event.target.closest(".column-divider");
+  if (!divider || layout.focusedId || document.body.classList.contains("is-narrow")) return;
+  const rect = columnBar.getBoundingClientRect();
+  pointerResize = { boundary: Number(divider.dataset.boundary), width: rect.width, pointerId: event.pointerId };
+  divider.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+columnBar.addEventListener("pointermove", event => {
+  if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;
+  const rect = columnBar.getBoundingClientRect();
+  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width);
+});
+function endResize(event) {
+  if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;
+  const rect = columnBar.getBoundingClientRect();
+  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width);
+  pointerResize = null;
+}
+columnBar.addEventListener("pointerup", endResize);
+columnBar.addEventListener("pointercancel", endResize);
+columnBar.addEventListener("dblclick", event => {
+  const divider = event.target.closest(".column-divider");
+  if (divider) updateLayout("equalize_boundary", { boundary: Number(divider.dataset.boundary) }, "Adjacent column widths equalized.");
+});
+columnBar.addEventListener("keydown", event => {
+  const divider = event.target.closest(".column-divider");
+  if (!divider || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  const boundary = Number(divider.dataset.boundary);
+  const left = layout.columns[boundary].width;
+  const pair = left + layout.columns[boundary + 1].width;
+  const adjustment = event.key === "ArrowLeft" ? -.025 : .025;
+  updateLayout("resize_boundary", { boundary, leftShare: left / pair + adjustment }, "Adjusted adjacent column widths.");
+});
 
 const narrowObserver = new ResizeObserver(([entry]) => {
-  const width = entry.contentRect.width;
-  document.body.classList.toggle("is-narrow", width < 900);
+  document.body.classList.toggle("is-narrow", entry.contentRect.width < 900);
 });
 narrowObserver.observe(document.documentElement);
 
-document.addEventListener("click", (event) => {
-  document.querySelectorAll(".column-menu[open]").forEach((menu) => {
-    if (!menu.contains(event.target)) menu.open = false;
-  });
+document.addEventListener("click", event => {
+  if (!event.target.closest(".column-menu")) closeColumnMenus();
 });
-document.addEventListener("keydown", (event) => {
+document.addEventListener("keydown", event => {
   if (!activePanel) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closePanel();
-    return;
-  }
+  if (event.key === "Escape") { event.preventDefault(); closePanel(); return; }
   if (event.key === "Tab") {
     const items = [...activePanel.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
-    const first = items[0];
-    const last = items.at(-1);
+    const first = items[0]; const last = items.at(-1);
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 });
-announce("Polydeck+ shell ready. Select a column or open settings.");
+
+refresh();
+announce("Polydeck+ ready. Add, arrange, and focus independent website columns.");

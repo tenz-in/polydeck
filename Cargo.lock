@@ -2290,9 +2290,11 @@ dependencies = [
 name = "polydeck-plus"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tauri",
  "tauri-build",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

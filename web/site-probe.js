@@ -1,9 +1,9 @@
 const slot = window.__POLYDECK_SLOT__ || "site-a";
 const bootId = window.__POLYDECK_BOOT_ID__ || "unknown";
-const profile = ["site-a", "site-b"].includes(slot) ? "shared" : "isolated";
-const ownKey = `polydeck-phase-c-marker:${slot}`;
-const peerSlots = profile === "shared" ? ["site-a", "site-b"] : ["site-c", "site-d"];
-const otherSlots = profile === "shared" ? ["site-c", "site-d"] : ["site-a", "site-b"];
+const profile = window.__POLYDECK_PROFILE__ || (["site-a", "site-b"].includes(slot) ? "shared" : "isolated");
+const ownKey = `polydeck-d2-profile:${profile}:${slot}`;
+const peerPrefix = `polydeck-d2-profile:${profile}:`;
+const otherPrefix = `polydeck-d2-profile:${profile === "shared" ? "isolated" : "shared"}:`;
 const storageResult = document.querySelector("#storage-result");
 const aclResult = document.querySelector("#acl-result");
 const runtimeProbeResult = document.querySelector("#runtime-probe-result");
@@ -70,19 +70,19 @@ try {
 if (!storageResult.classList.contains("failure")) {
   const started = Date.now();
   const poll = window.setInterval(() => {
-    const present = peerSlots.filter((peer) => localStorage.getItem(`polydeck-phase-c-marker:${peer}`) !== null);
-    const leaked = otherSlots.filter((other) => localStorage.getItem(`polydeck-phase-c-marker:${other}`) !== null);
+    const present = Object.keys(localStorage).filter((key) => key.startsWith(peerPrefix));
+    const leaked = Object.keys(localStorage).filter((key) => key.startsWith(otherPrefix));
     const restarted = oldMarker !== null && !oldMarker.endsWith(`@${bootId}`);
     if (leaked.length > 0) {
       storageResult.textContent = `FAIL: ${profile} profile can read other-profile markers: ${leaked.join(", ")}`;
       storageResult.classList.add("failure");
       window.clearInterval(poll);
-    } else if (present.length === peerSlots.length) {
-      storageResult.textContent = `PASS: ${profile} profile sees ${present.join(" + ")}; ${restarted ? "marker persisted across app restart" : "restart persistence pending"}.`;
+    } else if (present.length >= 2) {
+      storageResult.textContent = `PASS: ${profile} profile shares ${present.map((key) => key.slice(peerPrefix.length)).join(" + ")}; ${restarted ? "marker persisted across app restart" : "restart persistence pending"}.`;
       storageResult.classList.add(restarted ? "success" : "pending");
       window.clearInterval(poll);
-    } else if (Date.now() - started > 2500) {
-      storageResult.textContent = `PENDING: saw ${present.join(", ") || "no peer markers"}; other view may still be loading.`;
+  } else if (Date.now() - started > 2500) {
+      storageResult.textContent = `PENDING: saw ${present.length} ${profile} profile marker(s); another view may still be loading.`;
       storageResult.classList.add("pending");
       window.clearInterval(poll);
     }

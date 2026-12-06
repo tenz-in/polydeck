@@ -18,6 +18,8 @@
       <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 7v5h-5M4.8 9a7.5 7.5 0 0 1 12.7-2L20 12M4 17v-5h5m10.2 3a7.5 7.5 0 0 1-12.7 2L4 12"/></symbol>
       <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 4v6h6M5.5 9a8 8 0 1 1-.2 7"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
     </svg>
     <main class="shell" aria-label="Polydeck+ workspace controls">
       <header class="workspace-bar">
@@ -27,41 +29,39 @@
           <select id="workspace-select" aria-label="Workspace"><option>Personal</option></select>
           <svg class="icon small" aria-hidden="true"><use href="#i-chevron"/></svg>
         </div>
+        <label class="narrow-column-picker"><span class="visually-hidden">Select a column</span><select id="column-switcher" aria-label="Select a column"></select></label>
         <span class="bar-divider" aria-hidden="true"></span>
         <button class="icon-button primary-action" id="add-column" type="button" aria-label="Add column" title="Add column"><svg class="icon"><use href="#i-plus"/></svg></button>
-        <button class="icon-button" id="layout-button" type="button" aria-label="Column layout" title="Column layout"><svg class="icon"><use href="#i-layout"/></svg><span class="layout-count" id="layout-count">4</span></button>
+        <button class="icon-button" id="equalize-columns" type="button" aria-label="Equalize column widths" title="Equalize column widths"><svg class="icon"><use href="#i-layout"/></svg></button>
+        <button class="icon-button" id="restore-column" type="button" aria-label="Restore recently closed column" title="Restore recently closed column" disabled><svg class="icon"><use href="#i-restore"/></svg></button>
+        <button class="icon-button focus-restore" id="restore-focus" type="button" aria-label="Restore column layout" title="Restore all columns" hidden><svg class="icon"><use href="#i-expand"/></svg><span>Restore</span></button>
         <span class="bar-spacer" aria-hidden="true"></span>
         <button class="icon-button" id="settings-button" type="button" aria-label="Settings" title="Settings"><svg class="icon"><use href="#i-settings"/></svg></button>
         <output id="status" class="status" aria-live="polite"></output>
       </header>
-      <nav class="column-bar" id="column-bar" aria-label="Columns">
-        <section class="column-header is-active" data-column="0" aria-label="Column A">
-          <button class="column-select" type="button" data-site="0" aria-label="Select column A" aria-current="true"><span class="column-grip" aria-hidden="true">⠿</span><span class="column-title" data-title="0">Bluesky</span><span class="column-profile" aria-label="Shared profile">S</span></button>
-          <button class="icon-button small-button" type="button" aria-label="Back in column A" title="Back" disabled><svg class="icon"><use href="#i-back"/></svg></button>
-          <button class="icon-button small-button" type="button" aria-label="Forward in column A" title="Forward" disabled><svg class="icon"><use href="#i-forward"/></svg></button>
-          <button class="icon-button small-button" type="button" aria-label="Reload column A" title="Reload" disabled><svg class="icon"><use href="#i-reload"/></svg></button>
-          <details class="column-menu"><summary class="icon-button small-button" aria-label="More options for column A" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel"><button type="button" data-menu="rename" data-index="0">Rename column</button><button type="button" data-menu="url" data-index="0">Change URL…</button><button type="button" disabled>Open in external browser</button><button type="button" disabled>Expand column</button><button type="button" disabled>Duplicate column</button><button type="button" disabled>Browser profile…</button><hr><button type="button" disabled>Close column · D2</button></div></details>
-        </section>
-        <section class="column-header" data-column="1" aria-label="Column B">
-          <button class="column-select" type="button" data-site="1" aria-label="Select column B"><span class="column-grip" aria-hidden="true">⠿</span><span class="column-title" data-title="1">Bluesky list</span><span class="column-profile" aria-label="Shared profile">S</span></button>
-          <button class="icon-button small-button" type="button" aria-label="Back in column B" title="Back" disabled><svg class="icon"><use href="#i-back"/></svg></button><button class="icon-button small-button" type="button" aria-label="Forward in column B" title="Forward" disabled><svg class="icon"><use href="#i-forward"/></svg></button><button class="icon-button small-button" type="button" aria-label="Reload column B" title="Reload" disabled><svg class="icon"><use href="#i-reload"/></svg></button>
-          <details class="column-menu"><summary class="icon-button small-button" aria-label="More options for column B" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel"><button type="button" data-menu="rename" data-index="1">Rename column</button><button type="button" data-menu="url" data-index="1">Change URL…</button><button type="button" disabled>Open in external browser</button><button type="button" disabled>Expand column</button><button type="button" disabled>Duplicate column</button><button type="button" disabled>Browser profile…</button><hr><button type="button" disabled>Close column · D2</button></div></details>
-        </section>
-        <section class="column-header" data-column="2" aria-label="Column C">
-          <button class="column-select" type="button" data-site="2" aria-label="Select column C"><span class="column-grip" aria-hidden="true">⠿</span><span class="column-title" data-title="2">Reddit home</span><span class="column-profile isolated" aria-label="Isolated profile">I</span></button>
-          <button class="icon-button small-button" type="button" aria-label="Back in column C" title="Back" disabled><svg class="icon"><use href="#i-back"/></svg></button><button class="icon-button small-button" type="button" aria-label="Forward in column C" title="Forward" disabled><svg class="icon"><use href="#i-forward"/></svg></button><button class="icon-button small-button" type="button" aria-label="Reload column C" title="Reload" disabled><svg class="icon"><use href="#i-reload"/></svg></button>
-          <details class="column-menu"><summary class="icon-button small-button" aria-label="More options for column C" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel"><button type="button" data-menu="rename" data-index="2">Rename column</button><button type="button" data-menu="url" data-index="2">Change URL…</button><button type="button" disabled>Open in external browser</button><button type="button" disabled>Expand column</button><button type="button" disabled>Duplicate column</button><button type="button" disabled>Browser profile…</button><hr><button type="button" disabled>Close column · D2</button></div></details>
-        </section>
-        <section class="column-header" data-column="3" aria-label="Column D">
-          <button class="column-select" type="button" data-site="3" aria-label="Select column D"><span class="column-grip" aria-hidden="true">⠿</span><span class="column-title" data-title="3">Subreddit</span><span class="column-profile isolated" aria-label="Isolated profile">I</span></button>
-          <button class="icon-button small-button" type="button" aria-label="Back in column D" title="Back" disabled><svg class="icon"><use href="#i-back"/></svg></button><button class="icon-button small-button" type="button" aria-label="Forward in column D" title="Forward" disabled><svg class="icon"><use href="#i-forward"/></svg></button><button class="icon-button small-button" type="button" aria-label="Reload column D" title="Reload" disabled><svg class="icon"><use href="#i-reload"/></svg></button>
-          <details class="column-menu"><summary class="icon-button small-button" aria-label="More options for column D" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel"><button type="button" data-menu="rename" data-index="3">Rename column</button><button type="button" data-menu="url" data-index="3">Change URL…</button><button type="button" disabled>Open in external browser</button><button type="button" disabled>Expand column</button><button type="button" disabled>Duplicate column</button><button type="button" disabled>Browser profile…</button><hr><button type="button" disabled>Close column · D2</button></div></details>
-        </section>
-      </nav>
+      <nav class="column-bar" id="column-bar" aria-label="Columns"></nav>
       <section id="settings-panel" class="panel" role="region" aria-labelledby="settings-title" hidden>
-        <div class="panel-form"><header class="dialog-heading"><h1 id="settings-title">Settings</h1><button class="icon-button" type="button" data-close-panel aria-label="Close settings">×</button></header><fieldset><legend>Appearance</legend><div class="theme-options"><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label><label><input type="radio" name="theme" value="system"><span>System</span></label></div></fieldset><p class="dialog-note">Theme affects the Polydeck+ shell. Website appearance remains controlled by each website.</p><div class="dialog-actions"><button class="text-button" type="button" data-close-panel>Done</button></div></div>
+        <div class="panel-form"><header class="panel-heading"><h1 id="settings-title">Settings</h1><button class="icon-button" type="button" data-close-panel aria-label="Close settings">×</button></header><fieldset><legend>Appearance</legend><div class="theme-options"><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label><label><input type="radio" name="theme" value="system"><span>System</span></label></div></fieldset><p class="panel-note">Theme affects the Polydeck+ shell. Website appearance remains controlled by each website.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Done</button></div></div>
       </section>
-      <form id="column-form" class="panel column-panel" role="region" aria-labelledby="column-dialog-title" hidden><header class="dialog-heading"><h1 id="column-dialog-title">Column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="column-value" id="column-value-label">Value</label><input id="column-value" autocomplete="off"><p class="dialog-note" id="column-dialog-note">Changes apply only to this column.</p><div class="dialog-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save</button></div></form>
+      <form id="column-form" class="panel column-panel" role="region" aria-labelledby="column-panel-title" hidden><header class="panel-heading"><h1 id="column-panel-title">Column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="column-value" id="column-value-label">Value</label><input id="column-value" autocomplete="off"><p class="panel-note" id="column-panel-note">Changes apply only to this column.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save</button></div></form>
     </main>
+    <template id="column-template">
+      <section class="column-header">
+        <button class="column-select" type="button"><span class="column-grip" aria-hidden="true">⠿</span><span class="column-title"></span><span class="column-profile"></span></button>
+        <button class="icon-button small-button" type="button" data-nav="back" title="Back"><svg class="icon"><use href="#i-back"/></svg></button>
+        <button class="icon-button small-button" type="button" data-nav="forward" title="Forward"><svg class="icon"><use href="#i-forward"/></svg></button>
+        <button class="icon-button small-button" type="button" data-nav="reload" title="Reload"><svg class="icon"><use href="#i-reload"/></svg></button>
+        <details class="column-menu"><summary class="icon-button small-button" aria-label="More column options" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel">
+          <button type="button" data-action="rename">Rename column…</button>
+          <button type="button" data-action="url">Change URL…</button>
+          <button type="button" data-action="external">Open in external browser</button>
+          <button type="button" data-action="focus">Focus column</button>
+          <button type="button" data-action="duplicate">Duplicate column</button>
+          <details class="profile-submenu"><summary>Browser profile</summary><button type="button" data-action="profile" data-profile="shared">Shared profile</button><button type="button" data-action="profile" data-profile="isolated">Isolated profile</button></details>
+          <hr><button type="button" data-action="close">Close column</button>
+        </div></details>
+      </section>
+      <button class="column-divider" type="button" role="separator" aria-orientation="vertical" aria-label="Resize adjacent columns" title="Drag to resize; double-click to equalize"></button>
+    </template>
   </body>
 </html>

@@ -1,7 +1,7 @@
 # Polydeck+ UI/UX Design Specification
 
-**Scope:** Phase D1 application shell and UI foundation only
-**Status:** D1 implementation complete; visual and functional owner review pending
+**Scope:** Phase D1 application shell and UI foundation plus the D2 column-management interaction patterns
+**Status:** D1 visual direction accepted; D2 implementation is ready for functional and visual owner review
 **Platform:** Windows 11 desktop, Tauri 2.13.0, native WebView2
 **Principles:** Content-first, reading-first, local-first, compact and restrained
 
@@ -94,12 +94,12 @@ Theme preference is stored in local shell `localStorage` under `polydeck-shell-t
 | Area | D1 check | Evidence status |
 |---|---|---|
 | Build | `cargo check`, `node --check web/app.js`, and `git diff --check` | PASS |
-| Wide | Four headers, no overlap, native content begins below 68 px app chrome | PASS at 1200 px logical launch width; controlled fixture screenshot |
-| Narrow | Width below 900 px; selected header/content only | PASS at 820 px launch width; restore by relaunch above breakpoint PASS. Live resize transition PENDING |
-| Theme | Light and Dark; theme affects shell only | PASS for both themes. System option is implemented and follows `prefers-color-scheme`; OS preference transition PENDING |
-| Keyboard | Tab/Shift+Tab, visible focus, panel/Escape/focus return | PASS for panel navigation, Escape close, focus return, and visible focus ring. Space/Enter activation PENDING |
-| DPI | Windows scaling | PASS at host-configured 150% (1920×1200 displays); 100% PENDING. No system scaling setting was changed |
-| Window | Native title bar and system controls visible | PASS for presentation. Native border resize, snap, minimize, maximize/restore, and close interaction PENDING |
+| Wide | Four headers, no overlap, native content begins below 68 px app chrome | PASS; controlled fixture screenshot |
+| Narrow | Width below 900 px; selected header/content only | PASS after Windows Snap left. All four entries appear in the picker; switching each entry PENDING |
+| Theme | Light and Dark; theme affects shell only | PASS for D1 captures. System option is implemented; changing the Windows preference while selected remains PENDING |
+| Keyboard | Tab/Shift+Tab, visible focus, panel/Escape/focus return | PASS for shell activation including Enter/Space. Keyboard menu behavior remains available for review |
+| DPI | Windows scaling | PASS at host-configured 150%; 100% PENDING. No system scaling setting was changed |
+| Window | Native title bar and system controls visible | PASS for snap-left, minimize, maximize/restore, and normal close. Border drag across the breakpoint remains PENDING |
 | Security regression | Shell-only capability scope; no remote IPC grant | PASS by static capability review; no permission changes outside the shell capability. Phase C runtime security evidence remains authoritative |
 
 The four requested screenshots use only controlled fixture pages. They contain no authenticated feeds, personal workspace configuration, browser profile data, credentials, cookies, or tokens. They are in `docs/evidence/d1/`:
@@ -109,12 +109,24 @@ The four requested screenshots use only controlled fixture pages. They contain n
 | Light | ![Light wide shell](evidence/d1/light-wide.png) | ![Light narrow shell](evidence/d1/light-narrow.png) |
 | Dark | ![Dark wide shell](evidence/d1/dark-wide.png) | ![Dark narrow shell](evidence/d1/dark-narrow.png) |
 
-Host displays were configured at 1920×1200 and 150% scale. Screenshot widths were generated with the D1 diagnostic launch-width option; these confirm the rendered states, not an in-place window resize transition. 100% OS scaling and live transition testing remain pending for review/host interaction.
+Host displays were configured at 1920×1200 and 150% scale. D1 screenshots show diagnostic render states; the current D1 snap-left runtime check confirms a narrow state. In-place border resizing, 100% OS scaling, and changing the Windows System theme preference remain pending host review.
 
 ## 8. D1 completion boundary
 
 Included in this D1 spike: compact shell structure, token foundation, three theme choices, responsive header collapse, title/URL panels, native Windows title bar, icon/name/focus treatment, and removal of Phase C-only test controls from the visible toolbar.
 
-Still D2/D3/D4 scope: true add/remove/reorder and unequal width resizing, divider interaction, per-column back/forward/reload, individual expand/restore, external-browser permission and launching, duplicate/profile assignment, workspace persistence, real platform workflows, and navigation/session product acceptance. The visible disabled affordances are intentionally transparent about this boundary.
+## 9. D2 column controls and review evidence
 
-**Exit gate:** Owner reviews the Light/Dark wide/narrow images, shell interactions, and Windows window behavior. D2 starts only after explicit approval of this D1 visual and functional result.
+- The header order is also the native-view order. Pointer reorder provides a drop-target highlight and does not recreate the child WebViews. Column identity, URL, profile badge and fixture state followed the column through two reorders.
+- Native geometry remains Rust-authoritative. Dividers show a 4 px line with an 18 px hit target; adjacent columns have a 220 logical px minimum. Drag continuously changes relative widths, the workspace action equalizes all columns, and double-click equalizes its adjacent pair.
+- Narrow mode and manual focus are distinct. Automatic narrow mode shows the selected column and selector; manual focus has an explicit Restore action and returns the exact previous width proportions. Full workspace persistence is D3.
+- The overflow menu expands the local shell to 320 logical px because native sibling WebViews cover ordinary HTML popovers. Menu controls include rename, URL, external browser, focus/restore, duplicate, profile, and close. It keeps all privileged actions local to the shell.
+- D2 runtime status: **PASS** for add, close, restore, duplicate, two reorder operations, unequal widths, equalization, focus and exact layout restore, per-column back/forward, independent scrolling, and fixture capability-denial regression. **PENDING** for live external rendering because the test host returned `ERR_NAME_NOT_RESOLVED`; also pending are cycling every narrow-picker option and the host checks listed above.
+
+The following privacy-safe captures use only disposable fixture profiles:
+
+| Unequal widths | Reordered columns | Individual focus mode |
+|---|---|---|
+| ![Unequal native columns](evidence/d2/unequal-columns.jpg) | ![Reordered native columns](evidence/d2/reordered-columns.jpg) | ![One column in focus mode](evidence/d2/focused-column.jpg) |
+
+**D2 exit gate:** Owner reviews the implemented column-management interactions and screenshots. D3 workspace persistence, D4 platform workflows, D5 RSS/Atom, and D6 validation remain out of scope for this review.

@@ -5,12 +5,22 @@
   "webviews": ["shell"],
   "permissions": [
     "allow-shell-probe",
-    "allow-set-column-count",
     "allow-set-shell-panel",
-    "allow-select-site",
-    "allow-navigate-site",
-    "allow-close-site",
-    "allow-restore-site",
-    "allow-move-site-to-first"
+    "allow-get-layout",
+    "allow-select-column",
+    "allow-add-column",
+    "allow-duplicate-column",
+    "allow-close-column",
+    "allow-restore-last-column",
+    "allow-move-column",
+    "allow-resize-boundary",
+    "allow-equalize-columns",
+    "allow-equalize-boundary",
+    "allow-set-focus-mode",
+    "allow-rename-column",
+    "allow-navigate-column",
+    "allow-navigate-history",
+    "allow-open-external",
+    "allow-set-profile"
   ]
 }

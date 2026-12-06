@@ -47,12 +47,13 @@
 
 **Exit gate:** The owner-approved outcome is **Phase C: CLOSED — Conditional Technical GO.** Full Technical GO remains pending the four D6 items below. Product GO is assessed independently and is not implied.
 
-**Current status (owner decision 2026-12-06):** Phase C is closed with Conditional Technical GO. Prior security, profile isolation/persistence, lifecycle, shutdown, fixture stability, authenticated compatibility, and accepted three-cycle native geometry evidence are retained. Existing output inspection found only a header-only cold-start CSV; idle/active result files and summaries are absent. All three local performance thresholds remain **PENDING / not evaluated**, and full Edge comparison remains pending. The toolbar overlap is an unresolved Phase D1 UI issue, not a visual-fit pass. Preserve the pinned architecture.
+**Current status (owner decision 2026-12-06):** Phase C is closed with Conditional Technical GO. Prior security, profile isolation/persistence, lifecycle, shutdown, fixture stability, authenticated compatibility, and accepted three-cycle native geometry evidence are retained. Existing output inspection found only a header-only cold-start CSV; idle/active result files and summaries are absent. All three local performance thresholds remain **PENDING / not evaluated**, and full Edge comparison remains pending. The toolbar overlap was an open D1 issue at Phase C closure; the implemented D1 shell resolves the narrow-toolbar overlap. Preserve the pinned architecture.
 
 ## Phase D: Functional PoC
 
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.
-- Resolve and verify the temporary Phase C spike toolbar-label overlap/clipping in narrow mode during D1 — Application Shell and UI/UX. This remains unresolved and is not a Phase C visual-fit pass.
+- D1 — Application Shell and UI/UX: compact shell and token foundation implemented; visual direction accepted. Snap-left reached narrow mode and the four-column picker is exposed. Edge dragging across the breakpoint, selecting each picker entry, 100% scaling, and a Windows System-theme preference transition remain pending.
+- D2 — Column Management: implementation is complete for owner review. Add/remove/restore/duplicate, pointer reorder, unequal relative widths, equalize, focus/restore, and per-column navigation controls are implemented behind the Rust-owned layout state and `native_views.rs` boundary. See the D2 evidence and pending items in [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md) and [UI_UX_DESIGN_SPECIFICATION.md](UI_UX_DESIGN_SPECIFICATION.md).
 - Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
 - Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
 - Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
@@ -62,7 +63,7 @@
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 
-**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. The D1–D7 design and UI/UX direction require explicit review before implementation begins.
+**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1 and D2 each stop at their owner review gate. D3 begins only after explicit D2 approval.
 
 ## Phase E: Post-PoC Decision
 

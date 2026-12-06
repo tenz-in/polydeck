@@ -2,13 +2,23 @@ fn main() {
     let attributes =
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "shell_probe",
-            "set_column_count",
+            "get_layout",
             "set_shell_panel",
-            "select_site",
-            "navigate_site",
-            "close_site",
-            "restore_site",
-            "move_site_to_first",
+            "select_column",
+            "add_column",
+            "duplicate_column",
+            "close_column",
+            "restore_last_column",
+            "move_column",
+            "resize_boundary",
+            "equalize_columns",
+            "equalize_boundary",
+            "set_focus_mode",
+            "rename_column",
+            "navigate_column",
+            "navigate_history",
+            "open_external",
+            "set_profile",
         ]));
     tauri_build::try_build(attributes).expect("Tauri build setup failed");
 }

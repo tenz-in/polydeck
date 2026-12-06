@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** Phase D plan approved; D1 implementation authorized and completed for owner review. D2–D7 implementation remains gated by approval of the D1 visual and functional result.
+**Status:** D1 visual direction accepted. D1 targeted review is recorded below. D2 implementation is complete for the functional and visual review gate; D3–D7 remain unauthorized.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -81,18 +81,31 @@ There is no permanent address field, side rail, or redundant navigation toolbar.
 ### D1 verification and exit gate
 
 - Capture privacy-safe Light and Dark screenshots at wide and narrow widths; show only shell and controlled fixture content, never authenticated feeds.
-- Captures are available for 1200 px and 820 px diagnostic launch widths at the host's 1920×1200, 150% display setting. These confirm wide and narrow render states; an in-place resize transition, 100% scale, and 1280×720/1920×1080 logical screen checks remain pending.
-- Runtime checks confirm in-shell panel operation, focus indication, Tab navigation, Escape close, and focus return. Enter/Space activation and native frame resize, snap, minimize, maximize/restore, and close behavior remain pending owner/host review. Confirm site WebViews remain below the 68 px app chrome without overlap; Phase C security evidence remains authoritative.
-- D1 does not implement persistent workspace data, unequal resizing, real dynamic WebView creation, navigation history, or product workflows. Those remain D2/D3/D4. The workspace selector, layout/add controls, and disabled future menu actions must label these boundaries accurately.
-- D1 visual and functional review is the exit gate. Do not begin D2 until the owner approves the implemented shell and UI/UX direction.
+- The D1 Light/Dark and wide/narrow fixture captures remain in `docs/evidence/d1/`. The current runtime check used Windows 11 at 150% display scaling.
+- **PASS:** Enter/Space activation; snap-left to a half-screen window; minimize; maximize and restore; normal Alt+F4 shutdown. The native title bar remains in use.
+- **PENDING:** Dragging the native window edge through the narrow breakpoint; selecting each of four entries from the narrow picker; 100% display scaling; changing the Windows theme preference while System is selected; 1280×720 and 1920×1080 logical screen checks. No display or system theme settings were changed.
+- D1's native title bar and compact shell direction were accepted by the owner. The narrow toolbar overlap in the implemented shell is resolved.
 
 ## D2 — Column Management
 
-Implement one to four independent columns with create, remove, reorder, and resize controls. Use a small Rust-owned vector of column records keyed by stable local IDs; avoid a general-purpose layout framework.
+Implement one to four independent columns with create, remove, restore, duplicate, reorder, and resize controls. Use a small Rust-owned vector of column records keyed by stable local IDs; avoid a general-purpose layout framework.
 
 Each column stores its direct URL, display title, order, profile ID, and last selected state. Default title is derived from the URL host; users may set a local custom title. Column menus provide back, forward, reload, copy/open URL, profile assignment, and close. A column's navigation and scroll state remain independent of its siblings. Multiple Bluesky columns use the same persistent Bluesky profile; multiple Reddit columns use the same Reddit profile. Isolation remains available for other user-selected profile groups.
 
-The native-view layer computes layout bounds from the parent client area. Four-column mode divides the content area into equal or user-adjusted widths; narrow mode sets non-selected views invisible and sizes the selected view to the full content region. Reorder changes slot bounds and headers without recreating WebViews unless Tauri requires it. Remove closes exactly one child and releases only its native handle.
+The native-view layer computes layout bounds from the parent client area. Four-column mode divides the content area into equal or user-adjusted relative widths; narrow mode sets non-selected views invisible and sizes the selected view to the full content region. Reorder changes slot bounds and headers without recreating WebViews. Remove closes exactly one child and releases only its native handle. Manual focus mode hides siblings temporarily and restores the exact relative widths; automatic narrow mode is a separate window-width rule.
+
+### D2 implementation and verification
+
+- `LayoutState` is Rust-authoritative. Each `Column` carries a stable ID, URL, custom title, relative width, profile ID and runtime WebView label; vector order is the column order, while `selected_id` records the selected column. Closed-column records support restore. Full workspace persistence remains D3.
+- `src/native_views.rs` is the single compatibility boundary for unstable Tauri child-WebView create, lookup, bounds, visibility, focus, close, navigation, reload and external-open operations. Tauri 2.13.0's public `Webview` wrapper does not expose Wry's back/forward methods, so the boundary issues only fixed `window.history.back()` / `window.history.forward()` expressions. No page-provided value is interpolated into those expressions. Review this file and rerun child-view regressions on a Tauri/Wry upgrade.
+- Continuous divider resizing keeps the visible line at 4 logical px with an 18 px pointer hit target. Rust enforces a 220 logical px minimum for adjacent columns. Equal-width and double-click adjacent-equalize actions are implemented. Resize updates existing native child bounds and keeps the shell header DOM in place while the divider owns pointer capture.
+- Header reordering uses pointer tracking and a visible drop target. Rust changes vector order while retaining each native child label, URL, profile, and live view state. Add, duplicate, close, restore-last and profile reassignment use stable IDs and the four-view ceiling.
+- Column menus temporarily expand the local shell to 320 logical px. This is required because a shell HTML popover is occluded by sibling native WebViews; the expanded shell keeps the menu above content without a frameless window or remote privilege.
+- **PASS:** Build and static checks (`cargo test`, `node --check web/app.js`, `node --check web/site-probe.js`, `git diff --check`). The current binaries contain no unit tests; runtime checks below were manual UI checks.
+- **PASS:** Add, close, restore, duplicate; two reorder operations; unequal 31/19/25/25 proportions; double-click equalization; focus mode and exact restoration of the 31/50/75% divider positions; shared and isolated fixture markers remained with their original columns after reorder; native content and headers aligned in the captured wide layout; back/forward changed only the selected duplicate column; scrolling that column left the other three fixture columns stationary.
+- **PASS:** Controlled fixtures continued to report all four shell commands denied. No remote capability was added; `capabilities/shell.json` remains scoped to the local `shell` WebView. The shell navigation callback accepts only the app's HTTPS `tauri.localhost` origin; site navigation rejects that origin for every scheme.
+- **PENDING:** Direct external page rendering/navigation in this session (`example.com` showed WebView2's `ERR_NAME_NOT_RESOLVED` page); narrow-picker selection of each entry; live window-edge resizing across the breakpoint; 100% scaling and a Windows System-theme preference transition; authenticated live websites and platform workflows remain in their Phase D4/D6 scope.
+- Privacy-safe D2 captures using disposable fixture profiles are in `docs/evidence/d2/`: unequal widths, reordered columns, and individual focus mode. They contain no personal feeds or authentication data.
 
 ### D2 acceptance
 
