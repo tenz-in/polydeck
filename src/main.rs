@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::webview::{PageLoadEvent, ScrollBarStyle};
+use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
     window::WindowBuilder,
@@ -1320,7 +1320,6 @@ fn open_shell_popup(
         WebviewUrl::App("shell-popup.html".into()),
     )
     .use_https_scheme(true)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .initialization_script(initializer)
     .devtools(false)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -1525,7 +1524,6 @@ fn open_settings_popup(
         ),
     )
     .use_https_scheme(true)
-    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .devtools(false)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
