@@ -7,3 +7,4 @@ publish = false
 [dependencies]
 feed-rs = { version = "=3.1.0", default-features = false }
 ureq = { version = "=3.6.0", default-features = false, features = ["native-tls"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_IO", "Win32_System_Threading"] }

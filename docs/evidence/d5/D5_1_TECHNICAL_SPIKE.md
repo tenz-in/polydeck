@@ -1,5 +1,7 @@
 # D5.1 — Dependency Confirmation, Network Security and Parser Spike
 
+> Historical D5.1 snapshot from commit `eb12c8b`. D5.1B follow-up results, corrected relative redirects, controlled HTTPS evidence, and the current blocking acceptance ledger are in [D5_1B_SECURITY_HARDENING.md](D5_1B_SECURITY_HARDENING.md). Do not use this snapshot's earlier pending test states as the current result.
+
 **Status:** Review package prepared; **D5.2 recommendation: NO-GO pending blocking evidence**
 
 **Run date:** 2026-12-06
