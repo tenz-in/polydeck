@@ -2142,6 +2142,9 @@ fn main() {
             let resize_window = window.clone();
             let resize_state = Arc::clone(&state);
             window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                    shutdown_trace("window-close-requested");
+                }
                 if matches!(event, tauri::WindowEvent::Resized(_)) {
                     if let Ok(snapshot) = resize_state.lock().map(|state| state.clone()) {
                         if let Err(error) = apply_layout(&resize_window, &snapshot) {
@@ -2155,6 +2158,10 @@ fn main() {
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .clone();
             apply_layout(&window, &layout)?;
+            shutdown_trace(&format!(
+                "setup-complete native-site-views={}",
+                layout.columns.len()
+            ));
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -2163,7 +2170,7 @@ fn main() {
             tauri::RunEvent::ExitRequested { code, .. } => {
                 shutdown_trace(&format!("exit-requested code={code:?}"))
             }
-            tauri::RunEvent::Exit => shutdown_trace("exit"),
+            tauri::RunEvent::Exit => shutdown_trace("run-exit"),
             _ => {}
         });
 }

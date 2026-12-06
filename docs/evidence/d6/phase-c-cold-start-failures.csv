@@ -1,0 +1,3 @@
+trial,valid_sample,reason
+1,false,"Four-view setup and normal Tauri exit were observed; WebView2 descendants remained attributable at the 30-second cleanup deadline. No startup duration accepted; no force termination."
+2,false,"Four-view setup and normal Tauri exit were observed; WebView2 descendants remained attributable at the 30-second cleanup deadline. No startup duration accepted; no force termination."

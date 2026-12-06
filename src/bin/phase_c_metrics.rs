@@ -165,6 +165,43 @@ mod windows_metrics {
         Ok(PathBuf::from(String::from_utf16_lossy(&text)))
     }
 
+    fn write_process_attribution(
+        diagnostics: &Path,
+        root_pid: u32,
+        root_start: u64,
+        ids: &[u32],
+        suffix: &str,
+    ) -> io::Result<()> {
+        let rows = process_rows()?;
+        let output = diagnostics.join(format!("process-family-{suffix}.csv"));
+        let mut file = File::create(output)?;
+        writeln!(
+            file,
+            "root_pid,root_start,pid,parent_pid,process_start,image_name"
+        )?;
+        for pid in ids {
+            let parent = rows
+                .iter()
+                .find(|row| row.pid == *pid)
+                .map(|row| row.parent)
+                .unwrap_or_default();
+            let process_start = process_start(*pid).unwrap_or_default();
+            let image_name = process_path(*pid)
+                .ok()
+                .and_then(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .unwrap_or_else(|| "<unavailable>".to_owned());
+            writeln!(
+                file,
+                "{root_pid},{root_start},{pid},{parent},{process_start},{}",
+                csv_escape(&image_name)
+            )?;
+        }
+        file.flush()
+    }
+
     fn process_rows() -> io::Result<Vec<ProcRow>> {
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         if snapshot.is_null() || snapshot == INVALID_HANDLE_VALUE {
@@ -296,22 +333,17 @@ mod windows_metrics {
             .find(|window| window.pid == pid && window.title.contains(required))
     }
 
-    fn lifecycle_trace_path() -> io::Result<PathBuf> {
-        let local_app_data = env::var_os("LOCALAPPDATA")
-            .ok_or_else(|| io::Error::other("Windows LOCALAPPDATA is unavailable"))?;
-        Ok(PathBuf::from(local_app_data)
-            .join("PolydeckPlus")
-            .join("phase-c")
-            .join("diagnostics")
-            .join("shutdown-lifecycle.log"))
+    fn lifecycle_trace_path(diagnostics: &Path) -> PathBuf {
+        diagnostics.join("shutdown-lifecycle.log")
     }
 
-    fn setup_complete(root_pid: u32) -> bool {
-        fs::read_to_string(lifecycle_trace_path().unwrap_or_default()).is_ok_and(|text| {
+    fn setup_complete(root_pid: u32, diagnostics: &Path, view_count: usize) -> bool {
+        let expected = format!("setup-complete native-site-views={view_count}");
+        fs::read_to_string(lifecycle_trace_path(diagnostics)).is_ok_and(|text| {
             text.lines().any(|line| {
                 line.split_whitespace()
                     .any(|field| field == format!("pid={root_pid}"))
-                    && line.contains("setup-complete native-site-views=4")
+                    && line.contains(&expected)
             })
         })
     }
@@ -341,25 +373,101 @@ mod windows_metrics {
             .to_string()
     }
 
-    fn test_profile_dir() -> PathBuf {
+    fn test_run_dir() -> PathBuf {
         let base = env::var_os("PHASE_C_TEST_TEMP_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(env::temp_dir);
         base.join(format!("PolydeckPlus-PhaseC-Rust-{}", timestamp_suffix()))
     }
 
-    fn spawn_app(app: &Path, root: &Path, external_probe: bool) -> io::Result<Child> {
-        fs::create_dir_all(root)?;
+    struct TestRunRoots {
+        root: PathBuf,
+        profiles: PathBuf,
+        config: PathBuf,
+        cache: PathBuf,
+        diagnostics: PathBuf,
+    }
+
+    impl TestRunRoots {
+        fn create(view_count: usize, external_probe: bool) -> io::Result<Self> {
+            if !(1..=4).contains(&view_count) {
+                return Err(io::Error::other("fixture view count must be one to four"));
+            }
+            let root = test_run_dir();
+            let roots = Self {
+                profiles: root.join("profiles"),
+                config: root.join("config"),
+                cache: root.join("rss-cache"),
+                diagnostics: root.join("diagnostics"),
+                root,
+            };
+            for path in [
+                &roots.profiles,
+                &roots.config,
+                &roots.cache,
+                &roots.diagnostics,
+            ] {
+                fs::create_dir_all(path)?;
+            }
+            let columns: Vec<_> = (0..view_count)
+                .map(|index| {
+                    let profile_id = if index < 2 { "shared" } else { "isolated" };
+                    serde_json::json!({
+                        "id": format!("metric-column-{}", index + 1),
+                        "title": format!("Fixture {}", index + 1),
+                        "url": if external_probe { "https://example.com/" } else { "https://tauri.localhost/site-probe.html" },
+                        "width": 1.0 / view_count as f64,
+                        "profileId": profile_id,
+                        "kind": "website",
+                        "refreshMinutes": null
+                    })
+                })
+                .collect();
+            let config = serde_json::json!({
+                "formatVersion": 3,
+                "theme": "system",
+                "toolbarVisible": true,
+                "activeWorkspaceId": "d6-metrics",
+                "workspaces": [{
+                    "id": "d6-metrics",
+                    "name": "D6 Disposable Metrics",
+                    "selectedId": "metric-column-1",
+                    "columns": columns
+                }]
+            });
+            fs::write(
+                roots.config.join("workspaces.json"),
+                serde_json::to_vec_pretty(&config)
+                    .map_err(|error| io::Error::other(error.to_string()))?,
+            )?;
+            Ok(roots)
+        }
+
+        fn cleanup(self) -> io::Result<()> {
+            fs::remove_dir_all(self.root)
+        }
+    }
+
+    fn spawn_app(
+        app: &Path,
+        roots: &TestRunRoots,
+        view_count: usize,
+        external_probe: bool,
+    ) -> io::Result<Child> {
         let mut command = Command::new(app);
         command
-            .args([
-                "--phase-c-native-views",
-                "4",
-                "--phase-c-visible-views",
-                "4",
-                "--phase-c-test-profile-root",
-            ])
-            .arg(root)
+            .arg("--phase-c-native-views")
+            .arg(view_count.to_string())
+            .arg("--phase-c-visible-views")
+            .arg(view_count.to_string())
+            .arg("--phase-c-test-profile-root")
+            .arg(&roots.profiles)
+            .arg("--phase-d-test-config-root")
+            .arg(&roots.config)
+            .arg("--phase-d-test-rss-cache-root")
+            .arg(&roots.cache)
+            .arg("--phase-d-test-diagnostics-root")
+            .arg(&roots.diagnostics)
             .current_dir(env::current_dir()?);
         if external_probe {
             command.arg("--phase-c-external-profile-probe");
@@ -373,24 +481,25 @@ mod windows_metrics {
         child: &mut Child,
         root_start: u64,
         app: &Path,
-        _profile_root: &Path,
+        roots: &TestRunRoots,
+        view_count: usize,
+        launched_at: Instant,
         timeout: Duration,
     ) -> io::Result<(Duration, FoundWindow)> {
-        let start = Instant::now();
-        let deadline = start + timeout;
-        let expected = "Polydeck+ — Phase C Technical Spikes";
+        let deadline = Instant::now() + timeout;
+        let expected = "Polydeck+";
         while Instant::now() < deadline {
             if let Some(window) = root_window(child.id(), expected)
-                && setup_complete(child.id())
+                && setup_complete(child.id(), &roots.diagnostics, view_count)
             {
                 let _ = verify_root(child.id(), app)?;
                 let ids = family(child.id(), root_start)?;
                 if ids.len() < 2 {
                     return Err(io::Error::other(
-                        "four-view window had no attributed WebView2 process family",
+                        "verified window had no attributed WebView2 process family",
                     ));
                 }
-                return Ok((start.elapsed(), window));
+                return Ok((launched_at.elapsed(), window));
             }
             if child.try_wait()?.is_some() {
                 return Err(io::Error::other(
@@ -405,7 +514,12 @@ mod windows_metrics {
         ))
     }
 
-    fn wait_for_normal_close(root: u32, root_start: u64, timeout: Duration) -> io::Result<()> {
+    fn wait_for_normal_close(
+        root: u32,
+        root_start: u64,
+        diagnostics: &Path,
+        timeout: Duration,
+    ) -> io::Result<()> {
         let ids = family(root, root_start)?;
         let mut tracked = BTreeMap::new();
         for pid in &ids {
@@ -413,7 +527,7 @@ mod windows_metrics {
                 tracked.insert(*pid, started);
             }
         }
-        let window = root_window(root, "Polydeck+ — Phase C Technical Spikes")
+        let window = root_window(root, "Polydeck+")
             .ok_or_else(|| io::Error::other("verified root window unavailable for normal close"))?;
         if !ids.contains(&window.pid) || window.pid != root {
             return Err(io::Error::other(
@@ -421,7 +535,7 @@ mod windows_metrics {
             ));
         }
         println!(
-            "Four-view state verified. Close only this Polydeck window with Alt+F4 to finish."
+            "Verified fixture window is ready. Close only this Polydeck window with Alt+F4 to finish."
         );
         let deadline = Instant::now() + timeout;
         loop {
@@ -434,7 +548,7 @@ mod windows_metrics {
                 .iter()
                 .any(|(pid, expected)| process_start(*pid).is_ok_and(|actual| actual == *expected));
             if !any_alive {
-                if !fs::read_to_string(lifecycle_trace_path()?).is_ok_and(|log| {
+                if !fs::read_to_string(lifecycle_trace_path(diagnostics)).is_ok_and(|log| {
                     let root_lines: Vec<_> = log
                         .lines()
                         .filter(|line| {
@@ -454,9 +568,38 @@ mod windows_metrics {
                 return Ok(());
             }
             if Instant::now() >= deadline {
+                let rows = process_rows().unwrap_or_default();
+                let survivors: Vec<_> = tracked
+                    .iter()
+                    .filter_map(|(pid, expected)| {
+                        let actual = process_start(*pid).ok()?;
+                        (actual == *expected).then(|| {
+                            let parent = rows
+                                .iter()
+                                .find(|row| row.pid == *pid)
+                                .map(|row| row.parent)
+                                .unwrap_or_default();
+                            let image = process_path(*pid)
+                                .ok()
+                                .and_then(|path| {
+                                    path.file_name()
+                                        .map(|name| name.to_string_lossy().into_owned())
+                                })
+                                .unwrap_or_else(|| "<unavailable>".to_owned());
+                            format!("pid={pid} parent={parent} image={image}")
+                        })
+                    })
+                    .collect();
+                let _ = fs::write(
+                    diagnostics.join("process-family-after-timeout.txt"),
+                    survivors.join("\n"),
+                );
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "graceful process-family close exceeded timeout; no forced termination attempted",
+                    format!(
+                        "graceful process-family close exceeded timeout; survivors: {}; no forced termination attempted",
+                        survivors.join("; ")
+                    ),
                 ));
             }
             thread::sleep(Duration::from_millis(200));
@@ -467,53 +610,110 @@ mod windows_metrics {
         format!("\"{}\"", text.replace('"', "\"\""))
     }
 
+    fn launch_and_close(
+        app: &Path,
+        roots: &TestRunRoots,
+        view_count: usize,
+    ) -> io::Result<(u32, f64, Vec<u32>)> {
+        let launched_at = Instant::now();
+        let mut child = spawn_app(app, roots, view_count, false)?;
+        let root_pid = child.id();
+        let start = loop {
+            if let Ok(started) = process_start(child.id()) {
+                break started;
+            }
+            if let Some(status) = child.try_wait()? {
+                return Err(io::Error::other(format!(
+                    "app exited before process verification: {status}"
+                )));
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let (ready, _) = wait_ready(
+            &mut child,
+            start,
+            app,
+            roots,
+            view_count,
+            launched_at,
+            Duration::from_secs(30),
+        )?;
+        let process_ids = family(child.id(), start)?;
+        if process_ids.len() < 2 {
+            return Err(io::Error::other(
+                "verified app has no attributed WebView2 process family",
+            ));
+        }
+        write_process_attribution(
+            &roots.diagnostics,
+            child.id(),
+            start,
+            &process_ids,
+            "before-close",
+        )?;
+        wait_for_normal_close(
+            child.id(),
+            start,
+            &roots.diagnostics,
+            Duration::from_secs(30),
+        )?;
+        let status = child.wait()?;
+        if !status.success() {
+            return Err(io::Error::other(format!(
+                "app exited with unexpected status {status}"
+            )));
+        }
+        Ok((root_pid, ready.as_secs_f64() * 1000.0, process_ids))
+    }
+
+    fn write_failed_trial(path: &Path, trial: usize, error: &io::Error, roots: &TestRunRoots) {
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{trial},{}", csv_escape(&error.to_string()));
+            let _ = file.flush();
+        }
+        eprintln!(
+            "Trial {trial} failed; disposable roots retained unless process-family exit was verified: {}",
+            roots.root.display()
+        );
+    }
+
     pub fn cold_start(app: &Path, output: &Path) -> io::Result<()> {
         if !canonical(app)?.is_file() {
             return Err(io::Error::other("app executable does not exist"));
         }
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
         let mut file = File::create(output)?;
         writeln!(
             file,
-            "trial,launch_to_verified_four_view_ms,verified_window,attributed_process_count,normal_close,cleanup_verified"
+            "trial,root_pid,attributed_process_ids,launch_to_verified_four_view_ms,verified_view_count,normal_close,cleanup_verified"
         )?;
+        let failures = output.with_file_name("phase-c-cold-start-failures.csv");
+        fs::write(&failures, "trial,error\n")?;
         let mut samples = Vec::new();
         for trial in 1..=10 {
-            let profile = test_profile_dir();
-            let mut child = spawn_app(app, &profile, false)?;
-            let start = loop {
-                if let Ok(started) = process_start(child.id()) {
-                    break started;
+            let roots = TestRunRoots::create(4, false)?;
+            let (root_pid, ready_ms, process_ids) = match launch_and_close(app, &roots, 4) {
+                Ok(result) => result,
+                Err(error) => {
+                    write_failed_trial(&failures, trial, &error, &roots);
+                    return Err(error);
                 }
-                if child.try_wait()?.is_some() {
-                    return Err(io::Error::other(format!(
-                        "trial {trial}: app terminated before process verification"
-                    )));
-                }
-                thread::sleep(Duration::from_millis(20));
             };
-            let (ready, _) =
-                match wait_ready(&mut child, start, app, &profile, Duration::from_secs(30)) {
-                    Ok(ready) => ready,
-                    Err(error) => {
-                        if root_window(child.id(), "Polydeck+ — Phase C Technical Spikes").is_some()
-                        {
-                            wait_for_normal_close(child.id(), start, Duration::from_secs(300))?;
-                            let _ = child.wait()?;
-                            fs::remove_dir_all(profile)?;
-                        }
-                        return Err(error);
-                    }
-                };
-            let count = family(child.id(), start)?.len();
-            wait_for_normal_close(child.id(), start, Duration::from_secs(300))?;
-            let _ = child.wait()?;
-            samples.push(ready.as_secs_f64() * 1000.0);
+            samples.push(ready_ms);
             writeln!(
                 file,
-                "{trial},{:.1},true,{count},true,true",
-                samples[trial - 1]
+                "{trial},{root_pid},{},{ready_ms:.1},4,true,true",
+                csv_escape(
+                    &process_ids
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(";")
+                )
             )?;
-            fs::remove_dir_all(profile)?;
+            roots.cleanup()?;
             file.flush()?;
         }
         let mut sorted = samples.clone();
@@ -530,14 +730,70 @@ mod windows_metrics {
         Ok(())
     }
 
-    pub fn sample_four_view(
+    pub fn warm_start(app: &Path, output: &Path) -> io::Result<()> {
+        if !canonical(app)?.is_file() {
+            return Err(io::Error::other("app executable does not exist"));
+        }
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let roots = TestRunRoots::create(4, false)?;
+        let failures = output.with_file_name("phase-c-warm-start-failures.csv");
+        fs::write(&failures, "trial,error\n")?;
+        let mut file = File::create(output)?;
+        writeln!(
+            file,
+            "trial,root_pid,attributed_process_ids,launch_to_verified_four_view_ms,verified_view_count,profile_reused,normal_close,cleanup_verified"
+        )?;
+        let mut samples = Vec::new();
+        for trial in 1..=10 {
+            let (root_pid, ready_ms, process_ids) = match launch_and_close(app, &roots, 4) {
+                Ok(result) => result,
+                Err(error) => {
+                    write_failed_trial(&failures, trial, &error, &roots);
+                    return Err(error);
+                }
+            };
+            samples.push(ready_ms);
+            writeln!(
+                file,
+                "{trial},{root_pid},{},{ready_ms:.1},4,true,true,true",
+                csv_escape(
+                    &process_ids
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(";")
+                )
+            )?;
+            file.flush()?;
+        }
+        let mut sorted = samples;
+        sorted.sort_by(f64::total_cmp);
+        let median = (sorted[4] + sorted[5]) / 2.0;
+        fs::write(
+            output.with_extension("summary.json"),
+            format!(
+                "{{\n  \"launches\": 10,\n  \"median_warm_launch_to_verified_four_view_ms\": {median:.1},\n  \"profile_reused_across_trials\": true,\n  \"cleanup\": \"verified after every normal close\"\n}}\n"
+            ),
+        )?;
+        roots.cleanup()?;
+        Ok(())
+    }
+
+    pub fn sample_view_count(
         app: &Path,
         output: &Path,
         duration: Duration,
         active: bool,
+        view_count: usize,
     ) -> io::Result<()> {
-        let profile = test_profile_dir();
-        let mut child = spawn_app(app, &profile, false)?;
+        let roots = TestRunRoots::create(view_count, false)?;
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut child = spawn_app(app, &roots, view_count, false)?;
+        let launched_at = Instant::now();
         let start = loop {
             if let Ok(started) = process_start(child.id()) {
                 break started;
@@ -549,17 +805,30 @@ mod windows_metrics {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        if let Err(error) = wait_ready(&mut child, start, app, &profile, Duration::from_secs(30)) {
-            if root_window(child.id(), "Polydeck+ — Phase C Technical Spikes").is_some() {
-                wait_for_normal_close(child.id(), start, Duration::from_secs(300))?;
+        if let Err(error) = wait_ready(
+            &mut child,
+            start,
+            app,
+            &roots,
+            view_count,
+            launched_at,
+            Duration::from_secs(30),
+        ) {
+            if root_window(child.id(), "Polydeck+").is_some() {
+                wait_for_normal_close(
+                    child.id(),
+                    start,
+                    &roots.diagnostics,
+                    Duration::from_secs(30),
+                )?;
                 let _ = child.wait()?;
-                fs::remove_dir_all(profile)?;
+                roots.cleanup()?;
             }
             return Err(error);
         }
         if active {
             println!(
-                "Press Enter to start the 15-minute measurement interval, then run the controlled active browsing sequence (scroll, navigate, back) in the four fixture columns throughout the interval. The CPU threshold is evaluated over the final five minutes."
+                "Press Enter to start the 15-minute measurement interval, then run the controlled active browsing sequence (scroll, navigate, back) across {view_count} fixture columns throughout the interval. The CPU threshold is evaluated over the final five minutes."
             );
             let mut ready = String::new();
             io::stdin().read_line(&mut ready)?;
@@ -568,7 +837,7 @@ mod windows_metrics {
         let mut file = File::create(output)?;
         writeln!(
             file,
-            "sample,elapsed_s,phase,view_count,process_count,private_working_set_bytes,private_bytes,working_set_bytes,interval_cpu_percent_all_cores,attribution"
+            "sample,root_pid,attributed_process_ids,elapsed_s,phase,view_count,process_count,private_working_set_bytes,private_bytes,working_set_bytes,interval_cpu_percent_all_cores,attribution"
         )?;
         let mut prior_cpu = BTreeMap::new();
         let mut prior = Instant::now();
@@ -602,7 +871,9 @@ mod windows_metrics {
             };
             writeln!(
                 file,
-                "{sample},{:.3},{phase},4,{},{},{},{},{:.3},{}",
+                "{sample},{},{},{:.3},{phase},{view_count},{},{},{},{},{:.3},{}",
+                child.id(),
+                csv_escape(&ids.iter().map(u32::to_string).collect::<Vec<_>>().join(";")),
                 elapsed.as_secs_f64(),
                 sum.processes,
                 sum.private_working_set,
@@ -626,10 +897,10 @@ mod windows_metrics {
         let rows = fs::read_to_string(output)?;
         for row in rows.lines().skip(1) {
             let fields: Vec<_> = row.split(',').collect();
-            if fields.len() >= 7 {
-                let elapsed = fields[1].parse::<f64>().unwrap_or_default();
-                let phase = fields[2];
-                let value = fields[5].parse::<u64>().ok();
+            if fields.len() >= 12 {
+                let elapsed = fields[3].parse::<f64>().unwrap_or_default();
+                let phase = fields[4];
+                let value = fields[7].parse::<u64>().ok();
                 if phase == "measurement" && (!active || elapsed >= 300.0) {
                     if let Some(value) = value {
                         memory.push(value);
@@ -654,11 +925,21 @@ mod windows_metrics {
         }
         let mean_cpu =
             final_five_minutes.iter().sum::<f64>() / final_five_minutes.len().max(1) as f64;
-        let threshold = if active { 35.0 } else { 1_200_000_000.0 };
+        if active && view_count != 4 {
+            return Err(io::Error::other(
+                "the approved active CPU acceptance workload requires four views",
+            ));
+        }
         let pass = if active {
-            mean_cpu <= threshold
+            mean_cpu <= 35.0
         } else {
-            peak as f64 <= threshold
+            peak <= 1_200_000_000
+        };
+        let threshold_applicable = active || view_count == 4;
+        let threshold_pass = if threshold_applicable {
+            pass.to_string()
+        } else {
+            "null".to_owned()
         };
         let suffix = if active { "active" } else { "idle" };
         let summary = output.with_file_name(format!(
@@ -670,27 +951,38 @@ mod windows_metrics {
         ));
         let body = if active {
             format!(
-                "{{\n  \"duration_seconds\": {},\n  \"cpu_interval\": \"final 300 seconds\",\n  \"mean_cpu_percent_all_cores\": {mean_cpu:.3},\n  \"threshold_percent\": 35,\n  \"threshold_pass\": {pass},\n  \"samples\": {sample},\n  \"cpu_samples_in_final_interval\": {}\n}}\n",
+                "{{\n  \"view_count\": {view_count},\n  \"duration_seconds\": {},\n  \"cpu_interval\": \"final 300 seconds\",\n  \"mean_cpu_percent_all_cores\": {mean_cpu:.3},\n  \"threshold_percent\": 35,\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"cpu_samples_in_final_interval\": {}\n}}\n",
                 duration.as_secs(),
                 final_five_minutes.len()
             )
         } else {
             format!(
-                "{{\n  \"duration_seconds\": {},\n  \"settling_seconds\": 300,\n  \"measurement_window_seconds\": 300,\n  \"private_working_set_peak_bytes_after_settling\": {peak},\n  \"threshold_bytes\": 1200000000,\n  \"threshold_pass\": {pass},\n  \"samples\": {sample},\n  \"measurement_samples\": {}\n}}\n",
+                "{{\n  \"view_count\": {view_count},\n  \"duration_seconds\": {},\n  \"settling_seconds\": 300,\n  \"measurement_window_seconds\": 300,\n  \"private_working_set_peak_bytes_after_settling\": {peak},\n  \"threshold_bytes\": {},\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"measurement_samples\": {}\n}}\n",
                 duration.as_secs(),
+                if threshold_applicable {
+                    "1200000000"
+                } else {
+                    "null"
+                },
                 memory.len()
             )
         };
         fs::write(summary, body)?;
-        wait_for_normal_close(child.id(), start, Duration::from_secs(300))?;
+        wait_for_normal_close(
+            child.id(),
+            start,
+            &roots.diagnostics,
+            Duration::from_secs(30),
+        )?;
         let _ = child.wait()?;
-        fs::remove_dir_all(profile)?;
+        roots.cleanup()?;
         Ok(())
     }
 
     pub fn external_profile_probe(app: &Path, output: &Path) -> io::Result<()> {
-        let profile = test_profile_dir();
-        let mut child = spawn_app(app, &profile, true)?;
+        let roots = TestRunRoots::create(4, true)?;
+        let mut child = spawn_app(app, &roots, 4, true)?;
+        let launched_at = Instant::now();
         let start = loop {
             if let Ok(started) = process_start(child.id()) {
                 break started;
@@ -702,13 +994,26 @@ mod windows_metrics {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        let (ready, _) = wait_ready(&mut child, start, app, &profile, Duration::from_secs(30))?;
+        let (ready, _) = wait_ready(
+            &mut child,
+            start,
+            app,
+            &roots,
+            4,
+            launched_at,
+            Duration::from_secs(30),
+        )?;
         println!(
             "Review all four EXTERNAL HTTPS PROFILE PROBE overlays: A/B must share the marker; C/D must show isolation from A/B and share only their isolated marker. Then close this Polydeck window with Alt+F4."
         );
-        wait_for_normal_close(child.id(), start, Duration::from_secs(300))?;
+        wait_for_normal_close(
+            child.id(),
+            start,
+            &roots.diagnostics,
+            Duration::from_secs(30),
+        )?;
         let _ = child.wait()?;
-        fs::remove_dir_all(&profile)?;
+        roots.cleanup()?;
         fs::write(
             output,
             format!(
@@ -720,8 +1025,9 @@ mod windows_metrics {
     }
 
     pub fn interactive_fixture(app: &Path) -> io::Result<()> {
-        let profile = test_profile_dir();
-        let mut child = spawn_app(app, &profile, false)?;
+        let roots = TestRunRoots::create(4, false)?;
+        let mut child = spawn_app(app, &roots, 4, false)?;
+        let launched_at = Instant::now();
         let start = loop {
             if let Ok(started) = process_start(child.id()) {
                 break started;
@@ -733,13 +1039,26 @@ mod windows_metrics {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        let _ = wait_ready(&mut child, start, app, &profile, Duration::from_secs(30))?;
+        let _ = wait_ready(
+            &mut child,
+            start,
+            app,
+            &roots,
+            4,
+            launched_at,
+            Duration::from_secs(30),
+        )?;
         println!(
             "Controlled four-view fixture is ready. Use CUA to check resize, focus, keyboard input, independent scrolling, and narrow transition. Close with Alt+F4 when finished."
         );
-        wait_for_normal_close(child.id(), start, Duration::from_secs(900))?;
+        wait_for_normal_close(
+            child.id(),
+            start,
+            &roots.diagnostics,
+            Duration::from_secs(900),
+        )?;
         let _ = child.wait()?;
-        fs::remove_dir_all(profile)?;
+        roots.cleanup()?;
         Ok(())
     }
 
@@ -747,7 +1066,7 @@ mod windows_metrics {
         let args: Vec<String> = env::args().collect();
         if args.len() < 4 {
             return Err(io::Error::other(
-                "usage: phase-c-metrics <cold-start|idle4|active4|external-profile-probe|fixture> <app.exe> <evidence-file>",
+                "usage: phase-c-metrics <cold-start|warm-start|idle1|idle2|idle4|active4|external-profile-probe|fixture> <app.exe> <evidence-file>",
             ));
         }
         let mode = &args[1];
@@ -755,7 +1074,10 @@ mod windows_metrics {
         let output = PathBuf::from(&args[3]);
         match mode.as_str() {
             "cold-start" => cold_start(&app, &output),
-            "idle4" => sample_four_view(&app, &output, Duration::from_secs(600), false),
+            "warm-start" => warm_start(&app, &output),
+            "idle1" => sample_view_count(&app, &output, Duration::from_secs(600), false, 1),
+            "idle2" => sample_view_count(&app, &output, Duration::from_secs(600), false, 2),
+            "idle4" => sample_view_count(&app, &output, Duration::from_secs(600), false, 4),
             "active4" => {
                 let seconds = args
                     .get(4)
@@ -766,7 +1088,7 @@ mod windows_metrics {
                         "approved active workload requires exactly 900 seconds",
                     ));
                 }
-                sample_four_view(&app, &output, Duration::from_secs(seconds), true)
+                sample_view_count(&app, &output, Duration::from_secs(seconds), true, 4)
             }
             "external-profile-probe" => external_profile_probe(&app, &output),
             "fixture" => interactive_fixture(&app),
