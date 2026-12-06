@@ -146,3 +146,27 @@ Tauri 2.13.0, Wry 0.58.2, Rust and WebView2 remain in place with the shell-only 
 2. Complete ten valid cold-start samples using the corrected disposable-profile harness.
 3. Complete the five-minute four-view idle private-working-set check and 15-minute active CPU run.
 4. Reassess the technical gate only after these results exist. Full Edge and the approved product-validation items remain Phase D pending.
+
+## Final runtime measurement addendum — 2026-12-05
+
+This addendum supersedes the pending cleanup and geometry entries above. It does not revise the approved acceptance thresholds or the five approved Phase D deferrals.
+
+| Check | Status | Latest evidence |
+|---|---|---|
+| Disposable profile probe close/cleanup | **PASS** | The remaining probe was closed normally with Alt+F4. The probe executable was absent afterward and its disposable external-profile directory was absent. The authenticated Bluesky and Reddit profile roots were not opened or changed. |
+| Resize and narrow transition behavior | **PASS, representative geometry** | Three repeated Windows snap-left/maximize cycles switched the title state from four configured/four visible native views to four configured/one visible, then restored all four. The selected HTTPS site remained visible in narrow mode; all four reappeared after restore. The screen was 1920×1080 at 125%; half-screen snap is nominally 768 logical pixels. Exact client width was not instrumented. |
+| Narrow shell chrome fit | **FAIL, visual fit** | Toolbar labels overlapped/clipped in the narrow snapped state even though the selected native view remained visible. This is recorded as a narrow layout limitation and is not treated as a pass. |
+| Cold-start median, 10 launches ≤4,000 ms | **PENDING / INCONCLUSIVE** | A single agent-sandbox attempt timed out during WebView2 setup (`0x800705B4`) before a valid sample. No retry was made. The header-only CSV is rejected. |
+| Four-view idle private working set ≤1,200,000,000 bytes after settling | **PENDING** | Source review found the Rust `idle4` mode had no distinct settling period. It has been corrected to run ten minutes and apply the threshold only to the second five-minute measurement window. The revised utility still requires a host-side run. |
+| Four-view active CPU mean ≤35%, final five minutes of 15 minutes | **PENDING** | No valid sample. |
+| Disposable-root configuration | **PASS, source inspection** | `PHASE_C_TEST_TEMP_ROOT` selects the utility's explicit disposable profile base; each launch passes a unique `--phase-c-test-profile-root`. The utility reads but does not override `LOCALAPPDATA`, which remains the source for the lifecycle diagnostic trace. |
+
+Detailed observations and a host-side procedure are in [the final runtime evidence record](evidence/phase-c-final-runtime-2026-12-05.md). The idle sampling correction is a narrowly targeted measurement-harness fix; no product architecture, security boundary, dependency, or authenticated profile changed.
+
+### Final Technical decision under the approved criteria
+
+**Technical GO: NO-GO / incomplete.** Prior security, external profile isolation, authenticated-session persistence, shutdown and soak results remain accepted. Representative native geometry and restoration pass. Narrow shell chrome visual fit fails at the snapped width. More decisively, cold startup, idle private working set, and active CPU still lack valid host measurements. These are validation gaps; no failure of the approved Rust/Tauri/WebView2 architecture has been demonstrated, so no fallback is triggered.
+
+**Product GO: PENDING.** The full Edge comparison, exhaustive authenticated performance, extended narrow-column use, Bluesky custom-feed acceptance, and broad ordinary-site authentication remain pending Phase D requirements. Phase D implementation remains unauthorized. Because Technical GO was not achieved, no Phase D detailed design is issued at this gate.
+
+The repository retains the header-only failed-attempt CSV as explicitly invalid evidence. The host procedure is documented in the linked record; use an ordinary, non-elevated PowerShell window and stop after any repeated WebView2 setup timeout rather than retrying without diagnosis.

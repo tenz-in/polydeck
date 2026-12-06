@@ -559,7 +559,7 @@ mod windows_metrics {
         }
         if active {
             println!(
-                "Run the controlled active browsing sequence (scroll, navigate, back) in the four fixture columns for 15 minutes. Press Enter to start the measurement interval."
+                "Press Enter to start the 15-minute measurement interval, then run the controlled active browsing sequence (scroll, navigate, back) in the four fixture columns throughout the interval. The CPU threshold is evaluated over the final five minutes."
             );
             let mut ready = String::new();
             io::stdin().read_line(&mut ready)?;
@@ -568,7 +568,7 @@ mod windows_metrics {
         let mut file = File::create(output)?;
         writeln!(
             file,
-            "sample,elapsed_s,view_count,process_count,private_working_set_bytes,private_bytes,working_set_bytes,interval_cpu_percent_all_cores,attribution"
+            "sample,elapsed_s,phase,view_count,process_count,private_working_set_bytes,private_bytes,working_set_bytes,interval_cpu_percent_all_cores,attribution"
         )?;
         let mut prior_cpu = BTreeMap::new();
         let mut prior = Instant::now();
@@ -594,10 +594,16 @@ mod windows_metrics {
             if sample > 0 {
                 intervals.push((root_created.elapsed(), cpu_pct));
             }
+            let elapsed = root_created.elapsed();
+            let phase = if !active && elapsed < Duration::from_secs(300) {
+                "settling"
+            } else {
+                "measurement"
+            };
             writeln!(
                 file,
-                "{sample},{:.3},4,{},{},{},{},{:.3},{}",
-                root_created.elapsed().as_secs_f64(),
+                "{sample},{:.3},{phase},4,{},{},{},{},{:.3},{}",
+                elapsed.as_secs_f64(),
                 sum.processes,
                 sum.private_working_set,
                 sum.private_bytes,
@@ -619,8 +625,16 @@ mod windows_metrics {
         let mut memory = Vec::new();
         let rows = fs::read_to_string(output)?;
         for row in rows.lines().skip(1) {
-            if let Some(value) = row.split(',').nth(4).and_then(|x| x.parse::<u64>().ok()) {
-                memory.push(value);
+            let fields: Vec<_> = row.split(',').collect();
+            if fields.len() >= 7 {
+                let elapsed = fields[1].parse::<f64>().unwrap_or_default();
+                let phase = fields[2];
+                let value = fields[5].parse::<u64>().ok();
+                if phase == "measurement" && (!active || elapsed >= 300.0) {
+                    if let Some(value) = value {
+                        memory.push(value);
+                    }
+                }
             }
         }
         if memory.is_empty() {
@@ -662,8 +676,9 @@ mod windows_metrics {
             )
         } else {
             format!(
-                "{{\n  \"duration_seconds\": {},\n  \"private_working_set_peak_bytes\": {peak},\n  \"threshold_bytes\": 1200000000,\n  \"threshold_pass\": {pass},\n  \"samples\": {sample}\n}}\n",
-                duration.as_secs()
+                "{{\n  \"duration_seconds\": {},\n  \"settling_seconds\": 300,\n  \"measurement_window_seconds\": 300,\n  \"private_working_set_peak_bytes_after_settling\": {peak},\n  \"threshold_bytes\": 1200000000,\n  \"threshold_pass\": {pass},\n  \"samples\": {sample},\n  \"measurement_samples\": {}\n}}\n",
+                duration.as_secs(),
+                memory.len()
             )
         };
         fs::write(summary, body)?;
@@ -740,7 +755,7 @@ mod windows_metrics {
         let output = PathBuf::from(&args[3]);
         match mode.as_str() {
             "cold-start" => cold_start(&app, &output),
-            "idle4" => sample_four_view(&app, &output, Duration::from_secs(300), false),
+            "idle4" => sample_four_view(&app, &output, Duration::from_secs(600), false),
             "active4" => {
                 let seconds = args
                     .get(4)

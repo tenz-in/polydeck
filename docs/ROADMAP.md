@@ -47,6 +47,8 @@
 
 **Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
 
+**Current status (2026-12-05):** Phase C remains at the closure gate. Prior security, profile isolation/persistence, lifecycle, shutdown, and soak results are retained. Representative narrow/full-width native view transitions pass, but narrow toolbar fit fails and the required cold-start, post-settling private-working-set, and active-CPU thresholds remain pending host-side measurement. The pinned architecture remains in place; no Phase D implementation is authorized.
+
 ## Phase D: Functional PoC
 
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.

@@ -39,3 +39,21 @@ The privacy-safe [four-column fixture screenshot](phase-c-fixture-four-column.jp
 **Technical GO: NO-GO / incomplete.** Core external profile isolation, representative column input/scrolling, existing shell security negatives, and prior lifecycle results pass. Resize/narrow geometry and all three retained local resource thresholds remain pending. No architecture failure is demonstrated; keep Rust/Tauri/WebView2.
 
 **Product GO: PENDING.** The approved Phase D validations remain outstanding. Phase D implementation is not authorized. A Phase D detailed design is conditional on Technical GO and is therefore not issued at this gate.
+
+## Final runtime addendum — 2026-12-05
+
+This addendum supersedes the earlier pending resize and probe-cleanup rows above. It retains the approved Phase C criteria and Phase D deferrals.
+
+| Check | Status | Reproducible result |
+|---|---|---|
+| Disposable external-profile probe close | **PASS** | Normal Alt+F4; no probe executable remained in the process inventory; the disposable external-profile directory was absent afterward. Authenticated profile directories were untouched. |
+| Repeated resize/narrow/restore | **PASS, representative geometry** | Three Windows snap-left/maximize cycles. Narrow state reported `native=4; visible=1; configured=4`; restored state reported `native=4; visible=4; configured=4`. The selected external HTTPS site remained visible. At 1920 physical pixels and 125% scaling, snap-left is nominally 768 logical pixels; client dimensions were not directly instrumented. |
+| Narrow chrome visual fit | **FAIL** | Several shell toolbar labels overlapped/clipped in the narrow snapped state. Native content remained visible and all columns restored. |
+| 10-launch cold-start median ≤4,000 ms | **PENDING / INCONCLUSIVE** | One agent-sandbox attempt ended in WebView2 setup timeout `0x800705B4` before a valid row. No repeat launch was attempted. Header-only CSV is invalid. |
+| 4-view idle private working set ≤1,200,000,000 bytes after settling | **PENDING** | The Rust mode was corrected to collect 600 seconds, with the first 300 seconds marked as settling and the threshold computed over only the following 300 seconds. Host-side runtime evidence is still required. |
+| Active CPU mean ≤35%, final 300 seconds of a 900-second four-view workload | **PENDING** | No valid sample. |
+| Harness profile isolation | **PASS, source inspection** | Set `PHASE_C_TEST_TEMP_ROOT` to a disposable parent. Rust creates unique per-run profiles and passes `--phase-c-test-profile-root`; it does not set or replace `LOCALAPPDATA`. |
+
+See [the final runtime measurement record](phase-c-final-runtime-2026-12-05.md) for the exact command sequence, required normal closes, and acceptance checks. All previous security, authentication-persistence, lifecycle, shutdown and two-hour stability results remain accepted without repetition.
+
+**Final Technical GO: NO-GO / incomplete.** The cold-start, post-settling private-working-set and active-CPU thresholds remain unmeasured, and the narrow shell chrome fit failed. No architectural failure is demonstrated; retain the pinned architecture. **Product GO remains pending.** The five approved Phase D validations remain pending, and Phase D implementation is unauthorized.
