@@ -17,13 +17,15 @@
 | Normal shutdown | PASS | Closed the native window normally; the Polydeck process disappeared before the next launch. The final rebuilt binary succeeded after shutdown. |
 | Config serialization and validation | PASS | Ten Rust tests passed. Tests cover serialization, invalid URL/profile/layout values, corrupt-file preservation, safe atomic replacement, native navigation boundary, fixture route, and reorder state. |
 | Malformed-config startup fallback | PENDING | Parser rejection and backup preservation are automated; a separate full application launch against corrupt JSON was not performed. |
-| Delete confirmation UI / profile preservation | PENDING | Profile storage is independent and the delete action does not remove profile data. Confirmation behavior was not manually exercised. |
-| Repository screenshots | PENDING | The wide four-column and unequal two-column fixture states were visually inspected through the desktop UI bridge. The capture bridge did not provide a usable export path to save those images in the repository. No authenticated personal feeds were captured. |
+| Workspace deletion / profile preservation | PASS | The disposable config no longer contains `Reading copy`; the app status reported “Deleted workspace; browser profiles were preserved.” The disposable profile root still exists, and fixture profile markers remained available after restart. No authenticated profiles were touched. |
+| Delete confirmation prompt | PENDING | When runtime interaction resumed, `Reading copy` had already been removed from the disposable config, so the confirmation prompt itself could not be observed. |
+| Privacy-safe Personal screenshot | PASS | [workspace-personal.jpg](workspace-personal.jpg) captures the four-column local fixture layout and workspace manager. It contains no authenticated personal feeds. |
+| Privacy-safe Reading screenshot | PENDING | The restored unequal two-column layout was validated earlier, but a second repository image was not saved. A separate screenshot-only config launch did not yield a stable window in the capture session. |
 
 ## Test limitations
 
 The host PowerShell DNS request for example.com returned **Access denied** and HTTPS connectivity returned false. External site rendering remains pending. A manual PowerShell procedure is in the D3 implementation ledger in PHASE_D_DETAILED_DESIGN.md.
 
-The narrow selector was cycled through all four fixture columns. Continuous native border resize across the 900 logical-pixel breakpoint, 100% display scale, and a live Windows System-theme change remain pending.
+The narrow selector was cycled through all four fixture columns. Continuous native border resize across the 900 logical-pixel breakpoint, 100% display scale, and a live Windows System-theme change remain pending. Workspace-switching, width restoration, and restart checks passed in the original D3 runtime; exact scroll-position restoration is not promised.
 
 No default authenticated profile was used. All runtime tests used disposable profile/config roots outside the repository. Existing authenticated Bluesky and Reddit profiles were not read, copied, or changed.
