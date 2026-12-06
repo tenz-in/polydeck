@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** D1 visual direction accepted; D2 owner-approved; D3 implementation is complete for the workspace-management review gate. D4–D7 remain unauthorized.
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 implementation is in progress and stops at its functional/product review gate. D5–D7 remain pending.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -138,11 +138,12 @@ Workspace restoration creates the native views after the shell and navigation po
 - Browser profiles remain owned by persistent WebView2 profile identifiers and the existing profile root, outside workspace records. Shared/isolated identifiers map to the existing Phase C GUIDs; a separate generic group uses a new GUID. Workspace deletion never calls profile deletion.
 - Only the active workspace owns native child views. On switching, target children are created first (transient ceiling eight), then old views are closed. Inactive workspaces retain bounded JSON state only; page history and exact scroll position are not restored. Authentication remains available through its independently persistent profile.
 - Theme preference is now in the same local JSON document. On first launch without configuration, the shell migrates the prior `polydeck-shell-theme` value once and then removes that key. This migration path is implemented; runtime verification remains pending.
-- **PASS — automated:** 10 application unit tests cover URL/security regression, fixture route restriction, stable reorder, config serialization (no runtime/auth fields), invalid URL/profile/width/selection rejection, malformed-config backup, and write/load atomic replacement.
+- **PASS — automated:** 10 original D3 application unit tests were retained. The current suite has 12 application tests, adding D4 preset defaults and URL/title/profile validation. They cover URL/security regression, fixture route restriction, stable reorder, config serialization (no runtime/auth fields), invalid URL/profile/width/selection rejection, malformed-config backup, and write/load atomic replacement.
 - **PASS — runtime:** created a one-column workspace, added a second column, dragged to unequal widths (saved relative widths 0.6169/0.3831), duplicated the workspace with stable fresh column IDs, switched repeatedly to the four-column workspace and back, retained shared/isolated profile associations, and restarted twice. Startup restored the previously active workspace, column selection, ordering, and 62/38 width proportions. Disposable fixture pages confirmed existing profile marker persistence without viewing authentication data.
 - **PASS — lifecycle:** both normal window closes exited the verified Polydeck process; no Polydeck process remained before the next launch. Inactive views were released on workspace switch. The workspace model has no profile deletion path.
 - **PASS — recovery helpers:** malformed JSON was rejected and copied byte-for-byte to a recovery sibling in unit testing; invalid schema values were rejected in tests.
-- **PENDING — runtime:** malformed-config startup recovery was not separately launched; deletion-confirmation UI was not exercised; screenshot files for D3 were not saved to the repository. The UI states were viewed in the desktop validation session, using fixture-only content.
+- **OWNER-VERIFIED — runtime:** on 2026-12-06 the owner confirmed successful workspace deletion during manual app testing. The confirmation dialog itself remains pending because its interaction was not explicitly confirmed. A privacy-safe Personal four-column screenshot is saved at `docs/evidence/d3/workspace-personal.jpg`; a separate Reading-workspace screenshot remains pending.
+- **PENDING — runtime:** malformed-config startup recovery was not separately launched. Theme migration from legacy shell storage was not separately exercised.
 - **PENDING — D2 host checks:** live border resize across breakpoint, external HTTPS website rendering because host DNS/HTTPS test was denied by the agent execution environment. Exact host-side steps: from an ordinary Windows PowerShell window, run `Resolve-DnsName example.com -Type A`, then `Test-NetConnection example.com -Port 443`; if both pass, launch Polydeck with `--phase-c-test-profile-root <new-disposable-directory>` and `--phase-d-test-config-root <new-disposable-directory>`, use a column's **Change URL** menu for `https://example.com`, verify only that column changes, then close normally and verify its PID exits. Do not use the authenticated default profile.
 
 The automated tests do not substitute for manual runtime review of workspace deletion confirmation or recovery startup. D3 screenshots and those manual checks remain pending for this review gate.
@@ -152,6 +153,14 @@ The reproducible runtime notes are in [docs/evidence/d3/TEST_EVIDENCE.md](eviden
 ## D4 — Primary Platform Workflows
 
 All platform workflows use generic URL-based native WebViews. Polydeck+ does not call Bluesky, Reddit, or LinkedIn APIs and does not scrape or transform site content.
+
+### Add-column workflow
+
+- The compact local-shell **Add column** panel starts with Bluesky, Reddit, and Website choices. Each choice fills only the editable URL, title, and recommended existing profile group; it does not invoke a platform API or inject website scripts.
+- Bluesky defaults to the existing shared Bluesky profile, Reddit defaults to the existing shared Reddit profile, and Website defaults to the generic profile. The profile selector may intentionally choose any of the three persistent groups.
+- Rust validates external HTTP(S) URL syntax (including rejecting embedded credentials and privileged shell origins), the 1–48 character title, profile ID, and four-column limit before creating the child WebView. Platform lists, custom feeds, subreddits, and other sites use user-supplied URLs.
+- The shell capability grants the preset-default and create commands only to the local shell WebView. External site WebViews remain without Tauri command capabilities.
+- Agent verification covers preset defaults, the Add Column panel, input validation, and normal fixture-app shutdown. Live website workflows and authenticated session tests below remain product acceptance and are not inferred from this UI verification.
 
 ### Bluesky
 
@@ -240,14 +249,15 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 
 ## Implementation sequence and gates
 
-1. **Design approval gate (passed):** Approve this D1–D7 plan and D1 UI/UX direction before implementation.
-2. **D1 (current review gate):** Compact shell, token foundation, themes, responsive header state, local edit/settings panels, keyboard/focus treatment, and controlled Light/Dark wide/narrow screenshots are implemented. Review the captured UI and complete any pending host-level checks before D2.
-3. **Compatibility seam:** Before broad column work, move only unstable child-WebView calls behind `native_views.rs`; review the small boundary and run a targeted geometry/security regression.
-4. **D2–D3:** Implement independent column controls and versioned local JSON workspace restoration.
-5. **D4:** Integrate generic URL browsing and manually validate primary Bluesky and Reddit workflows; preserve shared sessions and independent column state.
-6. **D5:** Proceed only after its separate dependency approval; keep RSS/Atom secondary.
-7. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
-8. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
+1. **Design approval gate (passed):** D1–D7 structure and D1 UI/UX direction were approved.
+2. **D1 (accepted):** Compact shell, tokens, themes, responsive shell, local panels, accessibility treatment, and Light/Dark wide/narrow screenshots are implemented. Windows scaling and live System-theme checks remain in the D6 ledger.
+3. **Compatibility seam (accepted):** `native_views.rs` contains the unstable child-WebView calls and the shell-only security boundary remains in place.
+4. **D2 (accepted):** Stable native columns, unequal resizing, reorder, focus/restore, and controls are implemented. The unverified live border-resize and external-rendering checks remain documented.
+5. **D3 (accepted):** Versioned local JSON workspace management, bounded inactive-view lifecycle, and theme configuration are implemented. The owner's successful deletion result is recorded; the confirmation prompt and several runtime checks remain pending.
+6. **D4 (current review gate):** Implement and review the Add Column workflow, then complete the authenticated Bluesky, Reddit, and ordinary-site tests on a normal Windows host. The live-site workflow acceptance remains pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md).
+7. **D5:** Proceed only after its separate dependency approval; keep RSS/Atom secondary.
+8. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
+9. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
 
 ## Technical risks and unresolved decisions
 

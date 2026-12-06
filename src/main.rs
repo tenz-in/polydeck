@@ -14,7 +14,7 @@ use url::Url;
 
 const MAX_COLUMNS: usize = 4;
 const SHELL_HEIGHT: f64 = 68.0;
-const SHELL_PANEL_HEIGHT: f64 = 320.0;
+const SHELL_PANEL_HEIGHT: f64 = 470.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
 const PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
@@ -43,6 +43,14 @@ struct LayoutSnapshot {
     theme: String,
     theme_migration_pending: bool,
     recovery_notice: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ColumnDefaults {
+    url: &'static str,
+    title: &'static str,
+    profile_id: &'static str,
 }
 
 #[derive(Clone)]
@@ -201,6 +209,42 @@ fn validate_url(value: &str) -> Result<Url, String> {
         return Err("Only external HTTP(S) URLs without embedded credentials are allowed.".into());
     }
     Ok(url)
+}
+
+fn column_defaults_for(kind: &str) -> Result<ColumnDefaults, String> {
+    match kind {
+        "bluesky" => Ok(ColumnDefaults {
+            url: "https://bsky.app/",
+            title: "Bluesky main feed",
+            profile_id: "shared",
+        }),
+        "reddit" => Ok(ColumnDefaults {
+            url: "https://www.reddit.com/",
+            title: "Reddit home",
+            profile_id: "isolated",
+        }),
+        "website" => Ok(ColumnDefaults {
+            url: "https://example.com/",
+            title: "Website",
+            profile_id: "generic",
+        }),
+        _ => Err("Choose Bluesky, Reddit, or Website.".into()),
+    }
+}
+
+fn validate_column_title(value: &str) -> Result<String, String> {
+    let title = value.trim();
+    if title.is_empty() || title.chars().count() > 48 {
+        return Err("Column titles must contain 1–48 characters.".into());
+    }
+    Ok(title.to_owned())
+}
+
+fn validate_column_profile(profile_id: &str) -> Result<(), String> {
+    if !matches!(profile_id, "shared" | "isolated" | "generic") {
+        return Err("Choose a supported browser profile.".into());
+    }
+    native_views::profile_identifier(profile_id).map(|_| ())
 }
 
 fn is_local_fixture(url: &Url) -> bool {
@@ -517,35 +561,51 @@ fn select_column(
 }
 
 #[tauri::command]
+fn get_column_defaults(kind: String) -> Result<ColumnDefaults, String> {
+    column_defaults_for(&kind)
+}
+
+#[tauri::command]
 async fn add_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    url: String,
+    title: String,
+    profile_id: String,
 ) -> Result<LayoutSnapshot, String> {
+    let url = validate_url(&url)?;
+    let title = validate_column_title(&title)?;
+    validate_column_profile(&profile_id)?;
     let root = profile_root()?;
-    let new_column = {
+    let (new_column, previous_widths) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
         if state.columns.len() >= MAX_COLUMNS {
             return Err("The PoC supports at most four columns.".into());
         }
-        let selected = state.columns[find_column(&state, &state.selected_id)?].clone();
-        let url = native_views::current_url(&window, &selected.view_label)
-            .map(|url| url.to_string())
-            .unwrap_or(selected.url);
         let old_count = state.columns.len();
+        let previous_widths = state
+            .columns
+            .iter()
+            .map(|column| (column.id.clone(), column.width))
+            .collect::<Vec<_>>();
         let new_width = 1.0 / (old_count + 1) as f64;
         for column in &mut state.columns {
             column.width *= old_count as f64 / (old_count + 1) as f64;
         }
-        let column = new_column_state(
-            &mut state,
-            url.clone(),
-            "New column".into(),
-            selected.profile_id.clone(),
-            new_width,
-        );
-        column
+        let column = new_column_state(&mut state, url.to_string(), title, profile_id, new_width);
+        (column, previous_widths)
     };
-    create_column_view(&window, &new_column, &root).map_err(|error| error.to_string())?;
+    if let Err(error) = create_column_view(&window, &new_column, &root) {
+        let mut state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        for (id, width) in previous_widths {
+            if let Some(column) = state.columns.iter_mut().find(|column| column.id == id) {
+                column.width = width;
+            }
+        }
+        return Err(error.to_string());
+    }
     let mut state = state
         .lock()
         .map_err(|_| "Layout state unavailable.".to_owned())?;
@@ -1245,6 +1305,7 @@ fn main() {
             get_layout,
             set_shell_panel,
             select_column,
+            get_column_defaults,
             add_column,
             duplicate_column,
             close_column,
@@ -1337,6 +1398,37 @@ mod tests {
         assert!(validate_url("javascript:alert(1)").is_err());
         assert!(validate_url("https://user:pass@example.com").is_err());
         assert!(validate_url("https://tauri.localhost/").is_err());
+    }
+    #[test]
+    fn platform_presets_use_the_existing_persistent_site_profiles() {
+        let bluesky = column_defaults_for("bluesky").unwrap();
+        assert_eq!(bluesky.url, "https://bsky.app/");
+        assert_eq!(bluesky.profile_id, "shared");
+
+        let reddit = column_defaults_for("reddit").unwrap();
+        assert_eq!(reddit.url, "https://www.reddit.com/");
+        assert_eq!(reddit.profile_id, "isolated");
+
+        let website = column_defaults_for("website").unwrap();
+        assert_eq!(website.url, "https://example.com/");
+        assert_eq!(website.profile_id, "generic");
+        assert!(column_defaults_for("linkedin").is_err());
+    }
+    #[test]
+    fn new_column_inputs_validate_url_title_and_profile_selection() {
+        assert_eq!(
+            validate_url("bsky.app/profile/test").unwrap().as_str(),
+            "https://bsky.app/profile/test"
+        );
+        assert!(validate_url("file:///C:/Windows/win.ini").is_err());
+        assert!(validate_url("https://user:pass@example.com").is_err());
+        assert_eq!(validate_column_title("  Reading  ").unwrap(), "Reading");
+        assert!(validate_column_title(" ").is_err());
+        assert!(validate_column_title(&"x".repeat(49)).is_err());
+        assert!(validate_column_profile("shared").is_ok());
+        assert!(validate_column_profile("isolated").is_ok());
+        assert!(validate_column_profile("generic").is_ok());
+        assert!(validate_column_profile("unknown").is_err());
     }
     #[test]
     fn fixture_exception_matches_only_the_exact_local_route() {

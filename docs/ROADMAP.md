@@ -54,17 +54,18 @@
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.
 - D1 — Application Shell and UI/UX: compact shell and token foundation implemented; visual direction accepted. The four-column picker was manually cycled through all four fixture columns in automatic narrow mode. Live border resizing across the breakpoint, 100% scaling, and a Windows System-theme preference transition remain pending.
 - D2 — Column Management: owner-approved implementation retained. Rust-authoritative child geometry, stable IDs, reorder, unequal widths, equalize, focus/restore, and per-column controls remain implemented behind `native_views.rs`. The restored regression suite now runs 10 tests. External website navigation in this host and live native border resizing remain pending; see [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md).
-- D3 — Workspace Management: versioned local JSON persistence, workspace operations, bounded inactive-view lifecycle, theme persistence, and validation/recovery tests are implemented for owner review. Runtime checks confirmed workspace switching, duplication, unequal layouts, clean shutdown, and active workspace restoration. See the D3 evidence ledger in [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md).
-- Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
-- Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
-- Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
+- D3 — Workspace Management: implementation accepted by the owner. The owner verified successful workspace deletion; confirmation-dialog interaction remains pending. Versioned local JSON, safe atomic writes, stable IDs, independent layouts, profile/workspace separation, active workspace restoration, and bounded inactive-view lifecycle are retained. See [D3 evidence](evidence/d3/TEST_EVIDENCE.md).
+- D4 — Primary Platform Workflows: the compact Add Column panel now offers Bluesky, Reddit, and Website presets with editable URL/title and profile choice. Rust validates the URL/title/profile before native view creation. Live workflows remain pending until verified in a normal Windows host network session.
+- Validate Bluesky main feed, user lists, and custom feeds in independent columns that share the persistent Bluesky session.
+- Validate Reddit's personalised home feed and individual subreddits in independent columns that share the persistent Reddit session.
+- Keep direct generic HTTP(S) URL navigation and ordinary website authentication available through native WebViews.
 - Implement RSS/Atom as the secondary reading workflow only after the owner-approved Phase C transition and a separately reviewed minimal dependency choice. It does not replace or waive D6's full Technical GO requirements.
 - Complete D6 technical validation: ten-launch cold-start median ≤4,000 ms; four-view idle private working set ≤1.2 GB after five-minute settling; representative active CPU mean ≤35% in the final five minutes of a 15-minute run; and full comparative Edge benchmarking. These remain mandatory for full Technical GO and before final Product GO.
 - Complete the other Phase C-approved deferred validation: exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless already established as minimum profile evidence).
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 
-**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1, D2, and D3 each stop at their owner review gate. D4 begins only after explicit D3 approval.
+**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1, D2, and D3 are owner-approved. D4 stops at its functional/product review gate; D5 remains unstarted.
 
 ## Phase E: Post-PoC Decision
 

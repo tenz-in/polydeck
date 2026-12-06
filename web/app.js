@@ -3,6 +3,10 @@ const columnBar = document.querySelector("#column-bar");
 const columnTemplate = document.querySelector("#column-template");
 const columnForm = document.querySelector("#column-form");
 const columnValue = document.querySelector("#column-value");
+const addColumnPanel = document.querySelector("#add-column-panel");
+const addColumnUrl = document.querySelector("#add-column-url");
+const addColumnTitle = document.querySelector("#add-column-title");
+const addColumnProfile = document.querySelector("#add-column-profile");
 let layout = null;
 let activePanel = null;
 let panelReturnFocus = null;
@@ -43,6 +47,17 @@ document.querySelectorAll('input[name="theme"]').forEach(input => input.addEvent
 
 const settingsPanel = document.querySelector("#settings-panel");
 const columnPanel = document.querySelector("#column-form");
+
+async function loadColumnDefaults() {
+  try {
+    const defaults = await invoke("get_column_defaults", { kind: document.querySelector("#column-kind").value });
+    addColumnUrl.value = defaults.url;
+    addColumnTitle.value = defaults.title;
+    addColumnProfile.value = defaults.profileId;
+  } catch (error) {
+    document.querySelector("#add-column-note").textContent = `Could not load this starting option: ${String(error)}`;
+  }
+}
 
 async function openPanel(panel, focusTarget) {
   if (activePanel) await closePanel();
@@ -117,7 +132,8 @@ function render(nextLayout) {
     const badge = header.querySelector(".column-profile");
     badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
     badge.classList.toggle("isolated", column.profileId === "isolated");
-    badge.setAttribute("aria-label", `${column.profileId} profile`);
+    const profileName = { shared: "Bluesky session", isolated: "Reddit session", generic: "Generic session" }[column.profileId] || "Browser session";
+    badge.setAttribute("aria-label", `${profileName}; profile assignment`);
     header.querySelectorAll("[data-nav]").forEach(button => {
       button.dataset.id = column.id;
       button.setAttribute("aria-label", `${button.dataset.nav} in ${column.title}`);
@@ -236,7 +252,23 @@ columnForm.addEventListener("submit", async event => {
   else { document.querySelector("#column-panel-note").textContent = "That URL could not be opened. Use an external HTTP or HTTPS address."; columnValue.focus(); }
 });
 
-document.querySelector("#add-column").addEventListener("click", () => updateLayout("add_column", {}, "Added a new column."));
+document.querySelector("#add-column").addEventListener("click", async () => {
+  await loadColumnDefaults();
+  document.querySelector("#add-column-note").textContent = "Presets only choose a starting URL and profile. Content opens on the original website; no social API is used.";
+  await openPanel(addColumnPanel, addColumnUrl);
+});
+document.querySelector("#column-kind").addEventListener("change", loadColumnDefaults);
+addColumnPanel.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!layout || layout.columns.length >= 4) return;
+  const result = await updateLayout("add_column", {
+    url: addColumnUrl.value.trim(),
+    title: addColumnTitle.value.trim(),
+    profileId: addColumnProfile.value,
+  }, "Added website column.");
+  if (result) await closePanel();
+  else addColumnUrl.focus();
+});
 document.querySelector("#equalize-columns").addEventListener("click", () => updateLayout("equalize_columns", {}, "Column widths equalized."));
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));

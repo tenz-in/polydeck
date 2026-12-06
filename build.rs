@@ -5,6 +5,7 @@ fn main() {
             "get_layout",
             "set_shell_panel",
             "select_column",
+            "get_column_defaults",
             "add_column",
             "duplicate_column",
             "close_column",

@@ -8,6 +8,7 @@
     "allow-set-shell-panel",
     "allow-get-layout",
     "allow-select-column",
+    "allow-get-column-defaults",
     "allow-add-column",
     "allow-duplicate-column",
     "allow-close-column",
