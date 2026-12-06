@@ -147,6 +147,8 @@ Workspace restoration creates the native views after the shell and navigation po
 
 The automated tests do not substitute for manual runtime review of workspace deletion confirmation or recovery startup. D3 screenshots and those manual checks remain pending for this review gate.
 
+The reproducible runtime notes are in [docs/evidence/d3/TEST_EVIDENCE.md](evidence/d3/TEST_EVIDENCE.md).
+
 ## D4 — Primary Platform Workflows
 
 All platform workflows use generic URL-based native WebViews. Polydeck+ does not call Bluesky, Reddit, or LinkedIn APIs and does not scrape or transform site content.
