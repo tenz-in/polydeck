@@ -13,23 +13,33 @@ let pointerReorder = null;
 let suppressSelectClick = false;
 let resizeTimer = 0;
 let resizeQueue = Promise.resolve();
+let themeMigrationStarted = false;
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
 function selectedColumn() { return layout?.columns.find(column => column.id === layout.selectedId); }
 function buttonBySelector(selector) { return columnBar.querySelector(selector); }
 
-const savedTheme = localStorage.getItem("polydeck-shell-theme");
-const initialTheme = ["light", "dark", "system"].includes(savedTheme) ? savedTheme : "system";
-document.body.dataset.theme = initialTheme;
-document.querySelectorAll('input[name="theme"]').forEach(input => {
-  input.checked = input.value === initialTheme;
-  input.addEventListener("change", () => {
-    document.body.dataset.theme = input.value;
-    localStorage.setItem("polydeck-shell-theme", input.value);
-    announce(`${input.value[0].toUpperCase()}${input.value.slice(1)} theme selected.`);
-  });
-});
+function setTheme(theme) {
+  const value = ["light", "dark", "system"].includes(theme) ? theme : "system";
+  document.body.dataset.theme = value;
+  document.querySelectorAll('input[name="theme"]').forEach(input => { input.checked = input.value === value; });
+}
+
+function migrateLegacyTheme(snapshot) {
+  if (!snapshot.themeMigrationPending || themeMigrationStarted) return;
+  themeMigrationStarted = true;
+  const legacy = localStorage.getItem("polydeck-shell-theme");
+  localStorage.removeItem("polydeck-shell-theme");
+  const theme = ["light", "dark", "system"].includes(legacy) ? legacy : snapshot.theme;
+  invoke("set_theme", { theme }).then(render).catch(error => announce("Could not migrate the saved theme: " + String(error)));
+}
+
+setTheme("system");
+document.querySelectorAll('input[name="theme"]').forEach(input => input.addEventListener("change", async () => {
+  const result = await invoke("set_theme", { theme: input.value }).catch(error => { announce("Could not save theme: " + String(error)); return null; });
+  if (result) { setTheme(result.theme); announce(input.value[0].toUpperCase() + input.value.slice(1) + " theme selected."); }
+}));
 
 const settingsPanel = document.querySelector("#settings-panel");
 const columnPanel = document.querySelector("#column-form");
@@ -77,6 +87,18 @@ function syncWidths() {
 function render(nextLayout) {
   layout = nextLayout;
   if (!layout) return;
+  migrateLegacyTheme(layout);
+  setTheme(layout.theme);
+  const workspacePicker = document.querySelector("#workspace-select");
+  workspacePicker.replaceChildren(...layout.workspaces.map(workspace => {
+    const option = document.createElement("option");
+    option.value = workspace.id;
+    option.textContent = workspace.name;
+    return option;
+  }));
+  workspacePicker.value = layout.activeWorkspaceId;
+  document.querySelector("#workspace-delete").disabled = layout.workspaces.length <= 1;
+  if (layout.recoveryNotice) announce(layout.recoveryNotice);
   const currentId = layout.focusedId || layout.selectedId;
   document.body.classList.toggle("focus-mode", Boolean(layout.focusedId));
   columnBar.replaceChildren();
@@ -93,7 +115,7 @@ function render(nextLayout) {
     select.setAttribute("aria-current", String(column.id === currentId));
     header.querySelector(".column-title").textContent = column.title;
     const badge = header.querySelector(".column-profile");
-    badge.textContent = column.profileId === "shared" ? "S" : "I";
+    badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
     badge.classList.toggle("isolated", column.profileId === "isolated");
     badge.setAttribute("aria-label", `${column.profileId} profile`);
     header.querySelectorAll("[data-nav]").forEach(button => {
@@ -155,6 +177,34 @@ async function updateLayout(command, args = {}, message = "Column layout updated
 document.querySelector("#settings-button").addEventListener("click", () => {
   openPanel(settingsPanel, settingsPanel.querySelector('input[name="theme"]:checked'));
 });
+const workspacePanel = document.querySelector("#workspace-panel");
+document.querySelector("#workspace-manager-button").addEventListener("click", () => openPanel(workspacePanel, document.querySelector("#workspace-name")));
+document.querySelector("#workspace-select").addEventListener("change", event => updateLayout("select_workspace", { id: event.target.value }, "Switched workspace; inactive native views were released."));
+document.querySelector("#workspace-create").addEventListener("click", async () => {
+  const name = document.querySelector("#workspace-name").value.trim();
+  const result = await updateLayout("create_workspace", { name }, "Created workspace.");
+  if (result) {
+    const id = result.workspaces.at(-1).id;
+    await updateLayout("select_workspace", { id }, "Created and selected workspace.");
+    document.querySelector("#workspace-name").value = "";
+  }
+});
+document.querySelector("#workspace-rename").addEventListener("click", async () => {
+  const name = document.querySelector("#workspace-name").value.trim();
+  const result = await updateLayout("rename_workspace", { id: layout.activeWorkspaceId, name }, "Renamed workspace.");
+  if (result) document.querySelector("#workspace-name").value = "";
+});
+document.querySelector("#workspace-duplicate").addEventListener("click", async () => {
+  const result = await updateLayout("duplicate_workspace", { id: layout.activeWorkspaceId }, "Duplicated workspace.");
+  if (result) await updateLayout("select_workspace", { id: result.workspaces.at(-1).id }, "Duplicated and selected workspace.");
+});
+document.querySelector("#workspace-delete").addEventListener("click", async () => {
+  const active = layout.workspaces.find(item => item.id === layout.activeWorkspaceId);
+  if (!active || layout.workspaces.length <= 1) return;
+  if (!window.confirm("Delete workspace “" + active.name + "”? Its browser profiles and authenticated sessions will remain available.")) return;
+  await updateLayout("delete_workspace", { id: active.id }, "Deleted workspace; browser profiles were preserved.");
+});
+document.querySelector("#workspace-name").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); document.querySelector("#workspace-rename").click(); } });
 document.querySelectorAll("[data-close-panel]").forEach(button => button.addEventListener("click", closePanel));
 
 function openColumnPanel(mode, id) {
@@ -277,14 +327,14 @@ columnBar.addEventListener("pointercancel", () => {
   columnBar.querySelectorAll(".is-drop-target").forEach(item => item.classList.remove("is-drop-target"));
 });
 
-function queueResize(boundary, x, width) {
+function queueResize(boundary, x, width, persist = false) {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     const prefix = layout.columns.slice(0, boundary).reduce((sum, column) => sum + column.width, 0);
     const pair = layout.columns[boundary].width + layout.columns[boundary + 1].width;
     const leftShare = ((x / width) - prefix) / pair;
     resizeQueue = resizeQueue.then(async () => {
-      const next = await invoke("resize_boundary", { boundary, leftShare });
+      const next = await invoke("resize_boundary", { boundary, leftShare, persist });
       // Keep the divider DOM node alive while it owns pointer capture. Replacing
       // the column bar during a drag cancels capture after the first update.
       layout = next;
@@ -304,7 +354,7 @@ columnBar.addEventListener("pointerdown", event => {
 columnBar.addEventListener("pointermove", event => {
   if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;
   const rect = columnBar.getBoundingClientRect();
-  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width);
+  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width, true);
 });
 function endResize(event) {
   if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;

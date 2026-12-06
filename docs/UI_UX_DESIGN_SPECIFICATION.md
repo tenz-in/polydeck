@@ -1,7 +1,7 @@
 # Polydeck+ UI/UX Design Specification
 
 **Scope:** Phase D1 application shell and UI foundation plus the D2 column-management interaction patterns
-**Status:** D1 visual direction accepted; D2 implementation is ready for functional and visual owner review
+**Status:** D1 visual direction accepted; D2 owner-approved; D3 workspace-management implementation ready for owner review
 **Platform:** Windows 11 desktop, Tauri 2.13.0, native WebView2
 **Principles:** Content-first, reading-first, local-first, compact and restrained
 
@@ -121,7 +121,7 @@ Included in this D1 spike: compact shell structure, token foundation, three them
 - Native geometry remains Rust-authoritative. Dividers show a 4 px line with an 18 px hit target; adjacent columns have a 220 logical px minimum. Drag continuously changes relative widths, the workspace action equalizes all columns, and double-click equalizes its adjacent pair.
 - Narrow mode and manual focus are distinct. Automatic narrow mode shows the selected column and selector; manual focus has an explicit Restore action and returns the exact previous width proportions. Full workspace persistence is D3.
 - The overflow menu expands the local shell to 320 logical px because native sibling WebViews cover ordinary HTML popovers. Menu controls include rename, URL, external browser, focus/restore, duplicate, profile, and close. It keeps all privileged actions local to the shell.
-- D2 runtime status: **PASS** for add, close, restore, duplicate, two reorder operations, unequal widths, equalization, focus and exact layout restore, per-column back/forward, independent scrolling, and fixture capability-denial regression. **PENDING** for live external rendering because the test host returned `ERR_NAME_NOT_RESOLVED`; also pending are cycling every narrow-picker option and the host checks listed above.
+- D2 runtime status: **PASS** for add, close, restore, duplicate, two reorder operations, unequal widths, equalization, focus and exact layout restore, per-column back/forward, independent scrolling, fixture capability-denial regression, and selecting all four columns from the automatic narrow-mode picker. **PENDING** for live external rendering: host DNS returned Access denied; live native border resize across the breakpoint and the D6 DPI/System-theme checks remain pending.
 
 The following privacy-safe captures use only disposable fixture profiles:
 
@@ -129,4 +129,12 @@ The following privacy-safe captures use only disposable fixture profiles:
 |---|---|---|
 | ![Unequal native columns](evidence/d2/unequal-columns.jpg) | ![Reordered native columns](evidence/d2/reordered-columns.jpg) | ![One column in focus mode](evidence/d2/focused-column.jpg) |
 
-**D2 exit gate:** Owner reviews the implemented column-management interactions and screenshots. D3 workspace persistence, D4 platform workflows, D5 RSS/Atom, and D6 validation remain out of scope for this review.
+**D2 exit gate:** D2 behavior is owner-approved. D3 workspace management is implemented and awaits functional/visual review. D4 platform workflows, D5 RSS/Atom, and D6 validation remain out of scope.
+
+## 10. D3 workspace management direction
+
+- The existing compact workspace selector lists the configured workspaces. The adjacent workspace manager opens a local shell panel with Create, Rename, Duplicate, and Delete actions. Delete is protected by a confirmation dialog and disabled for the final remaining workspace.
+- Creating a workspace seeds it with the selected column's URL, title, and profile assignment; duplication copies ordered columns and unequal relative widths while assigning fresh stable workspace/column IDs. Selection switches to the new workspace.
+- Selecting a workspace loads its saved columns and closes the previous workspace's native views. The selector announces that inactive WebViews were released. Only the active workspace retains live browsing state.
+- Relative unequal widths are retained independently per workspace. Theme is stored with the local configuration. Automatic narrow mode still uses the selected-column picker, independent of manual focus mode.
+- D3 visual review should include one four-column workspace and at least one workspace with a different column count and unequal widths. D3 runtime screenshots were observed during testing but were not saved as repository image files; this evidence remains pending.

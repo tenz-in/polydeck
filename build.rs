@@ -19,6 +19,12 @@ fn main() {
             "navigate_history",
             "open_external",
             "set_profile",
+            "set_theme",
+            "create_workspace",
+            "rename_workspace",
+            "duplicate_workspace",
+            "select_workspace",
+            "delete_workspace",
         ]));
     tauri_build::try_build(attributes).expect("Tauri build setup failed");
 }

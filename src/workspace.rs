@@ -1,0 +1,293 @@
+use std::{
+    collections::HashSet,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+pub const CONFIG_VERSION: u32 = 1;
+pub const MAX_WORKSPACES: usize = 32;
+pub const MAX_COLUMNS: usize = 4;
+static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedColumn {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub width: f64,
+    pub profile_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+    pub columns: Vec<SavedColumn>,
+    pub selected_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    pub format_version: u32,
+    pub theme: String,
+    pub workspaces: Vec<Workspace>,
+    pub active_workspace_id: String,
+}
+
+impl Config {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.format_version != CONFIG_VERSION {
+            return Err("Unsupported workspace configuration version.".into());
+        }
+        if !matches!(self.theme.as_str(), "light" | "dark" | "system") {
+            return Err("Invalid theme preference.".into());
+        }
+        if self.workspaces.is_empty() || self.workspaces.len() > MAX_WORKSPACES {
+            return Err("Workspace count is outside the supported range.".into());
+        }
+        let mut workspace_ids = HashSet::new();
+        let mut active_found = false;
+        for workspace in &self.workspaces {
+            if !valid_id(&workspace.id) || !workspace_ids.insert(&workspace.id) {
+                return Err("Workspace identifiers must be unique and valid.".into());
+            }
+            if workspace.name.trim().is_empty() || workspace.name.chars().count() > 48 {
+                return Err("Workspace names must contain 1–48 characters.".into());
+            }
+            if workspace.columns.is_empty() || workspace.columns.len() > MAX_COLUMNS {
+                return Err("Each workspace must contain one to four columns.".into());
+            }
+            let mut column_ids = HashSet::new();
+            let mut width_sum = 0.0;
+            let mut selected_found = false;
+            for column in &workspace.columns {
+                if !valid_id(&column.id) || !column_ids.insert(&column.id) {
+                    return Err("Column identifiers must be unique within a workspace.".into());
+                }
+                if column.title.trim().is_empty() || column.title.chars().count() > 48 {
+                    return Err("Column titles must contain 1–48 characters.".into());
+                }
+                let parsed = Url::parse(&column.url).map_err(|_| "Workspace URL is malformed.")?;
+                let fixture = parsed.scheme() == "https"
+                    && parsed.host_str() == Some("tauri.localhost")
+                    && parsed.path() == "/site-probe.html"
+                    && parsed.port().is_none()
+                    && parsed.username().is_empty()
+                    && parsed.password().is_none();
+                if !fixture
+                    && (!matches!(parsed.scheme(), "http" | "https")
+                        || parsed.host_str().is_none()
+                        || parsed.username() != ""
+                        || parsed.password().is_some()
+                        || parsed.host_str() == Some("tauri.localhost"))
+                {
+                    return Err("Workspace URLs must be external HTTP(S) URLs or the exact local fixture route.".into());
+                }
+                if !column.width.is_finite() || column.width <= 0.0 {
+                    return Err("Column widths must be positive finite values.".into());
+                }
+                if !matches!(
+                    column.profile_id.as_str(),
+                    "shared" | "isolated" | "generic"
+                ) {
+                    return Err("Unknown browser profile assignment.".into());
+                }
+                selected_found |= column.id == workspace.selected_id;
+                width_sum += column.width;
+            }
+            if !selected_found {
+                return Err("Selected column must belong to its workspace.".into());
+            }
+            if (width_sum - 1.0).abs() > 0.01 {
+                return Err("Column widths must sum to one.".into());
+            }
+            active_found |= workspace.id == self.active_workspace_id;
+        }
+        if !active_found {
+            return Err("Active workspace must exist.".into());
+        }
+        Ok(())
+    }
+}
+
+fn valid_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn config_path() -> Result<PathBuf, String> {
+    if let Some(root) = std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-d-test-config-root")
+        .map(|pair| PathBuf::from(pair[1].clone()))
+    {
+        return Ok(root.join("workspaces.json"));
+    }
+    let root = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| "Windows LOCALAPPDATA is unavailable.".to_owned())?;
+    Ok(PathBuf::from(root)
+        .join("PolydeckPlus")
+        .join("config")
+        .join("workspaces.json"))
+}
+
+pub fn load(path: &Path) -> Result<Config, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err("No workspace configuration exists yet.".into());
+        }
+        Err(error) => return Err(format!("Could not read workspace configuration: {error}")),
+    };
+    let parsed = serde_json::from_slice::<Config>(&bytes)
+        .map_err(|error| format!("Workspace configuration is malformed: {error}"))?;
+    parsed.validate()?;
+    Ok(parsed)
+}
+
+pub fn preserve_corrupt(path: &Path) -> Result<Option<PathBuf>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let backup = path.with_file_name(format!("workspaces.corrupt-{stamp}.json"));
+    fs::copy(path, &backup)
+        .map_err(|error| format!("Could not preserve invalid configuration: {error}"))?;
+    Ok(Some(backup))
+}
+
+pub fn save(path: &Path, config: &Config) -> Result<(), String> {
+    config.validate()?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Workspace configuration path has no parent.".to_owned())?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_file_name(format!("workspaces.{}.{}.tmp", std::process::id(), id));
+    let bytes = serde_json::to_vec_pretty(config).map_err(|error| error.to_string())?;
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)
+            .map_err(|error| error.to_string())?;
+        file.write_all(&bytes).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        atomic_replace(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    let success = unsafe {
+        MoveFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if success == 0 {
+        Err(std::io::Error::last_os_error().to_string())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
+    fs::rename(from, to).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample() -> Config {
+        let column = SavedColumn {
+            id: "col-1".into(),
+            title: "Main feed".into(),
+            url: "https://bsky.app/".into(),
+            width: 1.0,
+            profile_id: "shared".into(),
+        };
+        Config {
+            format_version: 1,
+            theme: "system".into(),
+            workspaces: vec![Workspace {
+                id: "ws-1".into(),
+                name: "Personal".into(),
+                columns: vec![column],
+                selected_id: "col-1".into(),
+            }],
+            active_workspace_id: "ws-1".into(),
+        }
+    }
+    #[test]
+    fn config_round_trips_without_runtime_or_auth_fields() {
+        let config = sample();
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(!json.contains("cookie") && !json.contains("token") && !json.contains("viewLabel"));
+        assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), config);
+    }
+    #[test]
+    fn rejects_invalid_urls_profiles_widths_and_selection() {
+        let mut config = sample();
+        config.workspaces[0].columns[0].url = "https://tauri.localhost/".into();
+        assert!(config.validate().is_err());
+        let mut config = sample();
+        config.workspaces[0].columns[0].profile_id = "unknown".into();
+        assert!(config.validate().is_err());
+        let mut config = sample();
+        config.workspaces[0].columns[0].width = f64::NAN;
+        assert!(config.validate().is_err());
+        let mut config = sample();
+        config.workspaces[0].selected_id = "missing".into();
+        assert!(config.validate().is_err());
+    }
+    #[test]
+    fn preserves_malformed_configuration_for_recovery() {
+        let path =
+            std::env::temp_dir().join(format!("polydeck-config-test-{}.json", std::process::id()));
+        fs::write(&path, b"{invalid").unwrap();
+        assert!(load(&path).is_err());
+        let backup = preserve_corrupt(&path).unwrap().unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), b"{invalid");
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(backup);
+    }
+    #[test]
+    fn writes_and_reloads_atomically() {
+        let path = std::env::temp_dir().join(format!(
+            "polydeck-config-test-{}/workspaces.json",
+            std::process::id()
+        ));
+        save(&path, &sample()).unwrap();
+        assert_eq!(load(&path).unwrap(), sample());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+}

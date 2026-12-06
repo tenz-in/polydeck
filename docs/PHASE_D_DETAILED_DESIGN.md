@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** D1 visual direction accepted. D1 targeted review is recorded below. D2 implementation is complete for the functional and visual review gate; D3–D7 remain unauthorized.
+**Status:** D1 visual direction accepted; D2 owner-approved; D3 implementation is complete for the workspace-management review gate. D4–D7 remain unauthorized.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -101,10 +101,11 @@ The native-view layer computes layout bounds from the parent client area. Four-c
 - Continuous divider resizing keeps the visible line at 4 logical px with an 18 px pointer hit target. Rust enforces a 220 logical px minimum for adjacent columns. Equal-width and double-click adjacent-equalize actions are implemented. Resize updates existing native child bounds and keeps the shell header DOM in place while the divider owns pointer capture.
 - Header reordering uses pointer tracking and a visible drop target. Rust changes vector order while retaining each native child label, URL, profile, and live view state. Add, duplicate, close, restore-last and profile reassignment use stable IDs and the four-view ceiling.
 - Column menus temporarily expand the local shell to 320 logical px. This is required because a shell HTML popover is occluded by sibling native WebViews; the expanded shell keeps the menu above content without a frameless window or remote privilege.
-- **PASS:** Build and static checks (`cargo test`, `node --check web/app.js`, `node --check web/site-probe.js`, `git diff --check`). The current binaries contain no unit tests; runtime checks below were manual UI checks.
+- **PASS:** Build and static checks (`cargo test`, `node --check web/app.js`, `node --check web/site-probe.js`, `git diff --check`). The D2 baseline had zero tests in the application target; its four relevant Phase C tests were absent after D2 source consolidation. D3 restores/migrates those regression areas and adds workspace tests: current `cargo test` runs 10 application tests (plus the metrics binary's zero-test target).
 - **PASS:** Add, close, restore, duplicate; two reorder operations; unequal 31/19/25/25 proportions; double-click equalization; focus mode and exact restoration of the 31/50/75% divider positions; shared and isolated fixture markers remained with their original columns after reorder; native content and headers aligned in the captured wide layout; back/forward changed only the selected duplicate column; scrolling that column left the other three fixture columns stationary.
 - **PASS:** Controlled fixtures continued to report all four shell commands denied. No remote capability was added; `capabilities/shell.json` remains scoped to the local `shell` WebView. The shell navigation callback accepts only the app's HTTPS `tauri.localhost` origin; site navigation rejects that origin for every scheme.
-- **PENDING:** Direct external page rendering/navigation in this session (`example.com` showed WebView2's `ERR_NAME_NOT_RESOLVED` page); narrow-picker selection of each entry; live window-edge resizing across the breakpoint; 100% scaling and a Windows System-theme preference transition; authenticated live websites and platform workflows remain in their Phase D4/D6 scope.
+- **PASS:** Automatic narrow-mode picker selection reached each of the four independent fixture columns using the native selector; each selected fixture remained bound to its stable column identity and profile group.
+- **PENDING:** Live native window-border resize across the 900 logical px breakpoint (the host window was tested in narrow launch and maximized states, not continuously resized across the threshold); external rendering/navigation because host-side `Resolve-DnsName example.com` returned Access denied and `Test-NetConnection` returned false; 100% scaling and a Windows System-theme preference transition; authenticated live-site workflows remain in D4/D6 scope.
 - Privacy-safe D2 captures using disposable fixture profiles are in `docs/evidence/d2/`: unequal widths, reordered columns, and individual focus mode. They contain no personal feeds or authentication data.
 
 ### D2 acceptance
@@ -129,6 +130,22 @@ Workspace restoration creates the native views after the shell and navigation po
 - Preserve profile assignments and shared authentication without reading or exporting profile contents.
 - Reject malformed/unsupported URLs and invalid JSON values safely; a corrupt configuration does not prevent a fresh workspace from opening.
 - Verify config writes are local, atomic enough to avoid partial replacement, and contain no credentials or session data.
+
+### D3 implementation and evidence ledger
+
+- `src/workspace.rs` owns the compact, versioned JSON schema and validation/recovery/atomic-replacement helpers. The schema contains theme, stable workspace IDs/names, ordered column IDs/titles/HTTP(S) URLs/relative widths/profile IDs, selected column, and active workspace ID. Runtime WebView labels are skipped. No auth fields, history, page contents, cookies, or tokens exist in this schema.
+- Windows writes serialize to a unique sibling temporary file, flush it, then replace using pinned `windows-sys 0.61.2` `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)`. Malformed or unsupported configuration is copied to a `workspaces.corrupt-<timestamp>.json` sibling before a safe default is installed. JSON URLs and profile references are validated; four columns/workspace and 32 workspaces maximum.
+- Browser profiles remain owned by persistent WebView2 profile identifiers and the existing profile root, outside workspace records. Shared/isolated identifiers map to the existing Phase C GUIDs; a separate generic group uses a new GUID. Workspace deletion never calls profile deletion.
+- Only the active workspace owns native child views. On switching, target children are created first (transient ceiling eight), then old views are closed. Inactive workspaces retain bounded JSON state only; page history and exact scroll position are not restored. Authentication remains available through its independently persistent profile.
+- Theme preference is now in the same local JSON document. On first launch without configuration, the shell migrates the prior `polydeck-shell-theme` value once and then removes that key. This migration path is implemented; runtime verification remains pending.
+- **PASS — automated:** 10 application unit tests cover URL/security regression, fixture route restriction, stable reorder, config serialization (no runtime/auth fields), invalid URL/profile/width/selection rejection, malformed-config backup, and write/load atomic replacement.
+- **PASS — runtime:** created a one-column workspace, added a second column, dragged to unequal widths (saved relative widths 0.6169/0.3831), duplicated the workspace with stable fresh column IDs, switched repeatedly to the four-column workspace and back, retained shared/isolated profile associations, and restarted twice. Startup restored the previously active workspace, column selection, ordering, and 62/38 width proportions. Disposable fixture pages confirmed existing profile marker persistence without viewing authentication data.
+- **PASS — lifecycle:** both normal window closes exited the verified Polydeck process; no Polydeck process remained before the next launch. Inactive views were released on workspace switch. The workspace model has no profile deletion path.
+- **PASS — recovery helpers:** malformed JSON was rejected and copied byte-for-byte to a recovery sibling in unit testing; invalid schema values were rejected in tests.
+- **PENDING — runtime:** malformed-config startup recovery was not separately launched; deletion-confirmation UI was not exercised; screenshot files for D3 were not saved to the repository. The UI states were viewed in the desktop validation session, using fixture-only content.
+- **PENDING — D2 host checks:** live border resize across breakpoint, external HTTPS website rendering because host DNS/HTTPS test was denied by the agent execution environment. Exact host-side steps: from an ordinary Windows PowerShell window, run `Resolve-DnsName example.com -Type A`, then `Test-NetConnection example.com -Port 443`; if both pass, launch Polydeck with `--phase-c-test-profile-root <new-disposable-directory>` and `--phase-d-test-config-root <new-disposable-directory>`, use a column's **Change URL** menu for `https://example.com`, verify only that column changes, then close normally and verify its PID exits. Do not use the authenticated default profile.
+
+The automated tests do not substitute for manual runtime review of workspace deletion confirmation or recovery startup. D3 screenshots and those manual checks remain pending for this review gate.
 
 ## D4 — Primary Platform Workflows
 

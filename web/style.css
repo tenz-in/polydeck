@@ -107,6 +107,10 @@ button:disabled { color: var(--muted); opacity: .45; cursor: not-allowed; }
 .panel-note { margin: 12px 0 18px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .column-panel > input { width: 100%; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 9px; background: var(--canvas); }
 .panel-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.workspace-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-actions .text-button { flex: 1 1 auto; padding-inline: 8px; }
+.workspace-actions .danger { color: #b33b3b; }
+.panel input { width: 100%; height: 36px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 9px; background: var(--canvas); }
 .text-button { min-height: 32px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 12px; background: transparent; cursor: pointer; }
 .text-button:hover { background: var(--surface-hover); }
 .text-button.emphasized { border-color: var(--accent-strong); color: white; background: var(--accent-strong); }

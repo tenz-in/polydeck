@@ -1,4 +1,5 @@
 mod native_views;
+mod workspace;
 
 use std::{
     fs,
@@ -7,7 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{LogicalPosition, LogicalSize, Rect, WebviewUrl, Window, window::WindowBuilder};
 use url::Url;
 
@@ -18,7 +19,7 @@ const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
 const PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Column {
     id: String,
@@ -26,7 +27,7 @@ struct Column {
     url: String,
     width: f64,
     profile_id: String,
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     view_label: String,
 }
 
@@ -37,6 +38,11 @@ struct LayoutSnapshot {
     closed_columns: Vec<Column>,
     selected_id: String,
     focused_id: Option<String>,
+    workspaces: Vec<workspace::Workspace>,
+    active_workspace_id: String,
+    theme: String,
+    theme_migration_pending: bool,
+    recovery_notice: Option<String>,
 }
 
 #[derive(Clone)]
@@ -48,6 +54,12 @@ struct LayoutState {
     panel_open: bool,
     next_id: u64,
     next_view_id: u64,
+    workspaces: Vec<workspace::Workspace>,
+    active_workspace_id: String,
+    theme: String,
+    theme_migration_pending: bool,
+    config_path: PathBuf,
+    recovery_notice: Option<String>,
 }
 
 fn snapshot(state: &LayoutState) -> LayoutSnapshot {
@@ -56,6 +68,11 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         closed_columns: state.closed_columns.clone(),
         selected_id: state.selected_id.clone(),
         focused_id: state.focused_id.clone(),
+        workspaces: state.workspaces.clone(),
+        active_workspace_id: state.active_workspace_id.clone(),
+        theme: state.theme.clone(),
+        theme_migration_pending: state.theme_migration_pending,
+        recovery_notice: state.recovery_notice.clone(),
     }
 }
 
@@ -186,6 +203,26 @@ fn validate_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+fn is_local_fixture(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none()
+        && url.path() == "/site-probe.html"
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn reorder_columns(columns: &mut Vec<Column>, current: usize, target: usize) -> Result<(), String> {
+    if current >= columns.len() || target >= columns.len() {
+        return Err("Target column position is invalid.".into());
+    }
+    if current != target {
+        let item = columns.remove(current);
+        columns.insert(target, item);
+    }
+    Ok(())
+}
+
 fn initial_column(
     id: u64,
     index: usize,
@@ -217,6 +254,91 @@ fn normalize_widths(columns: &mut [Column]) {
             column.width /= sum;
         }
     }
+}
+
+fn workspace_from_layout(
+    id: String,
+    name: String,
+    columns: &[Column],
+    selected_id: &str,
+) -> workspace::Workspace {
+    workspace::Workspace {
+        id,
+        name,
+        columns: columns
+            .iter()
+            .map(|column| workspace::SavedColumn {
+                id: column.id.clone(),
+                title: column.title.clone(),
+                url: column.url.clone(),
+                width: column.width,
+                profile_id: column.profile_id.clone(),
+            })
+            .collect(),
+        selected_id: selected_id.to_owned(),
+    }
+}
+
+fn sync_active_workspace(state: &mut LayoutState) {
+    if let Some(index) = state
+        .workspaces
+        .iter()
+        .position(|workspace| workspace.id == state.active_workspace_id)
+    {
+        let name = state.workspaces[index].name.clone();
+        state.workspaces[index] = workspace_from_layout(
+            state.active_workspace_id.clone(),
+            name,
+            &state.columns,
+            &state.selected_id,
+        );
+    }
+}
+
+fn persist_state(state: &mut LayoutState) -> Result<(), String> {
+    sync_active_workspace(state);
+    workspace::save(
+        &state.config_path,
+        &workspace::Config {
+            format_version: workspace::CONFIG_VERSION,
+            theme: state.theme.clone(),
+            workspaces: state.workspaces.clone(),
+            active_workspace_id: state.active_workspace_id.clone(),
+        },
+    )
+}
+
+fn runtime_columns(saved: &[workspace::SavedColumn], next_view_id: &mut u64) -> Vec<Column> {
+    saved
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let label = format!("workspace-view-{next_view_id}");
+            *next_view_id += 1;
+            Column {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                url: item.url.clone(),
+                width: item.width,
+                profile_id: item.profile_id.clone(),
+                view_label: if index < 4 {
+                    format!("workspace-view-{}", *next_view_id - 1)
+                } else {
+                    label
+                },
+            }
+        })
+        .collect()
+}
+
+fn new_stable_id(prefix: &str, counter: u64) -> String {
+    format!("{prefix}-{}-{counter}", new_boot_id())
+}
+
+fn copy_name(name: &str) -> String {
+    let suffix = " copy";
+    let keep = 48usize.saturating_sub(suffix.chars().count());
+    format!("{}{}", name.chars().take(keep).collect::<String>(), suffix)
 }
 
 fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
@@ -301,7 +423,7 @@ fn new_column_state(
     let id_num = state.next_id;
     state.next_id += 1;
     Column {
-        id: format!("column-{id_num}"),
+        id: new_stable_id("column", id_num),
         title,
         url,
         width,
@@ -320,11 +442,7 @@ fn create_column_view(
     } else {
         Url::parse(&column.url).map_err(std::io::Error::other)?
     };
-    let target = if url.scheme() == "https"
-        && url.host_str() == Some("tauri.localhost")
-        && url.path() == "/site-probe.html"
-        && !external_profile_probe_enabled()
-    {
+    let target = if is_local_fixture(&url) && !external_profile_probe_enabled() {
         WebviewUrl::App("site-probe.html".into())
     } else {
         WebviewUrl::External(url)
@@ -388,6 +506,10 @@ fn select_column(
         }
         state.columns[index].clone()
     };
+    {
+        let mut current = state.lock().map_err(|_| "Layout state unavailable.")?;
+        persist_state(&mut current)?;
+    }
     update_layout(&window, &state)?;
     native_views::focus(&window, &column.view_label)?;
     let state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -432,6 +554,7 @@ async fn add_column(
     state.focused_id = None;
     normalize_widths(&mut state.columns);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -473,6 +596,7 @@ async fn duplicate_column(
     state.focused_id = None;
     normalize_widths(&mut state.columns);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -507,6 +631,7 @@ async fn close_column(
     }
     normalize_widths(&mut state.columns);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -550,6 +675,7 @@ async fn restore_last_column(
     state.focused_id = None;
     normalize_widths(&mut state.columns);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -564,14 +690,9 @@ fn move_column(
         .lock()
         .map_err(|_| "Layout state unavailable.".to_owned())?;
     let current = find_column(&state, &id)?;
-    if target_index >= state.columns.len() {
-        return Err("Target column position is invalid.".into());
-    }
-    if current != target_index {
-        let column = state.columns.remove(current);
-        state.columns.insert(target_index, column);
-    }
+    reorder_columns(&mut state.columns, current, target_index)?;
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -581,6 +702,7 @@ fn resize_boundary(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     boundary: usize,
     left_share: f64,
+    persist: Option<bool>,
 ) -> Result<LayoutSnapshot, String> {
     let mut state = state
         .lock()
@@ -600,6 +722,9 @@ fn resize_boundary(
     state.columns[boundary].width = pair * left;
     state.columns[boundary + 1].width = pair * (1.0 - left);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    if persist.unwrap_or(true) {
+        persist_state(&mut state)?;
+    }
     Ok(snapshot(&state))
 }
 
@@ -616,6 +741,7 @@ fn equalize_columns(
         column.width = width;
     }
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -635,6 +761,7 @@ fn equalize_boundary(
     state.columns[boundary].width = half;
     state.columns[boundary + 1].width = half;
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -653,6 +780,7 @@ fn set_focus_mode(
     }
     state.focused_id = id;
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -671,6 +799,7 @@ fn rename_column(
         .map_err(|_| "Layout state unavailable.".to_owned())?;
     let index = find_column(&state, &id)?;
     state.columns[index].title = title.to_owned();
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -694,6 +823,7 @@ fn navigate_column(
         .map_err(|_| "Layout state unavailable.".to_owned())?;
     let index = find_column(&state, &id)?;
     state.columns[index].url = url.to_string();
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -772,6 +902,213 @@ async fn set_profile(
     let index = find_column(&state, &id)?;
     state.columns[index] = replacement;
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+fn switch_workspace_views(
+    window: &Window,
+    state: &Arc<Mutex<LayoutState>>,
+    id: &str,
+    root: &std::path::Path,
+) -> Result<LayoutSnapshot, String> {
+    let (target, old) = {
+        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        sync_active_workspace(&mut state);
+        let target = state
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == id)
+            .cloned()
+            .ok_or("Workspace no longer exists.")?;
+        let old = state.columns.clone();
+        let columns = runtime_columns(&target.columns, &mut state.next_view_id);
+        (columns, old)
+    };
+    let mut created: Vec<String> = Vec::new();
+    for column in &target {
+        if let Err(error) = create_column_view(window, column, root) {
+            for label in &created {
+                let _ = native_views::close(window, label);
+            }
+            return Err(error.to_string());
+        }
+        created.push(column.view_label.clone());
+    }
+    for column in &old {
+        if let Err(error) = native_views::close(window, &column.view_label) {
+            for label in &created {
+                let _ = native_views::close(window, label);
+            }
+            return Err(error);
+        }
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    state.columns = target;
+    state.active_workspace_id = id.to_owned();
+    state.selected_id = state
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .and_then(|workspace| {
+            workspace
+                .columns
+                .iter()
+                .any(|column| column.id == workspace.selected_id)
+                .then(|| workspace.selected_id.clone())
+        })
+        .unwrap_or_else(|| state.columns[0].id.clone());
+    state.closed_columns.clear();
+    state.focused_id = None;
+    persist_state(&mut state)?;
+    apply_layout(window, &state).map_err(|error| error.to_string())?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn set_theme(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    theme: String,
+) -> Result<LayoutSnapshot, String> {
+    if !matches!(theme.as_str(), "light" | "dark" | "system") {
+        return Err("Invalid theme preference.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    state.theme = theme;
+    state.theme_migration_pending = false;
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn create_workspace(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    name: String,
+) -> Result<LayoutSnapshot, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 48 {
+        return Err("Workspace names must contain 1–48 characters.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if state.workspaces.len() >= workspace::MAX_WORKSPACES {
+        return Err("The PoC supports at most 32 workspaces.".into());
+    }
+    sync_active_workspace(&mut state);
+    let selected = state.columns[find_column(&state, &state.selected_id)?].clone();
+    let id = new_stable_id("workspace", state.next_id);
+    state.next_id += 1;
+    let column_id = new_stable_id("column", state.next_id);
+    state.next_id += 1;
+    let item = workspace::Workspace {
+        id: id.clone(),
+        name: name.to_owned(),
+        columns: vec![workspace::SavedColumn {
+            id: column_id.clone(),
+            title: selected.title,
+            url: selected.url,
+            width: 1.0,
+            profile_id: selected.profile_id,
+        }],
+        selected_id: column_id,
+    };
+    state.workspaces.push(item);
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn rename_workspace(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+    name: String,
+) -> Result<LayoutSnapshot, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 48 {
+        return Err("Workspace names must contain 1–48 characters.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let workspace = state
+        .workspaces
+        .iter_mut()
+        .find(|workspace| workspace.id == id)
+        .ok_or("Workspace no longer exists.")?;
+    workspace.name = name.to_owned();
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn duplicate_workspace(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if state.workspaces.len() >= workspace::MAX_WORKSPACES {
+        return Err("The PoC supports at most 32 workspaces.".into());
+    }
+    sync_active_workspace(&mut state);
+    let mut copy = state
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .cloned()
+        .ok_or("Workspace no longer exists.")?;
+    copy.id = new_stable_id("workspace", state.next_id);
+    state.next_id += 1;
+    copy.name = copy_name(&copy.name);
+    for column in &mut copy.columns {
+        column.id = new_stable_id("column", state.next_id);
+        state.next_id += 1;
+    }
+    copy.selected_id = copy.columns[0].id.clone();
+    state.workspaces.push(copy);
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+async fn select_workspace(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let root = profile_root()?;
+    switch_workspace_views(&window, state.inner(), &id, &root)
+}
+
+#[tauri::command]
+async fn delete_workspace(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let root = profile_root()?;
+    let active = {
+        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        if state.workspaces.len() <= 1 {
+            return Err("The last workspace cannot be deleted.".into());
+        }
+        let index = state
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == id)
+            .ok_or("Workspace no longer exists.")?;
+        if id == state.active_workspace_id {
+            let next = state.workspaces[(index + 1) % state.workspaces.len()]
+                .id
+                .clone();
+            Some(next)
+        } else {
+            state.workspaces.remove(index);
+            persist_state(&mut state)?;
+            return Ok(snapshot(&state));
+        }
+    };
+    let next = active.expect("active workspace branch selected");
+    switch_workspace_views(&window, state.inner(), &next, &root)?;
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    state.workspaces.retain(|workspace| workspace.id != id);
+    persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
 
@@ -818,31 +1155,86 @@ fn main() {
     } else {
         "https://tauri.localhost/site-probe.html".to_owned()
     };
+    let default_columns = (0..initial_count)
+        .map(|index| {
+            let (title, profile) = match index {
+                0 => ("Bluesky", "shared"),
+                1 => ("Bluesky list", "shared"),
+                2 => ("Reddit home", "isolated"),
+                _ => ("Subreddit", "isolated"),
+            };
+            initial_column(
+                (index + 1) as u64,
+                index,
+                route.clone(),
+                title,
+                profile,
+                1.0 / initial_count as f64,
+            )
+        })
+        .collect::<Vec<_>>();
+    let default_id = "workspace-personal".to_owned();
+    let default_workspace = workspace_from_layout(
+        default_id.clone(),
+        "Personal".into(),
+        &default_columns,
+        "column-1",
+    );
+    let config_path = workspace::config_path().expect("workspace configuration path");
+    let mut workspaces = vec![default_workspace];
+    let mut active_workspace_id = default_id.clone();
+    let mut theme = "system".to_owned();
+    let mut theme_migration_pending = true;
+    let mut columns = default_columns;
+    let mut selected_id = "column-1".to_owned();
+    let mut recovery_notice = None;
+    match workspace::load(&config_path) {
+        Ok(config) => {
+            theme = config.theme;
+            theme_migration_pending = false;
+            workspaces = config.workspaces;
+            active_workspace_id = config.active_workspace_id;
+            let saved = workspaces
+                .iter()
+                .find(|workspace| workspace.id == active_workspace_id)
+                .expect("validated active workspace");
+            selected_id = saved.selected_id.clone();
+            let mut next_view_id = 1;
+            columns = runtime_columns(&saved.columns, &mut next_view_id);
+        }
+        Err(error) if error.starts_with("No workspace configuration") => {}
+        Err(error) => match workspace::preserve_corrupt(&config_path) {
+            Ok(Some(backup)) => {
+                recovery_notice = Some(format!(
+                    "Configuration was invalid and preserved as {}. A safe default workspace is active.",
+                    backup.file_name().unwrap_or_default().to_string_lossy()
+                ))
+            }
+            Ok(None) => {
+                recovery_notice =
+                    Some("Configuration was invalid; the safe default workspace is active.".into())
+            }
+            Err(preserve_error) => {
+                recovery_notice = Some(format!(
+                    "{error} Recovery copy failed: {preserve_error}. The original file was left in place; a safe default workspace is active."
+                ))
+            }
+        },
+    }
     let state = Arc::new(Mutex::new(LayoutState {
-        columns: (0..initial_count)
-            .map(|index| {
-                let (title, profile) = match index {
-                    0 => ("Bluesky", "shared"),
-                    1 => ("Bluesky list", "shared"),
-                    2 => ("Reddit home", "isolated"),
-                    _ => ("Subreddit", "isolated"),
-                };
-                initial_column(
-                    (index + 1) as u64,
-                    index,
-                    route.clone(),
-                    title,
-                    profile,
-                    1.0 / initial_count as f64,
-                )
-            })
-            .collect(),
+        columns,
         closed_columns: Vec::new(),
-        selected_id: "column-1".into(),
+        selected_id,
         focused_id: None,
         panel_open: false,
-        next_id: initial_count as u64 + 1,
+        next_id: 100,
         next_view_id: initial_count as u64 + 1,
+        workspaces,
+        active_workspace_id,
+        theme,
+        theme_migration_pending,
+        config_path,
+        recovery_notice,
     }));
     shutdown_trace("startup");
 
@@ -867,6 +1259,12 @@ fn main() {
             navigate_history,
             open_external,
             set_profile,
+            set_theme,
+            create_workspace,
+            rename_workspace,
+            duplicate_workspace,
+            select_workspace,
+            delete_workspace,
         ])
         .setup(move |app| {
             let window = WindowBuilder::new(app, "workspace")
@@ -883,6 +1281,12 @@ fn main() {
                 .clone();
             for column in &columns {
                 create_column_view(&window, column, &root)?;
+            }
+            {
+                let mut current = state
+                    .lock()
+                    .map_err(|_| std::io::Error::other("layout state unavailable"))?;
+                persist_state(&mut current).map_err(std::io::Error::other)?;
             }
             let resize_window = window.clone();
             let resize_state = Arc::clone(&state);
@@ -911,4 +1315,57 @@ fn main() {
             tauri::RunEvent::Exit => shutdown_trace("exit"),
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture_column(id: &str) -> Column {
+        Column {
+            id: id.into(),
+            title: id.into(),
+            url: "https://example.com/".into(),
+            width: 1.0,
+            profile_id: "shared".into(),
+            view_label: id.into(),
+        }
+    }
+    #[test]
+    fn external_urls_are_http_or_https_without_credentials_or_shell_origin() {
+        assert!(validate_url("https://example.com/path").is_ok());
+        assert!(validate_url("http://localhost:8080").is_ok());
+        assert!(validate_url("javascript:alert(1)").is_err());
+        assert!(validate_url("https://user:pass@example.com").is_err());
+        assert!(validate_url("https://tauri.localhost/").is_err());
+    }
+    #[test]
+    fn fixture_exception_matches_only_the_exact_local_route() {
+        assert!(is_local_fixture(
+            &Url::parse("https://tauri.localhost/site-probe.html").unwrap()
+        ));
+        assert!(!is_local_fixture(
+            &Url::parse("https://tauri.localhost/other").unwrap()
+        ));
+        assert!(!is_local_fixture(
+            &Url::parse("http://tauri.localhost/site-probe.html").unwrap()
+        ));
+        assert!(is_local_fixture(
+            &Url::parse("https://tauri.localhost:443/site-probe.html").unwrap()
+        ));
+    }
+    #[test]
+    fn column_reordering_moves_identity_without_rebuilding_records() {
+        let mut columns = vec![
+            fixture_column("a"),
+            fixture_column("b"),
+            fixture_column("c"),
+        ];
+        reorder_columns(&mut columns, 0, 2).unwrap();
+        assert_eq!(
+            columns.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            vec!["b", "c", "a"]
+        );
+        assert_eq!(columns[2].view_label, "a");
+        assert!(reorder_columns(&mut columns, 0, 9).is_err());
+    }
 }

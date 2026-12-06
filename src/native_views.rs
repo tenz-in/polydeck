@@ -24,8 +24,9 @@ pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<(
 
 pub fn profile_identifier(profile: &str) -> Result<[u8; 16], String> {
     match profile {
-        "shared" => Ok([0x41; 16]),
-        "isolated" => Ok([0x42; 16]),
+        "shared" | "bluesky" => Ok([0x41; 16]),
+        "isolated" | "reddit" => Ok([0x42; 16]),
+        "generic" => Ok([0x43; 16]),
         _ => Err("Unknown browser profile.".into()),
     }
 }
@@ -121,6 +122,60 @@ pub fn focus(window: &Window, label: &str) -> Result<(), String> {
     view(window, label)?
         .set_focus()
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn privileged_shell_accepts_only_exact_https_app_origin() {
+        assert!(is_allowed_shell_navigation(
+            &Url::parse("https://tauri.localhost/index.html").unwrap()
+        ));
+        assert!(!is_allowed_shell_navigation(
+            &Url::parse("http://tauri.localhost/index.html").unwrap()
+        ));
+        assert!(!is_allowed_shell_navigation(
+            &Url::parse("https://example.com/").unwrap()
+        ));
+        assert!(is_allowed_shell_navigation(
+            &Url::parse("https://tauri.localhost:443/").unwrap()
+        ));
+    }
+    #[test]
+    fn external_views_reject_privileged_origin_and_accept_external_https() {
+        assert!(is_allowed_navigation(
+            &Url::parse("https://example.com/").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("https://tauri.localhost/index.html").unwrap()
+        ));
+        assert!(is_allowed_navigation(
+            &Url::parse("https://tauri.localhost/site-probe.html").unwrap()
+        ));
+        assert!(!is_allowed_navigation(
+            &Url::parse("file:///C:/Windows/win.ini").unwrap()
+        ));
+    }
+    #[test]
+    fn profile_groups_are_stable_and_separate() {
+        assert_eq!(
+            profile_identifier("shared").unwrap(),
+            profile_identifier("bluesky").unwrap()
+        );
+        assert_eq!(
+            profile_identifier("isolated").unwrap(),
+            profile_identifier("reddit").unwrap()
+        );
+        assert_ne!(
+            profile_identifier("shared").unwrap(),
+            profile_identifier("isolated").unwrap()
+        );
+        assert_ne!(
+            profile_identifier("generic").unwrap(),
+            profile_identifier("shared").unwrap()
+        );
+    }
 }
 
 pub fn close(window: &Window, label: &str) -> Result<(), String> {

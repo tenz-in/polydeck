@@ -52,8 +52,9 @@
 ## Phase D: Functional PoC
 
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.
-- D1 — Application Shell and UI/UX: compact shell and token foundation implemented; visual direction accepted. Snap-left reached narrow mode and the four-column picker is exposed. Edge dragging across the breakpoint, selecting each picker entry, 100% scaling, and a Windows System-theme preference transition remain pending.
-- D2 — Column Management: implementation is complete for owner review. Add/remove/restore/duplicate, pointer reorder, unequal relative widths, equalize, focus/restore, and per-column navigation controls are implemented behind the Rust-owned layout state and `native_views.rs` boundary. See the D2 evidence and pending items in [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md) and [UI_UX_DESIGN_SPECIFICATION.md](UI_UX_DESIGN_SPECIFICATION.md).
+- D1 — Application Shell and UI/UX: compact shell and token foundation implemented; visual direction accepted. The four-column picker was manually cycled through all four fixture columns in automatic narrow mode. Live border resizing across the breakpoint, 100% scaling, and a Windows System-theme preference transition remain pending.
+- D2 — Column Management: owner-approved implementation retained. Rust-authoritative child geometry, stable IDs, reorder, unequal widths, equalize, focus/restore, and per-column controls remain implemented behind `native_views.rs`. The restored regression suite now runs 10 tests. External website navigation in this host and live native border resizing remain pending; see [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md).
+- D3 — Workspace Management: versioned local JSON persistence, workspace operations, bounded inactive-view lifecycle, theme persistence, and validation/recovery tests are implemented for owner review. Runtime checks confirmed workspace switching, duplication, unequal layouts, clean shutdown, and active workspace restoration. See the D3 evidence ledger in [PHASE_D_DETAILED_DESIGN.md](PHASE_D_DETAILED_DESIGN.md).
 - Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
 - Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
 - Keep direct generic URL navigation and ordinary website authentication available through native WebViews.
@@ -63,7 +64,7 @@
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
 - Document site limitations without bypassing provider controls.
 
-**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1 and D2 each stop at their owner review gate. D3 begins only after explicit D2 approval.
+**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1, D2, and D3 each stop at their owner review gate. D4 begins only after explicit D3 approval.
 
 ## Phase E: Post-PoC Decision
 
