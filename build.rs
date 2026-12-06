@@ -3,8 +3,8 @@ fn main() {
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "shell_probe",
             "get_layout",
+            "set_shell_panel",
             "open_settings_popup",
-            "open_shell_popup",
             "set_toolbar_visibility",
             "select_column",
             "get_column_defaults",

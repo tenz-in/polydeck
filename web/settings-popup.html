@@ -9,8 +9,7 @@
   <script src="./settings-popup.js" defer></script>
 </head>
 <body data-theme="system">
-  <p id="settings-fallback" role="alert">Settings could not initialize. <a href="https://tauri.localhost/settings-action?action=close">Close this window</a> and try again.</p>
-  <main id="settings-content" class="popup" aria-labelledby="title" hidden>
+  <main class="popup" aria-labelledby="title">
     <header><div><p class="eyebrow">POLYDECK+</p><h1 id="title">Settings</h1></div><button id="close" aria-label="Close settings" title="Close">×</button></header>
     <fieldset><legend>Appearance</legend><div class="themes" role="radiogroup" aria-label="Theme">
       <button data-theme-choice="light" role="radio">Light</button>
