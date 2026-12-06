@@ -2509,6 +2509,16 @@ fn shutdown_trace(event: &str) {
         .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
 }
 
+fn test_stage_trace(stage: &str) {
+    let has_disposable_diagnostics = std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .any(|pair| pair[0] == "--phase-d-test-diagnostics-root");
+    if has_disposable_diagnostics {
+        shutdown_trace(&format!("setup-stage {stage}"));
+    }
+}
+
 #[cfg(windows)]
 fn run_dns_helper() -> bool {
     use std::io::BufRead;
@@ -2701,6 +2711,8 @@ fn main() {
             delete_workspace,
         ])
         .setup(move |app| {
+            test_stage_trace("begin");
+            test_stage_trace("window-create-begin");
             let window = WindowBuilder::new(app, "workspace")
                 .title("Polydeck+")
                 .icon(tauri::image::Image::new(
@@ -2710,9 +2722,22 @@ fn main() {
                 ))?
                 .inner_size(window_width, 740.0)
                 .center()
-                .build()?;
-            let root = profile_root().map_err(std::io::Error::other)?;
-            native_views::create_shell(&window, window_width, SHELL_HEIGHT)?;
+                .build()
+                .map_err(|error| {
+                    test_stage_trace("window-create-error");
+                    error
+                })?;
+            test_stage_trace("window-created");
+            let root = profile_root().map_err(|error| {
+                test_stage_trace("profile-root-error");
+                std::io::Error::other(error)
+            })?;
+            test_stage_trace("profile-root-ready");
+            native_views::create_shell(&window, window_width, SHELL_HEIGHT).map_err(|error| {
+                test_stage_trace("shell-create-error");
+                error
+            })?;
+            test_stage_trace("shell-created");
             let columns = state
                 .lock()
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
@@ -2723,8 +2748,9 @@ fn main() {
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .theme
                 .clone();
-            for column in &columns {
+            for (index, column) in columns.iter().enumerate() {
                 create_column_view(&window, column, &root)?;
+                test_stage_trace(&format!("column-view-created index={index}"));
                 if column.kind == "rss" {
                     deliver_rss_snapshot(&window, column, &rss_runtime, &theme)
                         .map_err(std::io::Error::other)?;
@@ -2752,6 +2778,7 @@ fn main() {
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .clone();
             apply_layout(&window, &layout)?;
+            test_stage_trace("complete");
             Ok(())
         })
         .build(tauri::generate_context!())

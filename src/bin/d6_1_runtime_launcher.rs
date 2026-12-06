@@ -35,6 +35,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err(r"The app executable must be target\release\polydeck-plus.exe or another Polydeck build under target/.".into());
     }
+    let fixture_count = env::args()
+        .skip(2)
+        .find_map(|argument| argument.strip_prefix("--columns=")?.parse::<usize>().ok())
+        .unwrap_or(1);
+    if !(1..=4).contains(&fixture_count) {
+        return Err("The disposable launcher supports one to four fixture columns.".into());
+    }
 
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let root = target.join(format!("d6_1_ux_runtime-{stamp}"));
@@ -52,12 +59,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("layout-three", "Fixture three", 0.20, "isolated"),
         ("layout-four", "Fixture four", 0.10, "generic"),
     ];
+    let width_total: f64 = columns
+        .iter()
+        .take(fixture_count)
+        .map(|column| column.2)
+        .sum();
     let saved_columns: Vec<_> = columns
         .iter()
+        .take(fixture_count)
         .map(|(id, title, width, profile)| {
             serde_json::json!({
                 "id": id, "title": title, "url": "https://tauri.localhost/site-probe.html",
-                "width": width, "profileId": profile, "kind": "website", "refreshMinutes": null
+                "width": width / width_total, "profileId": profile, "kind": "website", "refreshMinutes": null
             })
         })
         .collect();
@@ -91,6 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  profiles: {}", profile_root.display());
     println!("  RSS cache: {}", cache_root.display());
     println!("  diagnostics: {}", diagnostics_root.display());
+    println!("  fixture columns: {fixture_count}");
     println!("  LOCALAPPDATA override: none");
     println!("  args: {}", args.join(" "));
     let log_path = diagnostics_root.join("application-stdout-stderr.log");
