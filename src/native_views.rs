@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use tauri::webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuilder};
+use tauri::webview::{
+    NewWindowResponse, PermissionResponse, ScrollBarStyle, Webview, WebviewBuilder,
+};
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window};
 use url::Url;
 
@@ -96,6 +98,7 @@ fn safe_external_target(value: &str) -> bool {
 pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<()> {
     let builder = WebviewBuilder::new("shell", WebviewUrl::App("index.html".into()))
         .use_https_scheme(true)
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
         .on_navigation(is_allowed_shell_navigation)
         .devtools(false);
     window.add_child(
@@ -186,6 +189,7 @@ pub fn create(
         .use_https_scheme(true)
         .profile_identifier(profile_identifier)
         .data_directory(data_directory.to_path_buf())
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
         .initialization_script(initialization_script)
         .devtools(false)
         .on_navigation(is_allowed_navigation)
@@ -231,6 +235,7 @@ pub fn create_rss_reader(
         ))),
     )
     .use_https_scheme(true)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .initialization_script(format!(
         "window.__POLYDECK_READER_GENERATION__={generation};window.__POLYDECK_READER_ROUTE__={};",
         serde_json::to_string(&expected).unwrap_or_else(|_| "\"\"".into())
@@ -304,6 +309,7 @@ pub fn create_article(
         .use_https_scheme(true)
         .profile_identifier(profile_identifier)
         .data_directory(data_directory.to_path_buf())
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
         .devtools(false)
         .on_navigation(is_allowed_article_navigation)
         .on_new_window(deny_new_window)

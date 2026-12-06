@@ -26,12 +26,11 @@
       <header class="workspace-bar">
         <div class="brand" aria-label="Polydeck+"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">Polydeck<span class="brand-plus">+</span></span></div>
         <div class="workspace-control">
-          <label class="visually-hidden" for="workspace-select">Workspace</label>
-          <select id="workspace-select" aria-label="Workspace"><option>Personal</option></select>
+          <button id="workspace-select" class="workspace-picker" type="button" aria-label="Choose workspace" aria-haspopup="menu">Personal</button>
           <svg class="icon small" aria-hidden="true"><use href="#i-chevron"/></svg>
         </div>
         <button class="icon-button" id="workspace-manager-button" type="button" aria-label="Manage workspaces" title="Manage workspaces">⋯</button>
-        <label class="narrow-column-picker"><span class="visually-hidden">Select a column</span><select id="column-switcher" aria-label="Select a column"></select></label>
+        <div class="narrow-column-picker"><button id="column-switcher" type="button" aria-label="Select a column" aria-haspopup="menu">Column</button></div>
         <span class="bar-divider" aria-hidden="true"></span>
         <button class="icon-button primary-action" id="add-column" type="button" aria-label="Add column" title="Add column"><svg class="icon"><use href="#i-plus"/></svg></button>
         <button class="icon-button" id="equalize-columns" type="button" aria-label="Equalize column widths" title="Equalize column widths"><svg class="icon"><use href="#i-layout"/></svg></button>
@@ -43,27 +42,6 @@
       </header>
       <nav class="column-bar" id="column-bar" aria-label="Columns"></nav>
       <button id="restore-toolbar" class="restore-toolbar" type="button" aria-label="Restore workspace controls (Ctrl+Shift+B)" title="Restore workspace controls · Ctrl+Shift+B" hidden>Show controls</button>
-      <form id="add-column-panel" class="panel column-panel add-column-panel" role="region" aria-labelledby="add-column-heading" hidden>
-        <header class="panel-heading"><h1 id="add-column-heading">Add a column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header>
-        <label class="field-label" for="column-kind">Starting point</label>
-        <select id="column-kind"><option value="bluesky">Bluesky</option><option value="reddit">Reddit</option><option value="website">Website</option></select>
-        <label class="field-label" for="add-column-url">URL</label>
-        <input id="add-column-url" inputmode="url" maxlength="2048" autocomplete="off" required placeholder="https://example.com" aria-describedby="add-column-note">
-        <label class="field-label" for="add-column-title">Column title</label>
-        <input id="add-column-title" maxlength="48" autocomplete="off" required placeholder="Column title">
-        <div id="add-column-profile-controls"><label class="field-label" for="add-column-profile">Browser profile</label>
-        <select id="add-column-profile"><option value="shared">Bluesky session (shared)</option><option value="isolated">Reddit session (shared)</option><option value="generic">Generic session</option></select></div>
-        <p class="panel-note" id="add-column-note">Presets only choose a starting URL and profile. Content opens on the original website; no social API is used.</p>
-        <div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Add column</button></div>
-      </form>
-      <section id="workspace-panel" class="panel" role="region" aria-labelledby="workspace-panel-title" hidden>
-        <div class="panel-form"><header class="panel-heading"><h1 id="workspace-panel-title">Workspaces</h1><button class="icon-button" type="button" data-close-panel aria-label="Close workspace manager">×</button></header>
-          <label class="field-label" for="workspace-name">Workspace name</label><input id="workspace-name" maxlength="48" autocomplete="off" placeholder="Workspace name">
-          <div class="workspace-actions"><button class="text-button emphasized" id="workspace-create" type="button">Create</button><button class="text-button" id="workspace-rename" type="button">Rename</button><button class="text-button" id="workspace-duplicate" type="button">Duplicate</button><button class="text-button danger" id="workspace-delete" type="button">Delete</button></div>
-          <p class="panel-note">Workspaces save column layout and profile assignments locally. Browser profiles remain shared and are never deleted with a workspace.</p>
-        </div>
-      </section>
-      <form id="column-form" class="panel column-panel" role="region" aria-labelledby="column-panel-title" hidden><header class="panel-heading"><h1 id="column-panel-title">Column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="column-value" id="column-value-label">Value</label><input id="column-value" autocomplete="off"><p class="panel-note" id="column-panel-note">Changes apply only to this column.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save</button></div></form>
     </main>
     <template id="column-template">
       <section class="column-header">
@@ -71,19 +49,7 @@
         <button class="icon-button small-button" type="button" data-nav="back" title="Back"><svg class="icon"><use href="#i-back"/></svg></button>
         <button class="icon-button small-button" type="button" data-nav="forward" title="Forward"><svg class="icon"><use href="#i-forward"/></svg></button>
         <button class="icon-button small-button" type="button" data-nav="reload" title="Reload"><svg class="icon"><use href="#i-reload"/></svg></button>
-        <details class="column-menu"><summary class="icon-button small-button" aria-label="More column options" title="Column options"><svg class="icon"><use href="#i-more"/></svg></summary><div class="menu-panel">
-          <button type="button" data-action="rename">Rename column…</button>
-          <button type="button" data-action="url">Change URL…</button>
-          <button type="button" data-action="external">Open in external browser</button>
-          <p class="menu-hint reddit-width-hint" hidden>Reddit’s header, search and share controls may clip below about 520 logical px. Widen this column or use Focus mode.</p>
-          <button type="button" data-action="article-back" hidden>Back to feed</button>
-          <button type="button" data-action="feed-refresh" hidden>Refresh feed now</button>
-          <button type="button" data-action="feed-interval" hidden>Turn automatic refresh off</button>
-          <button type="button" data-action="focus">Focus column</button>
-          <button type="button" data-action="duplicate">Duplicate column</button>
-          <details class="profile-submenu"><summary>Browser profile</summary><button type="button" data-action="profile" data-profile="shared">Bluesky session (shared)</button><button type="button" data-action="profile" data-profile="isolated">Reddit session (shared)</button><button type="button" data-action="profile" data-profile="generic">Generic session</button></details>
-          <hr><button type="button" data-action="close">Close column</button>
-        </div></details>
+        <button class="icon-button small-button column-menu-trigger" type="button" aria-label="More column options" title="Column options" data-open-column-menu><svg class="icon"><use href="#i-more"/></svg></button>
       </section>
       <button class="column-divider" type="button" role="separator" aria-orientation="vertical" aria-label="Drag to resize adjacent columns" title="↔ Drag to resize · Double-click to equalize"><span class="divider-grip" aria-hidden="true">↔</span></button>
     </template>

@@ -1,17 +1,7 @@
 const status = document.querySelector("#status");
 const columnBar = document.querySelector("#column-bar");
 const columnTemplate = document.querySelector("#column-template");
-const columnForm = document.querySelector("#column-form");
-const columnValue = document.querySelector("#column-value");
-const addColumnPanel = document.querySelector("#add-column-panel");
-const addColumnUrl = document.querySelector("#add-column-url");
-const addColumnTitle = document.querySelector("#add-column-title");
-const addColumnProfile = document.querySelector("#add-column-profile");
 let layout = null;
-let activePanel = null;
-let panelReturnFocus = null;
-let editColumnId = null;
-let editMode = "rename";
 let pointerResize = null;
 let pointerReorder = null;
 let suppressSelectClick = false;
@@ -39,48 +29,6 @@ function migrateLegacyTheme(snapshot) {
 }
 
 setTheme("system");
-const columnPanel = document.querySelector("#column-form");
-
-async function loadColumnDefaults() {
-  try {
-    const kind = document.querySelector("#column-kind").value;
-    const defaults = await invoke("get_column_defaults", { kind });
-    addColumnUrl.value = defaults.url;
-    addColumnTitle.value = defaults.title;
-    addColumnProfile.value = defaults.profileId;
-    document.querySelector("#add-column-profile-controls").hidden = kind === "rss";
-    addColumnUrl.type = "text";
-    addColumnUrl.placeholder = kind === "rss" ? "https://example.com/feed.xml" : "https://example.com";
-    document.querySelector("#add-column-note").textContent = kind === "rss"
-      ? "HTTPS RSS 2.0 or Atom feeds only. HTML summaries and images are omitted."
-      : "Presets open original websites in native WebViews; no social API is used.";
-  } catch (error) {
-    document.querySelector("#add-column-note").textContent = `Could not load this starting option: ${String(error)}`;
-  }
-}
-
-async function openPanel(panel, focusTarget) {
-  if (activePanel) await closePanel();
-  panelReturnFocus = document.activeElement;
-  try {
-    await invoke("set_shell_panel", { open: true });
-    document.body.classList.add("panel-open");
-    panel.hidden = false;
-    activePanel = panel;
-    focusTarget?.focus();
-  } catch (error) { announce(`Could not open panel: ${String(error)}`); }
-}
-
-async function closePanel() {
-  if (!activePanel) return;
-  activePanel.hidden = true;
-  activePanel = null;
-  document.body.classList.remove("panel-open");
-  try { await invoke("set_shell_panel", { open: false }); }
-  catch (error) { announce(`Could not restore content area: ${String(error)}`); }
-  if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
-  panelReturnFocus = null;
-}
 
 function syncWidths() {
   if (!layout) return;
@@ -106,15 +54,10 @@ function render(nextLayout) {
   setTheme(layout.theme);
   document.body.classList.toggle("toolbar-hidden", !layout.toolbarVisible);
   document.querySelector("#restore-toolbar").hidden = layout.toolbarVisible;
+  const activeWorkspace = layout.workspaces.find(workspace => workspace.id === layout.activeWorkspaceId);
   const workspacePicker = document.querySelector("#workspace-select");
-  workspacePicker.replaceChildren(...layout.workspaces.map(workspace => {
-    const option = document.createElement("option");
-    option.value = workspace.id;
-    option.textContent = workspace.name;
-    return option;
-  }));
-  workspacePicker.value = layout.activeWorkspaceId;
-  document.querySelector("#workspace-delete").disabled = layout.workspaces.length <= 1;
+  workspacePicker.textContent = activeWorkspace?.name || "Workspace";
+  workspacePicker.title = `Workspace: ${activeWorkspace?.name || "Workspace"}`;
   if (layout.recoveryNotice) announce(layout.recoveryNotice);
   const currentId = layout.focusedId || layout.selectedId;
   document.body.classList.toggle("focus-mode", Boolean(layout.focusedId));
@@ -132,14 +75,9 @@ function render(nextLayout) {
     select.setAttribute("aria-label", `Select column ${column.title}`);
     select.setAttribute("aria-current", String(column.id === currentId));
     header.querySelector(".column-title").textContent = column.title;
-    const redditWidthHint = header.querySelector(".reddit-width-hint");
-    let host = "";
-    try { host = new URL(column.url).hostname.toLowerCase(); } catch {}
-    const isReddit = host === "reddit.com" || host.endsWith(".reddit.com");
-    const shellWidth = columnBar.clientWidth;
-    const effectiveWidth = (layout.focusedId === column.id || shellWidth < 900)
-      ? shellWidth : shellWidth * column.width;
-    redditWidthHint.hidden = !isReddit || effectiveWidth >= 520;
+    const menuTrigger = header.querySelector("[data-open-column-menu]");
+    menuTrigger.id = `column-menu-trigger-${column.id}`;
+    menuTrigger.dataset.id = column.id;
     const badge = header.querySelector(".column-profile");
     badge.hidden = column.kind === "rss";
     badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
@@ -151,21 +89,6 @@ function render(nextLayout) {
       button.setAttribute("aria-label", `${button.dataset.nav} in ${column.title}`);
       button.hidden = column.kind === "rss" && button.dataset.nav !== "reload";
     });
-    header.querySelectorAll("[data-action]").forEach(button => { button.dataset.id = column.id; });
-    const focusAction = header.querySelector('[data-action="focus"]');
-    if (layout.focusedId === column.id) focusAction.textContent = "Restore all columns";
-    const closeAction = header.querySelector('[data-action="close"]');
-    closeAction.disabled = layout.columns.length <= 1;
-    closeAction.title = closeAction.disabled ? "At least one column must remain open" : "Close column";
-    const duplicateAction = header.querySelector('[data-action="duplicate"]');
-    duplicateAction.disabled = layout.columns.length >= 4;
-    duplicateAction.title = duplicateAction.disabled ? "The PoC supports at most four columns" : "Duplicate column";
-    header.querySelector('[data-action="article-back"]').hidden = !column.articleActive;
-    header.querySelector('[data-action="feed-refresh"]').hidden = true;
-    const refreshToggle = header.querySelector('[data-action="feed-interval"]');
-    refreshToggle.hidden = true;
-    refreshToggle.textContent = column.refreshMinutes == null ? "Turn automatic refresh on (30 min)" : "Turn automatic refresh off";
-    header.querySelector(".profile-submenu").hidden = column.kind === "rss";
     columnBar.append(header);
     if (index < layout.columns.length - 1) {
       const divider = fragment.querySelector(".column-divider");
@@ -177,14 +100,9 @@ function render(nextLayout) {
     }
   });
   const picker = document.querySelector("#column-switcher");
-  const priorPicker = picker.value;
-  picker.replaceChildren(...layout.columns.map(column => {
-    const option = document.createElement("option");
-    option.value = column.id;
-    option.textContent = column.title;
-    return option;
-  }));
-  picker.value = layout.focusedId || layout.selectedId || priorPicker;
+  const selectedColumn = layout.columns.find(column => column.id === (layout.focusedId || layout.selectedId));
+  picker.textContent = selectedColumn?.title || "Column";
+  picker.title = `Select column: ${selectedColumn?.title || "Column"}`;
   document.querySelector("#restore-column").disabled = layout.closedColumns.length === 0 || layout.columns.length >= 4;
   document.querySelector("#add-column").disabled = layout.columns.length >= 4;
   const restoreFocus = document.querySelector("#restore-focus");
@@ -209,106 +127,42 @@ async function updateLayout(command, args = {}, message = "Column layout updated
   }
 }
 
+async function openShellPopup(kind, trigger, options = {}) {
+  const rect = trigger.getBoundingClientRect();
+  await invoke("open_shell_popup", {
+    kind,
+    id: options.id ?? null,
+    mode: options.mode ?? null,
+    anchorX: options.alignRight ? rect.right : rect.left,
+    anchorTop: rect.top,
+    anchorBottom: rect.bottom,
+    alignRight: Boolean(options.alignRight),
+    returnFocusId: trigger.id,
+  }).catch(error => announce(`Could not open menu: ${String(error)}`));
+}
+
+function restorePopupFocus(id) {
+  const target = id ? document.getElementById(id) : null;
+  (target?.isConnected ? target : document.querySelector("#add-column"))?.focus();
+}
+
 document.querySelector("#settings-button").addEventListener("click", async event => {
   const rect = event.currentTarget.getBoundingClientRect();
-  await invoke("open_settings_popup", { anchorX: rect.right, anchorBottom: rect.bottom })
-    .catch(error => announce(`Could not open settings: ${String(error)}`));
+  await invoke("open_settings_popup", {
+    anchorX: rect.right, anchorTop: rect.top, anchorBottom: rect.bottom,
+    returnFocusId: event.currentTarget.id,
+  }).catch(error => announce(`Could not open settings: ${String(error)}`));
 });
 document.querySelector("#restore-toolbar").addEventListener("click", async () => {
   await updateLayout("set_toolbar_visibility", { visible: true }, "Workspace controls restored.");
 });
-const workspacePanel = document.querySelector("#workspace-panel");
-document.querySelector("#workspace-manager-button").addEventListener("click", () => openPanel(workspacePanel, document.querySelector("#workspace-name")));
-document.querySelector("#workspace-select").addEventListener("change", event => updateLayout("select_workspace", { id: event.target.value }, "Switched workspace; inactive native views were released."));
-document.querySelector("#workspace-create").addEventListener("click", async () => {
-  const name = document.querySelector("#workspace-name").value.trim();
-  const result = await updateLayout("create_workspace", { name }, "Created workspace.");
-  if (result) {
-    const id = result.workspaces.at(-1).id;
-    await updateLayout("select_workspace", { id }, "Created and selected workspace.");
-    document.querySelector("#workspace-name").value = "";
-  }
-});
-document.querySelector("#workspace-rename").addEventListener("click", async () => {
-  const name = document.querySelector("#workspace-name").value.trim();
-  const result = await updateLayout("rename_workspace", { id: layout.activeWorkspaceId, name }, "Renamed workspace.");
-  if (result) document.querySelector("#workspace-name").value = "";
-});
-document.querySelector("#workspace-duplicate").addEventListener("click", async () => {
-  const result = await updateLayout("duplicate_workspace", { id: layout.activeWorkspaceId }, "Duplicated workspace.");
-  if (result) await updateLayout("select_workspace", { id: result.workspaces.at(-1).id }, "Duplicated and selected workspace.");
-});
-document.querySelector("#workspace-delete").addEventListener("click", async () => {
-  const active = layout.workspaces.find(item => item.id === layout.activeWorkspaceId);
-  if (!active || layout.workspaces.length <= 1) return;
-  if (!window.confirm("Delete workspace “" + active.name + "”? Its browser profiles and authenticated sessions will remain available.")) return;
-  await updateLayout("delete_workspace", { id: active.id }, "Deleted workspace; browser profiles were preserved.");
-});
-document.querySelector("#workspace-name").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); document.querySelector("#workspace-rename").click(); } });
-document.querySelectorAll("[data-close-panel]").forEach(button => button.addEventListener("click", closePanel));
-
-function openColumnPanel(mode, id) {
-  editMode = mode;
-  editColumnId = id;
-  const column = layout.columns.find(item => item.id === id);
-  const isUrl = mode === "url";
-  document.querySelector("#column-panel-title").textContent = isUrl ? "Change column URL" : "Rename column";
-  document.querySelector("#column-value-label").textContent = isUrl ? "Website URL" : "Column title";
-  columnValue.type = isUrl ? "url" : "text";
-  columnValue.placeholder = isUrl ? "https://example.com" : "Column title";
-  columnValue.value = isUrl ? column.url : column.title;
-  document.querySelector("#column-panel-note").textContent = "Changes apply only to this column.";
-  openPanel(columnPanel, columnValue);
-}
-
-columnForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const value = columnValue.value.trim();
-  if (!value || !editColumnId) return;
-  const column = layout.columns.find(item => item.id === editColumnId);
-  if (editMode === "rename") {
-    const result = await updateLayout("rename_column", { id: editColumnId, title: value }, `Renamed ${column?.title || "column"}.`);
-    if (result) await closePanel();
-    return;
-  }
-  const result = await updateLayout("navigate_column", { id: editColumnId, url: value }, `Navigating ${column?.title || "column"}.`);
-  if (result) {
-    if (column?.kind === "rss") invoke("refresh_feed", { id: column.id }).catch(error => announce(`Feed refresh failed: ${String(error)}`));
-    await closePanel();
-  }
-  else { document.querySelector("#column-panel-note").textContent = "That URL could not be opened. Use an external HTTP or HTTPS address."; columnValue.focus(); }
-});
-
-document.querySelector("#add-column").addEventListener("click", async () => {
-  await loadColumnDefaults();
-  await openPanel(addColumnPanel, addColumnUrl);
-});
-document.querySelector("#column-kind").addEventListener("change", loadColumnDefaults);
-addColumnPanel.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (!layout || layout.columns.length >= 4) return;
-  const kind = document.querySelector("#column-kind").value;
-  const result = await updateLayout("add_column", {
-    kind: kind === "rss" ? "rss" : "website",
-    url: addColumnUrl.value.trim(),
-    title: addColumnTitle.value.trim(),
-    profileId: kind === "rss" ? "generic" : addColumnProfile.value,
-  }, kind === "rss" ? "Added RSS/Atom column." : "Added website column.");
-  if (result) await closePanel();
-  else addColumnUrl.focus();
-});
+document.querySelector("#workspace-manager-button").addEventListener("click", event => openShellPopup("workspace-manager", event.currentTarget, { alignRight: true }));
+document.querySelector("#workspace-select").addEventListener("click", event => openShellPopup("workspace-select", event.currentTarget));
+document.querySelector("#column-switcher").addEventListener("click", event => openShellPopup("column-select", event.currentTarget));
+document.querySelector("#add-column").addEventListener("click", event => openShellPopup("add-column", event.currentTarget));
 document.querySelector("#equalize-columns").addEventListener("click", () => updateLayout("equalize_columns", {}, "Column widths equalized."));
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
-document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
-
-async function closeColumnMenus(except = null) {
-  const menus = [...columnBar.querySelectorAll(".column-menu[open]")].filter(menu => menu !== except);
-  if (!menus.length) return;
-  menus.forEach(menu => { menu.open = false; });
-  document.body.classList.remove("panel-open");
-  await invoke("set_shell_panel", { open: false }).catch(error => announce(`Could not close column menu: ${String(error)}`));
-}
 
 columnBar.addEventListener("click", async event => {
   const refreshButton = event.target.closest("button[data-nav=reload]");
@@ -317,19 +171,9 @@ columnBar.addEventListener("click", async event => {
       .then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`));
     return;
   }
-  const menuSummary = event.target.closest(".column-menu > summary");
-  if (menuSummary) {
-    event.preventDefault();
-    const menu = menuSummary.parentElement;
-    const opening = !menu.open;
-    await closeColumnMenus(menu);
-    if (opening) {
-      try {
-        await invoke("set_shell_panel", { open: true });
-        document.body.classList.add("panel-open");
-        menu.open = true;
-      } catch (error) { announce(`Could not open column menu: ${String(error)}`); }
-    }
+  const menuButton = event.target.closest("button[data-open-column-menu]");
+  if (menuButton) {
+    await openShellPopup("column-menu", menuButton, { id: menuButton.dataset.id, alignRight: true });
     return;
   }
   const navButton = event.target.closest("button[data-nav]");
@@ -345,23 +189,44 @@ columnBar.addEventListener("click", async event => {
     if (result) columnBar.querySelector(`.column-select[data-id="${CSS.escape(result.selectedId)}"]`)?.focus();
     return;
   }
-  const actionButton = event.target.closest("button[data-action]");
-  if (!actionButton || actionButton.disabled) return;
-  const { action, id } = actionButton.dataset;
-  await closeColumnMenus();
-  if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
-  if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
-  if (action === "article-back") { await updateLayout("back_to_feed", { id }, "Returned to feed; the reader position is preserved."); return; }
-  if (action === "feed-refresh") { await invoke("refresh_feed", { id }).then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`)); return; }
-  if (action === "feed-interval") { await updateLayout("toggle_feed_refresh", { id }, "Updated feed refresh schedule."); return; }
-  if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
-  if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
-  if (action === "profile") { await updateLayout("set_profile", { id, profileId: actionButton.dataset.profile }, "Updated browser profile. This reloads only the selected column."); return; }
-  if (action === "focus") {
-    const next = layout.focusedId === id ? null : id;
-    await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");
-  }
 });
+
+async function applyShellPopupAction(payload) {
+  const { kind, action, id, value } = payload;
+  if (action === "dismiss") return;
+  if (kind === "column-menu" || kind === "column-edit") {
+    if (action === "rename") await updateLayout("rename_column", { id, title: value }, "Column renamed.");
+    else if (action === "url") await updateLayout("navigate_column", { id, url: value }, "Column URL changed.");
+    else if (action === "external") await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`));
+    else if (action === "duplicate") await updateLayout("duplicate_column", { id }, "Duplicated column.");
+    else if (action === "close-column") await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar.");
+    else if (action === "profile") await updateLayout("set_profile", { id, profileId: payload.profileId }, "Updated browser profile. This reloads only the selected column.");
+    else if (action === "focus") {
+      const next = layout.focusedId === id ? null : id;
+      await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");
+    }
+  } else if (kind === "workspace-select") {
+    await updateLayout("select_workspace", { id }, "Switched workspace; inactive native views were released.");
+  } else if (kind === "column-select") {
+    await updateLayout("select_column", { id }, "Switched to selected column.");
+  } else if (kind === "workspace-manager") {
+    if (action === "create") {
+      const result = await updateLayout("create_workspace", { name: value }, "Created workspace.");
+      const created = result?.workspaces.at(-1);
+      if (created) await updateLayout("select_workspace", { id: created.id }, "Created and selected workspace.");
+    } else if (action === "rename") await updateLayout("rename_workspace", { id, name: value }, "Renamed workspace.");
+    else if (action === "duplicate") {
+      const result = await updateLayout("duplicate_workspace", { id }, "Duplicated workspace.");
+      const duplicate = result?.workspaces.at(-1);
+      if (duplicate) await updateLayout("select_workspace", { id: duplicate.id }, "Duplicated and selected workspace.");
+    } else if (action === "delete") await updateLayout("delete_workspace", { id }, "Deleted workspace; browser profiles were preserved.");
+  } else if (kind === "add-column" && action === "add") {
+    await updateLayout("add_column", {
+      kind: "website", url: payload.url, title: payload.title, profileId: payload.profileId,
+    }, "Added website column.");
+  }
+  restorePopupFocus(payload.returnFocusId);
+}
 
 columnBar.addEventListener("pointerdown", event => {
   const select = event.target.closest(".column-select");
@@ -456,34 +321,28 @@ const narrowObserver = new ResizeObserver(([entry]) => {
 });
 narrowObserver.observe(document.documentElement);
 
-document.addEventListener("click", event => {
-  if (!event.target.closest(".column-menu")) closeColumnMenus();
-});
 document.addEventListener("keydown", event => {
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "b" && layout && !layout.toolbarVisible) {
     event.preventDefault();
     invoke("set_toolbar_visibility", { visible: true }).then(render)
       .catch(error => announce(`Could not restore controls: ${String(error)}`));
   }
-  if (!activePanel) return;
-  if (event.key === "Escape") { event.preventDefault(); closePanel(); return; }
-  if (event.key === "Tab") {
-    const items = [...activePanel.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
-    const first = items[0]; const last = items.at(-1);
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-  }
 });
 
 refresh();
-window.__TAURI__.event.listen("options-action", event => {
-  const { action, value } = event.payload;
-  if (action === "theme") invoke("set_theme", { theme: value }).then(render)
+window.__TAURI__.event.listen("shell-popup-action", event => {
+  applyShellPopupAction(event.payload).catch(error => announce(`Menu action failed: ${String(error)}`));
+});
+window.__TAURI__.event.listen("shell-popup-closed", event => restorePopupFocus(event.payload));
+window.__TAURI__.event.listen("options-action", async event => {
+  const { action, value, returnFocusId } = event.payload;
+  if (action === "theme") await invoke("set_theme", { theme: value }).then(render)
     .catch(error => announce(`Could not save theme: ${String(error)}`));
-  else if (action === "hide-toolbar") invoke("set_toolbar_visibility", { visible: false }).then(render)
+  else if (action === "hide-toolbar") await invoke("set_toolbar_visibility", { visible: false }).then(render)
     .catch(error => announce(`Could not hide controls: ${String(error)}`));
-  else if (action === "show-toolbar") invoke("set_toolbar_visibility", { visible: true }).then(render)
+  else if (action === "show-toolbar") await invoke("set_toolbar_visibility", { visible: true }).then(render)
     .catch(error => announce(`Could not restore controls: ${String(error)}`));
+  restorePopupFocus(returnFocusId);
 });
 window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
   if (layout && !layout.toolbarVisible) {

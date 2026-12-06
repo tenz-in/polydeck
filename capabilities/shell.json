@@ -5,8 +5,8 @@
   "webviews": ["shell"],
   "permissions": [
     "allow-shell-probe",
-    "allow-set-shell-panel",
     "allow-open-settings-popup",
+    "allow-open-shell-popup",
     "allow-set-toolbar-visibility",
     "allow-get-layout",
     "allow-select-column",

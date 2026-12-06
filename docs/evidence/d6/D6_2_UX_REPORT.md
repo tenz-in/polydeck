@@ -10,17 +10,17 @@
 
 **PASS (implementation):** `web/style.css` gives shell-controlled scroll areas a thin track and a low-contrast thumb at rest, a clearer thumb while hovered/focused, and an accent thumb on direct hover. `web/rss-reader.css` applies the same treatment to the bundled reader surface. The styling uses CSS only and adds no dependency.
 
-**Boundary:** third-party website WebViews intentionally remain independent of shell styling. Polydeck+ does not inject CSS or scripts into those sites, so their scrollbar appearance cannot be changed safely through this shell stylesheet. RSS remains gated off; its bundled reader styling has not received native runtime validation.
+**D6.2B update:** the pinned native WebView2 FluentOverlay option is now applied to all WebView builders. It gives external pages an adaptive native overlay scrollbar treatment without injecting CSS or scripts. It does not document an exact thumb width. See [D6.2B menu and scrollbar report](D6_2B_MENU_SCROLLBAR_REPORT.md) for runtime and minimum-version limits.
 
 **PENDING:** inspect shell panel and reader thumb visibility, contrast, keyboard scrolling, and pointer dragging on a normal Windows host. CSS implementation is not a visual runtime pass.
 
 ### Reddit narrow-column rendering
 
-The supplied 445 px raster shows Reddit's top navigation/brand, search, and share controls partly clipped or crowded. The capture does not establish the native WebView CSS viewport width, Windows display scale, browser zoom, or exact app-window bounds. The app computes child view bounds from the Windows client size converted to logical pixels using `scale_factor`; it sets no site zoom and injects no Reddit-specific code. The image alone therefore cannot prove whether the cause is Reddit's responsive layout, display scaling, or an app geometry defect. Root cause: **INCONCLUSIVE**.
+The supplied 445 px raster shows Reddit's top navigation/brand, search, and share controls partly clipped or crowded. The owner accepts this as likely caused by Reddit's responsive layout. No additional site-specific workaround or viewport investigation is planned under D6.2B. Any independent native shell/WebView alignment concern remains a separate geometry check.
 
 **PASS (mitigation implemented):** when a Reddit URL receives less than about 520 logical px, the column overflow menu shows an app-owned note recommending a wider divider or Focus mode. The threshold is a provisional usability hint, not an enforced minimum; no forced width interferes with four-column layouts. It is not a claim that Reddit is fully usable at 520 px.
 
-**PENDING:** compare the same URL at known logical viewport widths (approximately 400, 520, 640, and 800 px) and 100%/150% Windows scaling on the normal host. Confirm the native child bounds align with each column and note which Reddit controls recover. Do not complete sign-in, challenges, or other account actions as part of this visual check.
+The owner-accepted site limitation does not change the pending verification of application-owned geometry, DPI scaling, or shell popup placement. Flexible column resizing and Focus mode remain the practical mitigation.
 
 ### Blue palette and icon
 

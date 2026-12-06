@@ -10,6 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use tauri::webview::ScrollBarStyle;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
     window::WindowBuilder,
@@ -73,7 +74,6 @@ struct LayoutState {
     closed_columns: Vec<Column>,
     selected_id: String,
     focused_id: Option<String>,
-    panel_open: bool,
     next_id: u64,
     next_view_id: u64,
     workspaces: Vec<workspace::Workspace>,
@@ -874,17 +874,6 @@ fn get_layout(state: tauri::State<'_, Arc<Mutex<LayoutState>>>) -> Result<Layout
     Ok(snapshot(&state))
 }
 
-#[tauri::command]
-fn set_shell_panel(
-    window: Window,
-    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
-    open: bool,
-) -> Result<(), String> {
-    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-    state.panel_open = open;
-    apply_layout(&window, &state).map_err(|error| error.to_string())
-}
-
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct OptionsAction {
@@ -931,6 +920,404 @@ fn parse_settings_action(url: &Url) -> Option<OptionsAction> {
     valid.then_some(OptionsAction { action, value })
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShellPopupAction {
+    kind: String,
+    action: String,
+    id: Option<String>,
+    value: Option<String>,
+    column_kind: Option<String>,
+    url: Option<String>,
+    title: Option<String>,
+    profile_id: Option<String>,
+    return_focus_id: Option<String>,
+}
+
+fn is_shell_popup_document(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/shell-popup.html"
+        && url.query().is_none()
+}
+
+fn parse_shell_popup_action(url: &Url) -> Option<ShellPopupAction> {
+    if url.as_str().len() > 8192
+        || url.scheme() != "https"
+        || url.host_str() != Some("tauri.localhost")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/shell-popup-action"
+    {
+        return None;
+    }
+    let mut fields = std::collections::BTreeMap::new();
+    for (key, value) in url.query_pairs() {
+        if fields.insert(key.to_string(), value.to_string()).is_some() {
+            return None;
+        }
+    }
+    if fields.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "kind" | "action" | "id" | "value" | "columnKind" | "url" | "title" | "profileId"
+        )
+    }) {
+        return None;
+    }
+    let kind = fields.remove("kind")?;
+    let action = fields.remove("action")?;
+    let id = fields.remove("id");
+    let value = fields.remove("value");
+    let column_kind = fields.remove("columnKind");
+    let url_value = fields.remove("url");
+    let title = fields.remove("title");
+    let profile_id = fields.remove("profileId");
+    let valid_id = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 80
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    };
+    let has_id = id.as_deref().is_some_and(valid_id);
+    let valid = match (kind.as_str(), action.as_str()) {
+        (
+            "column-menu" | "workspace-select" | "column-select" | "workspace-manager"
+            | "add-column" | "column-edit",
+            "dismiss",
+        ) => true,
+        ("column-menu", "duplicate" | "focus" | "external" | "close-column") => has_id,
+        ("column-menu", "rename" | "url") => {
+            has_id && value.as_deref().is_some_and(|value| value.len() <= 2048)
+        }
+        ("column-menu", "profile") => {
+            has_id
+                && matches!(
+                    profile_id.as_deref(),
+                    Some("shared") | Some("isolated") | Some("generic")
+                )
+        }
+        ("workspace-select" | "column-select", "select") => has_id,
+        ("workspace-manager", "create") => value
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty() && value.len() <= 192),
+        ("workspace-manager", "rename") => {
+            has_id
+                && value
+                    .as_deref()
+                    .is_some_and(|value| !value.trim().is_empty() && value.len() <= 192)
+        }
+        ("workspace-manager", "duplicate" | "delete") => has_id,
+        ("add-column", "add") => {
+            matches!(
+                column_kind.as_deref(),
+                Some("bluesky" | "reddit" | "website")
+            ) && url_value
+                .as_deref()
+                .is_some_and(|value| value.len() <= 2048)
+                && title.as_deref().is_some_and(|value| value.len() <= 192)
+                && matches!(
+                    profile_id.as_deref(),
+                    Some("shared") | Some("isolated") | Some("generic")
+                )
+        }
+        ("column-edit", "rename" | "url") => {
+            has_id && value.as_deref().is_some_and(|value| value.len() <= 2048)
+        }
+        _ => false,
+    };
+    valid.then_some(ShellPopupAction {
+        kind,
+        action,
+        id,
+        value,
+        column_kind,
+        url: url_value,
+        title,
+        profile_id,
+        return_focus_id: None,
+    })
+}
+
+fn popup_dimensions(kind: &str, available_height: f64) -> Result<(f64, f64), String> {
+    let (width, height): (f64, f64) = match kind {
+        "column-menu" => (268.0, 390.0),
+        "workspace-select" => (264.0, 360.0),
+        "column-select" => (264.0, 320.0),
+        "workspace-manager" => (320.0, 320.0),
+        "add-column" => (340.0, 390.0),
+        "column-edit" => (340.0, 250.0),
+        _ => return Err("Unknown workspace popup.".into()),
+    };
+    Ok((width, height.min(available_height.max(180.0))))
+}
+
+#[tauri::command]
+fn open_shell_popup(
+    app: AppHandle,
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    kind: String,
+    id: Option<String>,
+    mode: Option<String>,
+    anchor_x: f64,
+    anchor_top: f64,
+    anchor_bottom: f64,
+    align_right: bool,
+    return_focus_id: String,
+) -> Result<(), String> {
+    if ![anchor_x, anchor_top, anchor_bottom]
+        .iter()
+        .all(|value| value.is_finite())
+        || anchor_x < 0.0
+        || anchor_top < 0.0
+        || anchor_bottom < anchor_top
+        || return_focus_id.len() > 96
+    {
+        return Err("Invalid popup anchor.".into());
+    }
+    let (theme, mut data) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let mut data = serde_json::Map::new();
+        data.insert("kind".into(), serde_json::Value::String(kind.clone()));
+        match kind.as_str() {
+            "column-menu" | "column-edit" => {
+                let id = id.as_deref().ok_or("Column selection is missing.")?;
+                let column = &state.columns[find_column(&state, id)?];
+                data.insert("id".into(), column.id.clone().into());
+                data.insert("title".into(), column.title.clone().into());
+                data.insert("url".into(), column.url.clone().into());
+                data.insert("profileId".into(), column.profile_id.clone().into());
+                data.insert("mode".into(), mode.clone().unwrap_or_default().into());
+                data.insert("columnCount".into(), state.columns.len().into());
+                data.insert(
+                    "profileChoices".into(),
+                    serde_json::json!([
+                        {"id":"shared","name":"Bluesky session (shared)"},
+                        {"id":"isolated","name":"Reddit session (shared)"},
+                        {"id":"generic","name":"Generic session"}
+                    ]),
+                );
+                data.insert(
+                    "focused".into(),
+                    (state.focused_id.as_deref() == Some(id)).into(),
+                );
+                let client_width = window
+                    .inner_size()
+                    .map_err(|error| error.to_string())?
+                    .to_logical::<f64>(window.scale_factor().map_err(|error| error.to_string())?)
+                    .width;
+                let effective_width =
+                    if client_width < NARROW_WIDTH || state.focused_id.as_deref() == Some(id) {
+                        client_width
+                    } else {
+                        client_width * column.width
+                    };
+                let host = Url::parse(&column.url)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                    .unwrap_or_default();
+                data.insert(
+                    "redditWidthHint".into(),
+                    ((host == "reddit.com" || host.ends_with(".reddit.com"))
+                        && effective_width < 520.0)
+                        .into(),
+                );
+            }
+            "workspace-select" | "column-select" => {
+                let choices = if kind == "column-select" {
+                    state
+                        .columns
+                        .iter()
+                        .map(|item| serde_json::json!({"id": item.id, "name": item.title}))
+                        .collect::<Vec<_>>()
+                } else {
+                    state
+                        .workspaces
+                        .iter()
+                        .map(|item| serde_json::json!({"id": item.id, "name": item.name}))
+                        .collect::<Vec<_>>()
+                };
+                let selected = if kind == "column-select" {
+                    state.focused_id.as_deref().unwrap_or(&state.selected_id)
+                } else {
+                    &state.active_workspace_id
+                };
+                data.insert("selectedId".into(), selected.into());
+                data.insert("items".into(), serde_json::Value::Array(choices));
+            }
+            "workspace-manager" => {
+                let workspace = state
+                    .workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == state.active_workspace_id)
+                    .ok_or("Active workspace is unavailable.")?;
+                data.insert("id".into(), workspace.id.clone().into());
+                data.insert("name".into(), workspace.name.clone().into());
+                data.insert("canDelete".into(), (state.workspaces.len() > 1).into());
+                data.insert(
+                    "canCreate".into(),
+                    (state.workspaces.len() < workspace::MAX_WORKSPACES).into(),
+                );
+            }
+            "add-column" => {
+                let defaults = column_defaults_for("bluesky")?;
+                let presets = ["bluesky", "reddit", "website"]
+                    .into_iter()
+                    .filter_map(|key| {
+                        column_defaults_for(key).ok().map(|defaults| {
+                            (
+                                key.to_owned(),
+                                serde_json::json!({
+                                    "url": defaults.url,
+                                    "title": defaults.title,
+                                    "profileId": defaults.profile_id
+                                }),
+                            )
+                        })
+                    })
+                    .collect::<serde_json::Map<_, _>>();
+                data.insert("presets".into(), serde_json::Value::Object(presets));
+                data.insert("url".into(), defaults.url.into());
+                data.insert("title".into(), defaults.title.into());
+                data.insert("profileId".into(), defaults.profile_id.into());
+                data.insert(
+                    "profileChoices".into(),
+                    serde_json::json!([
+                        {"id":"shared","name":"Bluesky session (shared)"},
+                        {"id":"isolated","name":"Reddit session (shared)"},
+                        {"id":"generic","name":"Generic session"}
+                    ]),
+                );
+            }
+            _ => return Err("Unknown workspace popup.".into()),
+        }
+        (state.theme.clone(), serde_json::Value::Object(data))
+    };
+    data["theme"] = serde_json::Value::String(theme);
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let origin = window.inner_position().map_err(|error| error.to_string())?;
+    let monitor = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "Could not identify the window's monitor.".to_owned())?;
+    let area = monitor.work_area();
+    let available_height = area.size.height as f64 / scale;
+    let (width, height) = popup_dimensions(&kind, available_height)?;
+    let physical_width = (width * scale).round() as i32;
+    let physical_height = (height * scale).round() as i32;
+    let left = area.position.x;
+    let top = area.position.y;
+    let right = area.position.x + area.size.width as i32;
+    let bottom = area.position.y + area.size.height as i32;
+    let anchor_x_physical = origin.x + (anchor_x * scale).round() as i32;
+    let anchor_top_physical = origin.y + (anchor_top * scale).round() as i32;
+    let anchor_bottom_physical = origin.y + (anchor_bottom * scale).round() as i32;
+    let target_x = if align_right {
+        anchor_x_physical - physical_width
+    } else {
+        anchor_x_physical
+    };
+    let below_y = anchor_bottom_physical;
+    let above_y = anchor_top_physical - physical_height;
+    let target_y = if below_y + physical_height <= bottom {
+        below_y
+    } else if above_y >= top {
+        above_y
+    } else {
+        below_y
+    };
+    let x = target_x.clamp(left, (right - physical_width).max(left)) as f64 / scale;
+    let y = target_y.clamp(top, (bottom - physical_height).max(top)) as f64 / scale;
+    let id_number = OPTIONS_POPUP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("shell-popup-{id_number}");
+    let document = "https://tauri.localhost/shell-popup.html";
+    let initializer = format!(
+        "if(location.href==={})window.__POLYDECK_POPUP_DATA__={};",
+        serde_json::to_string(document).map_err(|error| error.to_string())?,
+        serde_json::to_string(&data).map_err(|error| error.to_string())?
+    );
+    let action_app = app.clone();
+    let action_parent = window.clone();
+    let action_label = label.clone();
+    let focus_id_for_navigation = return_focus_id.clone();
+    let popup = WindowBuilder::new(&app, &label)
+        .title("Polydeck+")
+        .parent(&window)
+        .map_err(|error| error.to_string())?
+        .decorations(false)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(true)
+        .inner_size(width, height)
+        .position(x, y)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let action_app_for_route = action_app.clone();
+    let return_focus = return_focus_id.clone();
+    let builder = tauri::webview::WebviewBuilder::new(
+        format!("shell-popup-view-{id_number}"),
+        WebviewUrl::App("shell-popup.html".into()),
+    )
+    .use_https_scheme(true)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+    .initialization_script(initializer)
+    .devtools(false)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+    .on_navigation(move |url| {
+        if is_shell_popup_document(&url) {
+            return true;
+        }
+        if let Some(mut action) = parse_shell_popup_action(&url) {
+            let is_close = action.action == "close";
+            action.return_focus_id = Some(focus_id_for_navigation.clone());
+            let _ = action_app_for_route.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "shell-popup-action",
+                action,
+            );
+            let _ = action_app_for_route.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "shell-popup-closed",
+                &focus_id_for_navigation,
+            );
+            if let Some(popup) = action_app_for_route.get_window(&action_label) {
+                let _ = popup.close();
+            }
+            if is_close {
+                let _ = action_parent.set_focus();
+            }
+        }
+        false
+    });
+    popup
+        .add_child(
+            builder,
+            LogicalPosition::new(0.0, 0.0),
+            LogicalSize::new(width, height),
+        )
+        .map_err(|error| error.to_string())?;
+    let popup_on_blur = popup.clone();
+    let focus_app = app.clone();
+    popup.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Focused(false)) {
+            let _ = popup_on_blur.close();
+            let _ = focus_app.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "shell-popup-closed",
+                &return_focus,
+            );
+        }
+    });
+    Ok(())
+}
+
 static OPTIONS_POPUP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tauri::command]
@@ -939,9 +1326,17 @@ fn open_settings_popup(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     anchor_x: f64,
+    anchor_top: f64,
     anchor_bottom: f64,
+    return_focus_id: String,
 ) -> Result<(), String> {
-    if !anchor_x.is_finite() || !anchor_bottom.is_finite() || anchor_x < 0.0 || anchor_bottom < 0.0
+    if !anchor_x.is_finite()
+        || !anchor_top.is_finite()
+        || !anchor_bottom.is_finite()
+        || anchor_x < 0.0
+        || anchor_top < 0.0
+        || anchor_bottom < anchor_top
+        || return_focus_id.len() > 96
     {
         return Err("Invalid settings anchor.".into());
     }
@@ -950,7 +1345,7 @@ fn open_settings_popup(
         (state.theme.clone(), state.toolbar_visible)
     };
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let origin = window.outer_position().map_err(|error| error.to_string())?;
+    let origin = window.inner_position().map_err(|error| error.to_string())?;
     let monitor = window
         .current_monitor()
         .map_err(|error| error.to_string())?
@@ -961,11 +1356,20 @@ fn open_settings_popup(
     let physical_width = (width * scale).round() as i32;
     let physical_height = (height * scale).round() as i32;
     let target_x = origin.x + (anchor_x * scale).round() as i32 - physical_width;
-    let target_y = origin.y + (anchor_bottom * scale).round() as i32;
+    let anchor_top = origin.y + (anchor_top * scale).round() as i32;
+    let anchor_bottom = origin.y + (anchor_bottom * scale).round() as i32;
     let min_x = area.position.x;
     let min_y = area.position.y;
     let max_x = (area.position.x + area.size.width as i32 - physical_width).max(min_x);
-    let max_y = (area.position.y + area.size.height as i32 - physical_height).max(min_y);
+    let bottom = area.position.y + area.size.height as i32;
+    let max_y = (bottom - physical_height).max(min_y);
+    let target_y = if anchor_bottom + physical_height <= bottom {
+        anchor_bottom
+    } else if anchor_top - physical_height >= min_y {
+        anchor_top - physical_height
+    } else {
+        anchor_bottom
+    };
     let x = target_x.clamp(min_x, max_x) as f64 / scale;
     let y = target_y.clamp(min_y, max_y) as f64 / scale;
     let id = OPTIONS_POPUP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -975,7 +1379,6 @@ fn open_settings_popup(
         .parent(&window)
         .map_err(|error| error.to_string())?
         .decorations(false)
-        .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
         .focused(true)
@@ -986,6 +1389,9 @@ fn open_settings_popup(
 
     let action_app = app.clone();
     let action_label = label.clone();
+    let action_parent = window.clone();
+    let focus_id_for_navigation = return_focus_id.clone();
+    let focus_id_for_blur = return_focus_id;
     let builder = tauri::webview::WebviewBuilder::new(
         format!("settings-popup-view-{id}"),
         WebviewUrl::App(
@@ -993,6 +1399,7 @@ fn open_settings_popup(
         ),
     )
     .use_https_scheme(true)
+    .scroll_bar_style(ScrollBarStyle::FluentOverlay)
     .devtools(false)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
@@ -1001,11 +1408,19 @@ fn open_settings_popup(
             return true;
         }
         if let Some(action) = parse_settings_action(&url) {
+            let is_close = action.action == "close";
             let _ = action_app.emit_to(
                 tauri::EventTarget::webview("shell"),
                 "options-action",
-                action,
+                serde_json::json!({
+                    "action": action.action,
+                    "value": action.value,
+                    "returnFocusId": focus_id_for_navigation.clone()
+                }),
             );
+            if is_close {
+                let _ = action_parent.set_focus();
+            }
         }
         if let Some(popup) = action_app.get_window(&action_label) {
             let _ = popup.close();
@@ -1020,9 +1435,15 @@ fn open_settings_popup(
         )
         .map_err(|error| error.to_string())?;
     let close_on_blur = popup.clone();
+    let focus_app = app.clone();
     popup.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Focused(false)) {
             let _ = close_on_blur.close();
+            let _ = focus_app.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "shell-popup-closed",
+                &focus_id_for_blur,
+            );
         }
     });
     Ok(())
@@ -2031,7 +2452,6 @@ fn main() {
         closed_columns: Vec::new(),
         selected_id,
         focused_id: None,
-        panel_open: false,
         next_id: 100,
         next_view_id: initial_count as u64 + 1,
         workspaces,
@@ -2059,8 +2479,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             shell_probe,
             get_layout,
-            set_shell_panel,
             open_settings_popup,
+            open_shell_popup,
             set_toolbar_visibility,
             select_column,
             get_column_defaults,
@@ -2219,6 +2639,65 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn shell_popup_accepts_only_its_exact_document_and_allowlisted_routes() {
+        assert!(is_shell_popup_document(
+            &Url::parse("https://tauri.localhost/shell-popup.html").unwrap()
+        ));
+        assert!(!is_shell_popup_document(
+            &Url::parse("https://tauri.localhost/shell-popup.html?redirect=https://evil.test")
+                .unwrap()
+        ));
+        assert!(!is_shell_popup_document(
+            &Url::parse("https://example.com/shell-popup.html").unwrap()
+        ));
+
+        let close = parse_shell_popup_action(
+            &Url::parse(
+                "https://tauri.localhost/shell-popup-action?kind=add-column&action=dismiss",
+            )
+            .unwrap(),
+        );
+        assert_eq!(close.map(|action| action.action), Some("dismiss".into()));
+        assert!(
+            parse_shell_popup_action(
+                &Url::parse(
+                    "https://tauri.localhost/shell-popup-action?kind=unknown&action=dismiss"
+                )
+                .unwrap()
+            )
+            .is_none()
+        );
+        assert!(parse_shell_popup_action(
+            &Url::parse(
+                "https://tauri.localhost/shell-popup-action?kind=column-menu&action=profile&id=c-1&profileId=admin"
+            )
+            .unwrap()
+        )
+        .is_none());
+        assert!(parse_shell_popup_action(
+            &Url::parse(
+                "https://tauri.localhost/shell-popup-action?kind=column-menu&action=close-column&id=c-1"
+            )
+            .unwrap()
+        )
+        .is_some());
+        assert!(parse_shell_popup_action(
+            &Url::parse(
+                "https://tauri.localhost/shell-popup-action?kind=column-menu&action=external&id=c-1&unexpected=1"
+            )
+            .unwrap()
+        )
+        .is_none());
+        assert!(parse_shell_popup_action(
+            &Url::parse(
+                "http://tauri.localhost/shell-popup-action?kind=column-menu&action=external&id=c-1"
+            )
+            .unwrap()
+        )
+        .is_none());
     }
     #[test]
     fn platform_presets_use_the_existing_persistent_site_profiles() {
