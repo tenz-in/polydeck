@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const CONFIG_VERSION: u32 = 2;
+pub const CONFIG_VERSION: u32 = 3;
 pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_COLUMNS: usize = 4;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -47,8 +47,14 @@ pub struct Workspace {
 pub struct Config {
     pub format_version: u32,
     pub theme: String,
+    #[serde(default = "default_toolbar_visible")]
+    pub toolbar_visible: bool,
     pub workspaces: Vec<Workspace>,
     pub active_workspace_id: String,
+}
+
+fn default_toolbar_visible() -> bool {
+    true
 }
 
 impl Config {
@@ -175,11 +181,11 @@ pub fn load(path: &Path) -> Result<Config, String> {
     };
     let mut value = serde_json::from_slice::<serde_json::Value>(&bytes)
         .map_err(|error| format!("Workspace configuration is malformed: {error}"))?;
-    if value
+    let version = value
         .get("formatVersion")
         .and_then(serde_json::Value::as_u64)
-        == Some(1)
-    {
+        .unwrap_or(0);
+    if version == 1 {
         if let Some(workspaces) = value
             .get_mut("workspaces")
             .and_then(serde_json::Value::as_array_mut)
@@ -202,6 +208,13 @@ pub fn load(path: &Path) -> Result<Config, String> {
                 }
             }
         }
+    }
+    if version == 1 || version == 2 {
+        value
+            .as_object_mut()
+            .expect("configuration object")
+            .entry("toolbarVisible")
+            .or_insert(serde_json::Value::Bool(true));
         value["formatVersion"] = serde_json::Value::from(CONFIG_VERSION);
     }
     let parsed = serde_json::from_value::<Config>(value)
@@ -292,6 +305,7 @@ mod tests {
         Config {
             format_version: CONFIG_VERSION,
             theme: "system".into(),
+            toolbar_visible: true,
             workspaces: vec![Workspace {
                 id: "ws-1".into(),
                 name: "Personal".into(),
@@ -344,6 +358,18 @@ mod tests {
         assert_eq!(migrated.format_version, CONFIG_VERSION);
         assert_eq!(migrated.workspaces[0].columns[0].kind, "website");
         assert_eq!(migrated.workspaces[0].columns[0].refresh_minutes, None);
+        assert!(migrated.toolbar_visible);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn migrates_version_two_toolbar_visibility_to_visible_by_default() {
+        let path =
+            std::env::temp_dir().join(format!("polydeck-config-v2-{}.json", std::process::id()));
+        let json = r#"{"formatVersion":2,"theme":"dark","activeWorkspaceId":"ws-1","workspaces":[{"id":"ws-1","name":"Personal","selectedId":"col-1","columns":[{"id":"col-1","title":"Home","url":"https://example.com/","width":1.0,"profileId":"generic","kind":"website","refreshMinutes":null}]}]}"#;
+        fs::write(&path, json).unwrap();
+        let migrated = load(&path).unwrap();
+        assert_eq!(migrated.format_version, CONFIG_VERSION);
+        assert!(migrated.toolbar_visible);
         let _ = fs::remove_file(path);
     }
     #[test]

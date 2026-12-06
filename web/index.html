@@ -41,10 +41,11 @@
         <output id="status" class="status" aria-live="polite"></output>
       </header>
       <nav class="column-bar" id="column-bar" aria-label="Columns"></nav>
+      <button id="restore-toolbar" class="restore-toolbar" type="button" aria-label="Restore workspace controls (Ctrl+Shift+B)" title="Restore workspace controls · Ctrl+Shift+B" hidden>Show controls</button>
       <form id="add-column-panel" class="panel column-panel add-column-panel" role="region" aria-labelledby="add-column-heading" hidden>
         <header class="panel-heading"><h1 id="add-column-heading">Add a column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header>
         <label class="field-label" for="column-kind">Starting point</label>
-        <select id="column-kind"><option value="bluesky">Bluesky</option><option value="reddit">Reddit</option><option value="website">Website</option><option value="rss">RSS/Atom feed</option></select>
+        <select id="column-kind"><option value="bluesky">Bluesky</option><option value="reddit">Reddit</option><option value="website">Website</option></select>
         <label class="field-label" for="add-column-url">URL</label>
         <input id="add-column-url" inputmode="url" maxlength="2048" autocomplete="off" required placeholder="https://example.com" aria-describedby="add-column-note">
         <label class="field-label" for="add-column-title">Column title</label>
@@ -60,9 +61,6 @@
           <div class="workspace-actions"><button class="text-button emphasized" id="workspace-create" type="button">Create</button><button class="text-button" id="workspace-rename" type="button">Rename</button><button class="text-button" id="workspace-duplicate" type="button">Duplicate</button><button class="text-button danger" id="workspace-delete" type="button">Delete</button></div>
           <p class="panel-note">Workspaces save column layout and profile assignments locally. Browser profiles remain shared and are never deleted with a workspace.</p>
         </div>
-      </section>
-      <section id="settings-panel" class="panel" role="region" aria-labelledby="settings-title" hidden>
-        <div class="panel-form"><header class="panel-heading"><h1 id="settings-title">Settings</h1><button class="icon-button" type="button" data-close-panel aria-label="Close settings">×</button></header><fieldset><legend>Appearance</legend><div class="theme-options"><label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label><label><input type="radio" name="theme" value="system"><span>System</span></label></div></fieldset><p class="panel-note">Theme affects the Polydeck+ shell. Website appearance remains controlled by each website.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Done</button></div></div>
       </section>
       <form id="column-form" class="panel column-panel" role="region" aria-labelledby="column-panel-title" hidden><header class="panel-heading"><h1 id="column-panel-title">Column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="column-value" id="column-value-label">Value</label><input id="column-value" autocomplete="off"><p class="panel-note" id="column-panel-note">Changes apply only to this column.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save</button></div></form>
     </main>
@@ -85,7 +83,7 @@
           <hr><button type="button" data-action="close">Close column</button>
         </div></details>
       </section>
-      <button class="column-divider" type="button" role="separator" aria-orientation="vertical" aria-label="Resize adjacent columns" title="Drag to resize; double-click to equalize"></button>
+      <button class="column-divider" type="button" role="separator" aria-orientation="vertical" aria-label="Drag to resize adjacent columns" title="↔ Drag to resize · Double-click to equalize"><span class="divider-grip" aria-hidden="true">↔</span></button>
     </template>
   </body>
 </html>

@@ -4,6 +4,8 @@ fn main() {
             "shell_probe",
             "get_layout",
             "set_shell_panel",
+            "open_settings_popup",
+            "set_toolbar_visibility",
             "select_column",
             "get_column_defaults",
             "refresh_feed",

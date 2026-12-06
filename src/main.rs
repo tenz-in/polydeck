@@ -11,13 +11,16 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window, window::WindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
+    window::WindowBuilder,
 };
 use url::Url;
 
 const MAX_COLUMNS: usize = 4;
+// D5 remains conditionally accepted; D6 must clear helper/security/lifecycle gates first.
+const RSS_ORDINARY_USE_ENABLED: bool = false;
 const SHELL_HEIGHT: f64 = 68.0;
-const SHELL_PANEL_HEIGHT: f64 = 470.0;
+const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
 const PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
@@ -51,6 +54,7 @@ struct LayoutSnapshot {
     workspaces: Vec<workspace::Workspace>,
     active_workspace_id: String,
     theme: String,
+    toolbar_visible: bool,
     theme_migration_pending: bool,
     recovery_notice: Option<String>,
 }
@@ -75,6 +79,7 @@ struct LayoutState {
     workspaces: Vec<workspace::Workspace>,
     active_workspace_id: String,
     theme: String,
+    toolbar_visible: bool,
     theme_migration_pending: bool,
     config_path: PathBuf,
     recovery_notice: Option<String>,
@@ -89,6 +94,7 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         workspaces: state.workspaces.clone(),
         active_workspace_id: state.active_workspace_id.clone(),
         theme: state.theme.clone(),
+        toolbar_visible: state.toolbar_visible,
         theme_migration_pending: state.theme_migration_pending,
         recovery_notice: state.recovery_notice.clone(),
     }
@@ -377,6 +383,7 @@ fn persist_state(state: &mut LayoutState) -> Result<(), String> {
         &workspace::Config {
             format_version: workspace::CONFIG_VERSION,
             theme: state.theme.clone(),
+            toolbar_visible: state.toolbar_visible,
             workspaces: state.workspaces.clone(),
             active_workspace_id: state.active_workspace_id.clone(),
         },
@@ -425,10 +432,10 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     let physical = window.inner_size()?;
     let scale = window.scale_factor()?;
     let client = physical.to_logical::<f64>(scale);
-    let shell_height = if state.panel_open {
-        SHELL_PANEL_HEIGHT
-    } else {
+    let shell_height = if state.toolbar_visible {
         SHELL_HEIGHT
+    } else {
+        HIDDEN_SHELL_SIZE
     };
     native_views::set_bounds(
         window,
@@ -589,6 +596,9 @@ fn deliver_rss_snapshot(
     if column.kind != "rss" {
         return Ok(());
     }
+    if !RSS_ORDINARY_USE_ENABLED {
+        return Ok(());
+    }
     let payload = runtime.payload(&column.id, column.rss_generation, false, theme)?;
     native_views::deliver_rss_payload(
         window,
@@ -674,6 +684,12 @@ async fn refresh_feed(
     runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<(), String> {
+    if !RSS_ORDINARY_USE_ENABLED {
+        return Err(
+            "RSS/Atom remains unavailable until its D6 runtime security and lifecycle checks pass."
+                .into(),
+        );
+    }
     let state = state.inner().clone();
     let runtime = runtime.inner().clone();
     tauri::async_runtime::spawn_blocking(move || refresh_feed_blocking(window, state, runtime, id))
@@ -687,6 +703,9 @@ async fn refresh_active_feeds(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
 ) -> Result<(), String> {
+    if !RSS_ORDINARY_USE_ENABLED {
+        return Ok(());
+    }
     let (due, layout, runtime) = {
         let state = state.inner().clone();
         let runtime = runtime.inner().clone();
@@ -741,6 +760,11 @@ async fn open_article(
     runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     request: ArticleRequest,
 ) -> Result<LayoutSnapshot, String> {
+    if !RSS_ORDINARY_USE_ENABLED {
+        return Err(
+            "RSS/Atom article navigation remains unavailable pending D6 runtime validation.".into(),
+        );
+    }
     let (url, label, data_dir, needs_create) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
         let index = find_column(&state, &request.column_id)?;
@@ -808,6 +832,11 @@ fn toggle_feed_refresh(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
+    if !RSS_ORDINARY_USE_ENABLED {
+        return Err(
+            "RSS/Atom refresh scheduling remains unavailable pending D6 runtime validation.".into(),
+        );
+    }
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     let index = find_column(&state, &id)?;
     if state.columns[index].kind != "rss" {
@@ -856,6 +885,162 @@ fn set_shell_panel(
     apply_layout(&window, &state).map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OptionsAction {
+    action: String,
+    value: Option<String>,
+}
+
+fn is_settings_document(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/settings-popup.html"
+}
+
+fn parse_settings_action(url: &Url) -> Option<OptionsAction> {
+    if url.scheme() != "https"
+        || url.host_str() != Some("tauri.localhost")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/settings-action"
+    {
+        return None;
+    }
+    let pairs: Vec<_> = url.query_pairs().collect();
+    let action = pairs
+        .iter()
+        .find(|(key, _)| key == "action")
+        .map(|(_, value)| value.to_string())?;
+    let value = pairs
+        .iter()
+        .find(|(key, _)| key == "value")
+        .map(|(_, value)| value.to_string());
+    let valid = matches!(
+        action.as_str(),
+        "theme" | "hide-toolbar" | "show-toolbar" | "close"
+    ) && (action != "theme"
+        || matches!(
+            value.as_deref(),
+            Some("light") | Some("dark") | Some("system")
+        ));
+    valid.then_some(OptionsAction { action, value })
+}
+
+static OPTIONS_POPUP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[tauri::command]
+fn open_settings_popup(
+    app: AppHandle,
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    anchor_x: f64,
+    anchor_bottom: f64,
+) -> Result<(), String> {
+    if !anchor_x.is_finite() || !anchor_bottom.is_finite() || anchor_x < 0.0 || anchor_bottom < 0.0
+    {
+        return Err("Invalid settings anchor.".into());
+    }
+    let (theme, toolbar_visible) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        (state.theme.clone(), state.toolbar_visible)
+    };
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let origin = window.outer_position().map_err(|error| error.to_string())?;
+    let monitor = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "Could not identify the window's monitor.".to_owned())?;
+    let area = monitor.work_area();
+    let width = 280.0;
+    let height = 188.0;
+    let physical_width = (width * scale).round() as i32;
+    let physical_height = (height * scale).round() as i32;
+    let target_x = origin.x + (anchor_x * scale).round() as i32 - physical_width;
+    let target_y = origin.y + (anchor_bottom * scale).round() as i32;
+    let min_x = area.position.x;
+    let min_y = area.position.y;
+    let max_x = (area.position.x + area.size.width as i32 - physical_width).max(min_x);
+    let max_y = (area.position.y + area.size.height as i32 - physical_height).max(min_y);
+    let x = target_x.clamp(min_x, max_x) as f64 / scale;
+    let y = target_y.clamp(min_y, max_y) as f64 / scale;
+    let id = OPTIONS_POPUP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("settings-popup-{id}");
+    let popup = WindowBuilder::new(&app, &label)
+        .title("Polydeck+ Settings")
+        .parent(&window)
+        .map_err(|error| error.to_string())?
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(true)
+        .inner_size(width, height)
+        .position(x, y)
+        .build()
+        .map_err(|error| error.to_string())?;
+
+    let action_app = app.clone();
+    let action_label = label.clone();
+    let builder = tauri::webview::WebviewBuilder::new(
+        format!("settings-popup-view-{id}"),
+        WebviewUrl::App(
+            format!("settings-popup.html?theme={theme}&toolbar={toolbar_visible}").into(),
+        ),
+    )
+    .use_https_scheme(true)
+    .devtools(false)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+    .on_navigation(move |url| {
+        if is_settings_document(&url) {
+            return true;
+        }
+        if let Some(action) = parse_settings_action(&url) {
+            let _ = action_app.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "options-action",
+                action,
+            );
+        }
+        if let Some(popup) = action_app.get_window(&action_label) {
+            let _ = popup.close();
+        }
+        false
+    });
+    popup
+        .add_child(
+            builder,
+            LogicalPosition::new(0.0, 0.0),
+            LogicalSize::new(width, height),
+        )
+        .map_err(|error| error.to_string())?;
+    let close_on_blur = popup.clone();
+    popup.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Focused(false)) {
+            let _ = close_on_blur.close();
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn set_toolbar_visibility(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    visible: bool,
+) -> Result<LayoutSnapshot, String> {
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    state.toolbar_visible = visible;
+    persist_state(&mut state)?;
+    apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    Ok(snapshot(&state))
+}
+
 #[tauri::command]
 fn select_column(
     window: Window,
@@ -901,6 +1086,9 @@ async fn add_column(
     title: String,
     profile_id: String,
 ) -> Result<LayoutSnapshot, String> {
+    if kind == "rss" {
+        return Err("RSS/Atom columns are temporarily unavailable pending essential D6 runtime security and lifecycle checks.".into());
+    }
     let is_rss = kind == "rss";
     if !matches!(kind.as_str(), "website" | "rss") {
         return Err("Choose Website or RSS/Atom.".into());
@@ -998,6 +1186,11 @@ async fn duplicate_column(
             return Err("The PoC supports at most four columns.".into());
         }
         let source = state.columns[find_column(&state, &id)?].clone();
+        if source.kind == "rss" && !RSS_ORDINARY_USE_ENABLED {
+            return Err(
+                "RSS/Atom duplication remains unavailable pending D6 runtime validation.".into(),
+            );
+        }
         let url = if source.kind == "rss" {
             source.url.clone()
         } else {
@@ -1673,13 +1866,22 @@ async fn delete_workspace(
 }
 
 fn shutdown_trace(event: &str) {
-    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    let path = args
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-d-test-diagnostics-root")
+        .map(|pair| PathBuf::from(pair[1].clone()))
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|local| {
+                PathBuf::from(local)
+                    .join("PolydeckPlus")
+                    .join("phase-c")
+                    .join("diagnostics")
+            })
+        });
+    let Some(path) = path else {
         return;
     };
-    let path = PathBuf::from(local_app_data)
-        .join("PolydeckPlus")
-        .join("phase-c")
-        .join("diagnostics");
     if fs::create_dir_all(&path).is_err() {
         return;
     }
@@ -1785,6 +1987,7 @@ fn main() {
     let mut workspaces = vec![default_workspace];
     let mut active_workspace_id = default_id.clone();
     let mut theme = "system".to_owned();
+    let mut toolbar_visible = true;
     let mut theme_migration_pending = true;
     let mut columns = default_columns;
     let mut selected_id = "column-1".to_owned();
@@ -1792,6 +1995,7 @@ fn main() {
     match workspace::load(&config_path) {
         Ok(config) => {
             theme = config.theme;
+            toolbar_visible = config.toolbar_visible;
             theme_migration_pending = false;
             workspaces = config.workspaces;
             active_workspace_id = config.active_workspace_id;
@@ -1833,6 +2037,7 @@ fn main() {
         workspaces,
         active_workspace_id,
         theme,
+        toolbar_visible,
         theme_migration_pending,
         config_path,
         recovery_notice,
@@ -1855,6 +2060,8 @@ fn main() {
             shell_probe,
             get_layout,
             set_shell_panel,
+            open_settings_popup,
+            set_toolbar_visibility,
             select_column,
             get_column_defaults,
             refresh_feed,
@@ -1968,6 +2175,45 @@ mod tests {
         assert!(validate_url("javascript:alert(1)").is_err());
         assert!(validate_url("https://user:pass@example.com").is_err());
         assert!(validate_url("https://tauri.localhost/").is_err());
+    }
+    #[test]
+    fn settings_popup_accepts_only_its_bundled_route_and_allowlisted_actions() {
+        assert!(is_settings_document(
+            &Url::parse("https://tauri.localhost/settings-popup.html?theme=dark").unwrap()
+        ));
+        assert!(!is_settings_document(
+            &Url::parse("https://example.com/settings-popup.html").unwrap()
+        ));
+        assert_eq!(
+            parse_settings_action(
+                &Url::parse("https://tauri.localhost/settings-action?action=theme&value=dark")
+                    .unwrap()
+            )
+            .map(|action| action.value),
+            Some(Some("dark".into()))
+        );
+        assert!(
+            parse_settings_action(
+                &Url::parse("https://tauri.localhost/settings-action?action=theme&value=blue")
+                    .unwrap()
+            )
+            .is_none()
+        );
+        assert!(
+            parse_settings_action(
+                &Url::parse(
+                    "https://tauri.localhost/settings-action?action=open-url&value=file%3A%2F%2F%2F"
+                )
+                .unwrap()
+            )
+            .is_none()
+        );
+        assert!(
+            parse_settings_action(
+                &Url::parse("http://tauri.localhost/settings-action?action=hide-toolbar").unwrap()
+            )
+            .is_none()
+        );
     }
     #[test]
     fn platform_presets_use_the_existing_persistent_site_profiles() {

@@ -1,7 +1,7 @@
 # Polydeck+ UI/UX Design Specification
 
 **Scope:** Phase D1–D4 shell, column, workspace, and primary platform entry experiences
-**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 implementation is in progress and stops at the functional/product review gate
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 core workflows owner-verified; D6.1 settings, toolbar recovery, external-link handling, and divider affordance are implemented in code and awaiting native runtime review
 **Platform:** Windows 11 desktop, Tauri 2.13.0, native WebView2
 **Principles:** Content-first, reading-first, local-first, compact and restrained
 
@@ -26,14 +26,14 @@ Windows native title bar (system controls; OS-managed height)
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-The in-app workspace row plus column row target 68 logical px total. A native Windows non-client title bar remains above that 68 px of application chrome and owns standard minimize/maximize/restore/close controls. The earlier frameless prototype was tested and its border resize drag landed in underlying native website content because child WebViews cover the frame hit area. D1 therefore restores native decorations. This adds OS-managed title-bar height beyond the 68 px application target, while retaining standard Windows resize, snap, system-menu, keyboard, and accessibility behavior without granting window APIs to the shell. When an in-shell panel opens, the local shell child temporarily grows to 470 px and moves site WebViews down; the 68 px layout is restored when it closes. The Add Column panel uses this space to keep URL, title, profile, and action controls visible. An in-shell panel is used instead of a browser top-layer modal because native sibling WebViews obscure that layer in this layout.
+The in-app workspace row plus column row target 68 logical px total. A native Windows non-client title bar remains above that 68 px of application chrome and owns standard minimize/maximize/restore/close controls. The earlier frameless prototype was tested and its border resize drag landed in underlying native website content because child WebViews cover the frame hit area. D1 therefore restores native decorations. This adds OS-managed title-bar height beyond the 68 px application target, while retaining standard Windows resize, snap, system-menu, keyboard, and accessibility behavior without granting window APIs to the shell. Add Column, workspace and edit panels may temporarily grow the local shell and move site WebViews down. Settings instead opens in a compact owned native popup so theme and toolbar options do not consume reading space. The popup is a bundled local WebView with no shell capability; an allowlisted native navigation route sends only validated actions to the shell. Its host interaction, display-scaling and multi-monitor behavior remain pending.
 
 ### Workspace/window bar
 
 - App mark and Polydeck+ name.
 - Workspace selector lists configured workspaces; the adjacent manager provides create, rename, duplicate, and confirmed delete actions.
 - Add Column opens the compact D4 panel with Bluesky, Reddit, and Website starting options, editable URL/title, and a browser-profile selector. Layout controls retain the equal-width action.
-- Settings opens an in-shell Light, Dark, and System theme panel.
+- Settings opens a compact native popup near its trigger with Light, Dark, and System choices and toolbar visibility.
 - The native Windows title bar remains the drag region and provides native window controls.
 
 ### Column headers
@@ -41,7 +41,7 @@ The in-app workspace row plus column row target 68 logical px total. A native Wi
 - One header for each native view in wide mode, with a title, profile-group letter, active state, and compact menu.
 - The active column has a tinted surface, bottom accent rule, `aria-current` state, and native focus through the existing select command.
 - Column menus provide rename, validated HTTP(S) URL change, external browser, focus/restore, duplication, browser-profile assignment, and close. Back, forward, and reload act on the selected native column.
-- Four columns remain the PoC maximum per workspace. Unequal resizing, equalize action, 4 px divider with 18 px hit target, and exact layout restore after focus mode are implemented in D2.
+- Four columns remain the PoC maximum per workspace. Unequal resizing, equalize action, 4 px divider with 24 px hit target and a visible ↔ grip, and exact layout restore after focus mode are implemented in D2. The final resize write is persisted on pointer release.
 
 There is no permanent address field or navigation toolbar. URL change lives in the selected column's menu. There is no permanent sidebar.
 
@@ -50,7 +50,7 @@ There is no permanent address field or navigation toolbar. URL change lives in t
 - The native layout's existing breakpoint is 900 logical px. Under 900 px, only the selected column header remains in the shell and Rust sizes the selected native view to the full content area. Selecting another header switches the selected native view without rebuilding it.
 - At 900 px and above, the shell lays out the four headers in equal fractions. Native view bounds continue to be computed in Rust below the 68 px shell.
 - Below 520 CSS px, the product wordmark text and drag grip are hidden while the app mark, workspace control, primary actions, settings, selected title, and overflow remain usable. Icons have accessible names and tooltips; no required control should overlap or cause horizontal scroll.
-- Divider visuals target 4 px. D2 must expand pointer interaction to a sufficiently large target without changing the visible divider width.
+- Divider visuals target 4 px with a 24 px target, visible ↔ grip and hover/active feedback; the cursor uses horizontal resize. Actual host mouse dragging remains pending.
 
 ## 4. Design tokens
 
@@ -73,7 +73,7 @@ Theme preference is stored as `light`, `dark`, or `system` in the validated loca
 ## 5. Accessibility and input
 
 - Native buttons/selects, semantic headers/navigation, explicit accessible names, active `aria-current`, and a polite live region support screen readers and keyboard use.
-- Tab and Shift+Tab traverse visible controls in visual order. Enter/Space activates buttons and menu entries. While an in-shell panel is open, Tab and Shift+Tab remain within its controls, Escape closes it, and focus returns to the invoking button.
+- Tab and Shift+Tab traverse visible controls in visual order. Enter/Space activates buttons and menu entries. While an in-shell panel is open, Tab and Shift+Tab remain within its controls and Escape closes it. The settings popup closes on Escape or focus loss. A small always-visible “Show controls” action recovers a hidden toolbar; `Ctrl+Shift+B` works in the shell and is forwarded from site WebViews by a native WebView2 accelerator hook.
 - Disabled D2 controls are skipped by ordinary tab navigation and visually muted. An accessible menu still identifies the available items.
 - The selected column profile marker identifies Bluesky, Reddit, or Generic session assignment in its text alternative. Active indication combines underline/surface with an accessibility state.
 - Native Windows controls remain system-provided and accessible. Shell keyboard focus rings are preserved. The native site views remain normal WebView2 documents; no script or stylesheet is injected into sites.
@@ -81,9 +81,9 @@ Theme preference is stored as `light`, `dark`, or `system` in the validated loca
 
 ## 6. Security and architecture boundaries
 
-- Bundled static HTML/CSS/JS stays at the privileged local shell origin.
+- Bundled static HTML/CSS/JS stays local. Only the exact `shell` WebView has the workspace capability. The settings popup uses a separate WebView label with no shell capability and accepts only the bundled document route plus a short action allowlist.
 - Tauri `workspace-shell` capability is scoped to the `shell` webview. Local commands manage validated workspace and column state, including preset defaults; no Tauri window API permissions are granted. Native remote site WebViews retain no Tauri command or window API permissions.
-- Native remote site WebViews retain no Tauri commands or window API permissions. Navigation remains HTTP(S)-only and excludes the privileged shell origin; popups and website permissions remain denied by the existing native policy.
+- Native remote site WebViews retain no Tauri commands or window API permissions. Same-view HTTP(S) navigation remains in-column. Native WebView2 `IsUserInitiated` permits only user-initiated, credential-free HTTP(S) new-window requests to open through Windows ShellExecute; every popup request is handled, and unsafe or unsolicited requests remain blocked. This event behavior and OAuth target-blank compatibility still require host validation.
 - No user-agent spoofing, scraping, API integration, post/comment/reaction functionality, remote frontend assets, backend, RSS dependency, Android work, or browser-extension infrastructure is added.
 
 ## 7. D1 verification and evidence
@@ -96,7 +96,7 @@ Theme preference is stored as `light`, `dark`, or `system` in the validated loca
 | Wide | Four headers, no overlap, native content begins below 68 px app chrome | PASS; controlled fixture screenshot |
 | Narrow | Width below 900 px; selected header/content only | PASS after Windows Snap left. All four entries appear in the picker; switching each entry PENDING |
 | Theme | Light and Dark; theme affects shell only | PASS for D1 captures. System option is implemented; changing the Windows preference while selected remains PENDING |
-| Keyboard | Tab/Shift+Tab, visible focus, panel/Escape/focus return | PASS for shell activation including Enter/Space. Keyboard menu behavior remains available for review |
+| Keyboard | Tab/Shift+Tab, visible focus, panel/Escape/focus return | PASS for earlier shell checks; new native settings popup focus/Escape and Ctrl+Shift+B runtime checks are PENDING |
 | DPI | Windows scaling | PASS at host-configured 150%; 100% PENDING. No system scaling setting was changed |
 | Window | Native title bar and system controls visible | PASS for snap-left, minimize, maximize/restore, and normal close. Border drag across the breakpoint remains PENDING |
 | Security regression | Shell-only capability scope; no remote IPC grant | PASS by static capability review; no permission changes outside the shell capability. Phase C runtime security evidence remains authoritative |
@@ -117,10 +117,18 @@ Included in this D1 spike: compact shell structure, token foundation, three them
 ## 9. D2 column controls and review evidence
 
 - The header order is also the native-view order. Pointer reorder provides a drop-target highlight and does not recreate the child WebViews. Column identity, URL, profile badge and fixture state followed the column through two reorders.
-- Native geometry remains Rust-authoritative. Dividers show a 4 px line with an 18 px hit target; adjacent columns have a 220 logical px minimum. Drag continuously changes relative widths, the workspace action equalizes all columns, and double-click equalizes its adjacent pair.
+- Native geometry remains Rust-authoritative. Dividers show a 4 px line with a 24 px hit target; adjacent columns have a 220 logical px minimum. Drag continuously changes relative widths, the workspace action equalizes all columns, and double-click equalizes its adjacent pair.
 - Narrow mode and manual focus are distinct. Automatic narrow mode shows the selected column and selector; manual focus has an explicit Restore action and returns the exact previous width proportions. Full workspace persistence is D3.
 - The overflow menu expands the local shell to 320 logical px because native sibling WebViews cover ordinary HTML popovers. Menu controls include rename, URL, external browser, focus/restore, duplicate, profile, and close. It keeps all privileged actions local to the shell.
 - D2 runtime status: **PASS** for add, close, restore, duplicate, two reorder operations, unequal widths, equalization, focus and exact layout restore, per-column back/forward, independent scrolling, fixture capability-denial regression, and selecting all four columns from the automatic narrow-mode picker. **PENDING** for live external rendering: host DNS returned Access denied; live native border resize across the breakpoint and the D6 DPI/System-theme checks remain pending.
+
+## 10. D6.1 owner-feedback UX review
+
+- **External links:** user-initiated HTTPS `target=_blank` uses the Windows default browser. Same-tab web navigation remains in its current native column. Unsafe schemes and unsolicited popups remain denied. Unit/source checks pass; controlled native click and authentication workflow remain pending.
+- **Compact settings:** an owned, short-lived native popup opens near the settings control. The initial location is clamped to the active monitor's work area; Escape and focus loss close it. Keyboard focus, owner movement/resizing, 100%/150% scale changes, and multi-monitor transitions remain pending native checks.
+- **Toolbar recovery:** the preference is saved in local JSON (schema v3, v1/v2 migrate to visible). When hidden, the website area starts below a 36 px recovery strip with a visible restore button. `Ctrl+Shift+B` is also handled natively from website views. Runtime persistence and restart recovery remain pending.
+- **Resizing:** the new visible ↔ grip sits in a 24 px target around the 4 px divider; hover, active and focus states reinforce the horizontal resize action. Pointer-move updates avoid repetitive disk writes; pointer release persists the final layout. Real mouse dragging and visual confirmation are pending.
+- **Evidence:** no screenshot from the updated current build was produced. The safe release launcher selected disposable config, profile, cache, and diagnostics roots and did not override `LOCALAPPDATA`; the release process exited during shell child-WebView creation in the agent environment. Do not use the separate debug window or prior D1/D2 captures as evidence of these current changes.
 
 The following privacy-safe captures use only disposable fixture profiles:
 
@@ -144,4 +152,4 @@ The following privacy-safe captures use only disposable fixture profiles:
 - URL and title remain editable. Bluesky lists/custom feeds, Reddit communities, and any generic website are created through ordinary user-entered URLs.
 - Profile selection is explicit: Bluesky session (shared), Reddit session (shared), or Generic session. A website can intentionally reuse either platform profile.
 - The panel states that content opens on the original website and that presets do not use a social API. The Rust command validates values before creating the native view.
-- [Privacy-safe screenshots](evidence/d4/TEST_EVIDENCE.md) show the local fixture behind the panel. Live platform, authentication, and ordinary-site acceptance remain pending host validation.
+- Owner verified Bluesky main feed and list, Reddit home and subreddit, reordering, profile creation and switching, and four simultaneous live website columns. Custom feeds, restart session persistence, and ordinary website authentication remain pending. No personal feed screenshots are included.

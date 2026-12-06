@@ -25,15 +25,32 @@
 | D3 workspace deletion | OWNER-VERIFIED PASS | On 2026-12-06, the owner reported successful workspace deletion during manual application testing. See the [D3 ledger](../d3/TEST_EVIDENCE.md). |
 | Delete confirmation prompt | PENDING | Successful deletion was confirmed, but the owner did not explicitly confirm the prompt interaction. |
 
+### Additional owner-verified workflows (2026-12-06)
+
+The owner reports successful testing on an ordinary Windows host. No personal-feed screenshots were requested, copied, or published.
+
+| Workflow | Result |
+|---|---|
+| Bluesky main feed | OWNER-VERIFIED PASS |
+| Bluesky user list | OWNER-VERIFIED PASS |
+| Reddit personalised home feed | OWNER-VERIFIED PASS |
+| Reddit subreddit | OWNER-VERIFIED PASS |
+| Column reordering | OWNER-VERIFIED PASS |
+| Browser profile creation | OWNER-VERIFIED PASS |
+| Browser profile switching | OWNER-VERIFIED PASS |
+| Four simultaneous live website columns | OWNER-VERIFIED PASS |
+
 ## Pending product acceptance
 
 | Workflow | Result | Reason / next step |
 |---|---|---|
-| Bluesky main feed, list, and custom feed | PENDING | The host's prior DNS/HTTPS check was denied. Do not repeat diagnostics without new evidence. Run the documented manual host workflow in [DAILY_USE_BUILD.md](../../DAILY_USE_BUILD.md) when normal host connectivity is available. |
-| Reddit personalized home and subreddit | PENDING | Same host connectivity limitation; authenticate only manually if prompted. |
-| Shared authenticated sessions across columns and restart persistence | PENDING | Not exercised in D4. Existing authenticated profiles were left untouched. Confirm only by normal website UI; do not inspect browser storage. |
+| Bluesky main feed and user list | OWNER-VERIFIED PASS | Confirmed above on a normal Windows host. |
+| Bluesky custom feeds | PENDING | Not verified; keep in D6 product acceptance. |
+| Reddit personalised home and subreddit | OWNER-VERIFIED PASS | Confirmed above on a normal Windows host. |
+| Shared authenticated sessions across columns and restart persistence | PENDING | Multiple live columns were verified, but restart persistence remains unverified. Existing profiles were not inspected. |
 | Independent live-site navigation/scrolling | PENDING | D2 fixture independence is already accepted; platform-content acceptance requires live host-side rendering. |
 | Ordinary website authentication and restart | PENDING | Requires a safe test account or controlled host fixture. No login was attempted. |
-| Profile selection through the runtime menu | PENDING | Defaults and Rust validation passed; post-creation profile reassignment was not exercised in this D4 run. |
+| Profile creation and switching | OWNER-VERIFIED PASS | Confirmed by the owner; no authentication data was inspected. |
+| Profile selection through the runtime menu | PENDING | Reassignment after column creation remains separately unverified. |
 
 No website content was submitted or modified. RSS/Atom implementation, ad blocking, reading-position persistence, Android, and browser extensions remain out of scope for this D4 evidence package. D5 design is authorized; D5 implementation is not.

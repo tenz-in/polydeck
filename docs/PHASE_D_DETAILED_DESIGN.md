@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 owner-accepted conditionally for progression while live product acceptance remains pending; D5 compact implementation is at review with essential native runtime checks pending; D6–D7 remain pending.
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 core workflows owner-verified with listed product checks pending; D5 conditionally accepted for D6 with RSS disabled until essential runtime validation; D6.1 UX implementation is at review with native runtime checks pending; D6–D7 remain pending.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -22,7 +22,7 @@ Existing website-provided interactions remain available inside their native WebV
 | Tauri | `=2.13.0`, default Wry runtime plus the required `unstable` feature for Rust child-WebView APIs. |
 | Tauri build | `tauri-build =2.8.0`. |
 | Tauri CLI | `2.13.0` when used; keep CLI/build tool aligned with the pinned Tauri baseline. |
-| Direct Rust dependency | `url =2.5.7` for URL parsing/validation. |
+| Direct Rust dependency | `url =2.5.9` for URL parsing/validation. |
 | Wry | `0.58.2` resolved through the locked Tauri graph; do not add a direct Wry dependency or independently float it. |
 | WebView2 | Evergreen runtime on Windows. Record the actual runtime and Edge version for every D6 benchmark. |
 | Shell UI | Bundled static HTML/CSS/JavaScript; no frontend framework or npm runtime. |
@@ -65,7 +65,7 @@ The owner approved a content-first, desktop-first shell: restrained neutral surf
 
 Use two in-app shell rows totaling a target of 68 logical pixels: a 36 px workspace bar and a 32 px column-header row. Use 4 px visual column dividers with a larger hit region when divider resizing is implemented in D2. Keep the standard Windows non-client title bar and its native system controls above these rows. Runtime testing showed frameless borders were occluded by native child WebViews during resize; the native frame preserves working Windows resize/snap/accessibility behavior and avoids adding window-control permissions. The 68 px target applies to product shell chrome; the OS-managed title bar is additional host chrome. Remote site WebViews retain no Tauri command, window, filesystem, shell, updater, devtools, or asset-protocol privileges.
 
-The workspace bar includes Polydeck+ identity, a workspace selector, add-column action, layout control, and settings. Standard minimize/maximize/restore/close controls remain in the native Windows title bar. The column row presents each visible column's custom title, active indication, profile-group marker, and compact menu. The menu exposes the designed actions for rename, URL change, external browser, expand/restore, duplicate, profile assignment, and close. Actions whose native state and backend are D2/D3 scope are visibly disabled or documented as not wired in this D1 spike; do not imply they are complete.
+The workspace bar includes Polydeck+ identity, a workspace selector, add-column action, layout control, and settings. Standard minimize/maximize/restore/close controls remain in the native Windows title bar. Settings now open in a compact owned native popup anchored to the settings control; it does not expand the content area. The popup has a bundled local reader WebView with no shell capability. It sends only allowlisted theme and toolbar-visibility actions through a native route callback. Standard minimize/maximize/restore/close controls remain in the native Windows title bar. The column row presents each visible column's custom title, active indication, profile-group marker, and compact menu. The menu exposes the designed actions for rename, URL change, external browser, expand/restore, duplicate, profile assignment, and close. Other edit panels may still temporarily use expanded shell height. Actions whose native state and backend are D2/D3 scope are visibly disabled or documented as not wired in this D1 spike; do not imply they are complete.
 
 There is no permanent address field, side rail, or redundant navigation toolbar. Per-column history controls may be added to the header in D2 after the pinned native APIs are verified. A URL editor belongs in the column menu. Widths below the established 900 logical-pixel breakpoint use the selected native view and its selected header; returning above the breakpoint restores the configured multi-column presentation.
 
@@ -74,9 +74,12 @@ There is no permanent address field, side rail, or redundant navigation toolbar.
 - Define lightweight CSS custom-property tokens for colors/surfaces, typography, spacing, borders, radii, icons, focus, and interactive states. System theme follows Windows color preference; Light and Dark remain explicit choices. Theme changes style only the local shell.
 - Keep in-app shell dimensions in CSS logical pixels and size the shell native child to the same 68 px logical height. Retain system-provided Windows controls and standard native non-client accessibility.
 - All interactive shell controls have accessible names, visible focus rings, keyboard activation, and logical Tab order. Menus and in-shell panels are keyboard-dismissible and return focus to their initiating control.
+- The settings popup opens near its trigger, clamps to the owning monitor's work area, closes on Escape or focus loss, and keeps commands in the privileged shell. Host verification across scaling changes, live window movement/resizing, and multiple monitors remains pending.
+- Toolbar visibility is versioned in local JSON. A visible “Show controls” button remains at the top-left when hidden; `Ctrl+Shift+B` restores the full toolbar. A native WebView2 accelerator hook forwards this shortcut from site content without script injection. Restart and actual keyboard checks remain pending.
 - Do not rely on color alone: active column uses both a surface/underline and accessible current state; shared/isolated profile markers have text alternatives.
 - Respect normal browser text zoom and Windows display scaling; prevent horizontal overflow at narrow widths. Original website accessibility remains provided by WebView2 and the websites.
 - The temporary Phase C toolbar overlap is resolved as a D1 shell issue; it was not a Phase C visual-fit pass.
+- Column dividers keep a 4 px line and now expose a 24 px hit area, a visible ↔ grip, hover/active/focus feedback, and an explicit resize tooltip. Continuous updates remain in memory during dragging and the final proportion write is persisted once on pointer release. Actual host mouse-drag checks remain pending.
 
 ### D1 verification and exit gate
 
@@ -96,9 +99,9 @@ The native-view layer computes layout bounds from the parent client area. Four-c
 
 ### D2 implementation and verification
 
-- `LayoutState` is Rust-authoritative. Each `Column` carries a stable ID, URL, custom title, relative width, profile ID and runtime WebView label; vector order is the column order, while `selected_id` records the selected column. Closed-column records support restore. Full workspace persistence remains D3.
+- `LayoutState` is Rust-authoritative. Each `Column` carries a stable ID, URL, custom title, relative width, profile ID and runtime WebView label; vector order is the column order, while `selected_id` records the selected column. Closed-column records support restore. Workspace persistence is D3.
 - `src/native_views.rs` is the single compatibility boundary for unstable Tauri child-WebView create, lookup, bounds, visibility, focus, close, navigation, reload and external-open operations. Tauri 2.13.0's public `Webview` wrapper does not expose Wry's back/forward methods, so the boundary issues only fixed `window.history.back()` / `window.history.forward()` expressions. No page-provided value is interpolated into those expressions. Review this file and rerun child-view regressions on a Tauri/Wry upgrade.
-- Continuous divider resizing keeps the visible line at 4 logical px with an 18 px pointer hit target. Rust enforces a 220 logical px minimum for adjacent columns. Equal-width and double-click adjacent-equalize actions are implemented. Resize updates existing native child bounds and keeps the shell header DOM in place while the divider owns pointer capture.
+- Continuous divider resizing keeps the visible line at 4 logical px with a 24 px pointer hit target and an obvious grip. Rust enforces a 220 logical px minimum for adjacent columns. Equal-width and double-click adjacent-equalize actions are implemented. Resize updates existing native child bounds and keeps the shell header DOM in place while the divider owns pointer capture. Actual mouse use for this revised affordance remains pending.
 - Header reordering uses pointer tracking and a visible drop target. Rust changes vector order while retaining each native child label, URL, profile, and live view state. Add, duplicate, close, restore-last and profile reassignment use stable IDs and the four-view ceiling.
 - Column menus temporarily expand the local shell to 320 logical px. This is required because a shell HTML popover is occluded by sibling native WebViews; the expanded shell keeps the menu above content without a frameless window or remote privilege.
 - **PASS:** Build and static checks (`cargo test`, `node --check web/app.js`, `node --check web/site-probe.js`, `git diff --check`). The D2 baseline had zero tests in the application target; its four relevant Phase C tests were absent after D2 source consolidation. D3 restores/migrates those regression areas and adds workspace tests: current `cargo test` runs 10 application tests (plus the metrics binary's zero-test target).
@@ -201,7 +204,7 @@ Root `url` is exact-pinned at 2.5.9 to satisfy feed-rs 3.1.0's `url ^2.5.8` requ
 
 ### D5 behavior and acceptance proposal
 
-The compact implementation supports user-supplied HTTPS RSS/Atom URLs, editable titles, safe text/metadata display, manual refresh, 30-minute or Off auto-refresh, stale local cache, article opening in a separate WebView, and existing workspace/layout operations. HTML summaries are safely omitted. No images, discovery, OPML, aggregation, authenticated feeds, read/unread state, or article scraping are included. Reader/article native route, refresh and profile cleanup validation remains pending; see the D5 report and ledger.
+The implementation package contains user-supplied HTTPS RSS/Atom URLs, editable titles, safe text/metadata display, manual refresh, 30-minute or Off auto-refresh, stale local cache, article opening in a separate WebView, and existing workspace/layout operations. HTML summaries are safely omitted. No images, discovery, OPML, aggregation, authenticated feeds, read/unread state, or article scraping are included. The owner conditionally accepted D5 for progression to D6, but the Add Column choice, refresh/article actions, and cached-payload delivery are gated off until essential helper, network, reader-isolation and lifecycle checks pass. RSS remains unavailable for ordinary use; see the D5 report and D6 ledger.
 
 ## D6 — Integration, Performance and Quality Assurance
 
@@ -234,6 +237,15 @@ The three local performance thresholds and full Edge comparison were transferred
 - Produce raw, privacy-safe CSV samples, machine-readable summaries, test-run metadata, and screenshots only from non-personal fixtures. Every result has `PASS`, `FAIL`, `PENDING`, or `INCONCLUSIVE` plus scope and limitations.
 - All mandatory technical thresholds pass and security/lifecycle regressions pass before full Technical GO can be reported. Product validation may be reported separately; all primary product criteria must pass before Product GO.
 
+### D6.1 owner-feedback UX package and current review
+
+- Navigation policy uses the native WebView2 `NewWindowRequested` event to read `IsUserInitiated`, marks every request handled, and sends only credential-free HTTP(S) targets to `ShellExecuteW` when user-initiated. Same-view HTTP(S) navigation remains in its existing column; unsafe and unsolicited popups stay denied. No page script is injected. The pin adds a direct root reference to already-resolved `webview2-com = 0.39.1`; no version change is expected. Authentication implications for OAuth `target=_blank` flows require host product testing.
+- Settings uses a temporary owned native window, an unprivileged local `settings-popup` WebView label, a strict local-document route, and an allowlisted `settings-action` route. Only theme and toolbar visibility actions are emitted to `shell`; website views cannot open this window or navigate into its local routes. The popup clamps its initial point to the current monitor's work area and closes on focus loss or Escape. Dynamic repositioning under live parent resize/movement and multiple-DPI monitor transitions remain pending.
+- Toolbar visibility is persisted in version-3 local workspace JSON. v1/v2 configurations migrate with toolbar visible. A 36 px recovery strip exposes “Show controls,” and the native WebView2 `Ctrl+Shift+B` accelerator forwards a local event from website views. Runtime persistence and keyboard recovery are pending.
+- Divider affordance changed from an 18 px target with no strong cue to a 24 px target, 4 px visible track, ↔ grip, hover/focus/active states, and a descriptive tooltip. Drag updates use non-persisting layout changes and save the final proportions on release. Actual pointer tests on every divider remain pending.
+- The safe launcher builds a four-fixture config beneath `target/` and passes explicit config/profile/cache/diagnostics roots, leaving `LOCALAPPDATA` unchanged. The current release executable is `target/release/polydeck-plus.exe`. A release attempt exited during shell child-WebView creation before a targetable window appeared in this agent environment. A pre-existing debug window was left untouched. Treat application runtime, screenshots, and host interaction checks as **INCONCLUSIVE/PENDING**, not pass.
+- Regression suite: `cargo test --locked --offline` passes 19 application tests (plus two zero-test utility binaries); `cargo fmt --all -- --check`, both JavaScript syntax checks, and `git diff --check` pass. `cargo build --release --locked --offline` passes and produces `target/release/polydeck-plus.exe`. The safe runtime attempt remains inconclusive before a targetable release window appeared. See the [D6.1 UX report](evidence/d6/D6_1_UX_REPORT.md). The full D6 performance benchmark has not started.
+
 ## D7 — Final Technical and Product Acceptance
 
 At D7, publish two separate decisions:
@@ -246,14 +258,15 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 ## Implementation sequence and gates
 
 1. **Design approval gate (passed):** D1–D7 structure and D1 UI/UX direction were approved.
-2. **D1 (accepted):** Compact shell, tokens, themes, responsive shell, local panels, accessibility treatment, and Light/Dark wide/narrow screenshots are implemented. Windows scaling and live System-theme checks remain in the D6 ledger.
+2. **D1 (accepted):** Compact shell, tokens, themes, responsive shell, settings popup, toolbar recovery, and local edit panels are implemented. Current settings-popup screenshots and runtime interaction remain pending; Windows scaling and live System-theme checks stay in the D6 ledger.
 3. **Compatibility seam (accepted):** `native_views.rs` contains the unstable child-WebView calls and the shell-only security boundary remains in place.
 4. **D2 (accepted):** Stable native columns, unequal resizing, reorder, focus/restore, and controls are implemented. The unverified live border-resize and external-rendering checks remain documented.
 5. **D3 (accepted):** Versioned local JSON workspace management, bounded inactive-view lifecycle, and theme configuration are implemented. The owner's successful deletion result is recorded; the confirmation prompt and several runtime checks remain pending.
-6. **D4 (conditionally accepted):** The owner accepted the Add Column implementation for phase progression. Complete authenticated Bluesky, Reddit, and ordinary-site tests when the owner is available. The live-site workflow acceptance remains pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md); this is not Product GO.
-7. **D5 (current review gate):** Review the compact RSS implementation, security boundary, and runtime evidence in [the acceptance report](evidence/d5/D5_ACCEPTANCE_REPORT.md). Keep RSS disabled until the integrated refresh and reader/article isolation checks pass. No D6 or Product GO follows implicitly.
-8. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
-9. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
+6. **D4 (owner-verified core):** Main/list/home/community workflows, reorder, profile create/switch and four simultaneous live columns are owner-verified. Bluesky custom feeds, session restart persistence and broad ordinary-site authentication remain pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md); this is not Product GO.
+7. **D5 (conditionally accepted for D6):** RSS remains disabled for ordinary use until integrated helper, security and reader/article lifecycle checks pass. D6 retains these requirements; no D5 expansion or Product GO follows implicitly.
+8. **D6.1 (current review gate):** Review external-link handling, compact settings, toolbar recovery, divider discoverability, targeted tests and runtime evidence in [the D6 ledger](evidence/d6/ACCEPTANCE_LEDGER.md). The full D6 performance benchmark has not started.
+9. **D6:** After D6.1 review, perform mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
+10. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
 
 ## Technical risks and unresolved decisions
 

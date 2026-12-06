@@ -9,6 +9,90 @@ use tauri::webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuil
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window};
 use url::Url;
 
+#[cfg(windows)]
+fn install_external_popup_policy(view: &Webview, window: Window) {
+    use webview2_com::{
+        AcceleratorKeyPressedEventHandler,
+        Microsoft::Web::WebView2::Win32::ICoreWebView2,
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, ICoreWebView2Controller,
+        },
+        NewWindowRequestedEventHandler,
+    };
+
+    let _ = view.with_webview(move |platform| unsafe {
+        let controller: ICoreWebView2Controller = platform.controller();
+        let Ok(core): Result<ICoreWebView2, _> = controller.CoreWebView2() else {
+            return;
+        };
+        let handler = NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut initiated = std::mem::zeroed();
+            let mut raw = std::mem::zeroed();
+            // WebView2 owns the event args for the callback duration. Every request
+            // is marked handled; only user-initiated, credential-free HTTP(S) URLs
+            // are delegated to the Windows default browser.
+            let _ = args.IsUserInitiated(&mut initiated);
+            let _ = args.Uri(&mut raw);
+            let target = webview2_com::take_pwstr(raw);
+            let _ = args.SetHandled(true);
+            if initiated.as_bool() && safe_external_target(&target) {
+                let _ = open_external(&target);
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_NewWindowRequested(&handler, &mut token);
+
+        let key_window = window.clone();
+        let accelerator = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut event_kind = std::mem::zeroed();
+            let mut key = 0u32;
+            args.KeyEventKind(&mut event_kind)?;
+            args.VirtualKey(&mut key)?;
+            let control_down = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32,
+            ) < 0;
+            let shift_down = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT as i32,
+            ) < 0;
+            if event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && key == b'B' as u32
+                && control_down
+                && shift_down
+            {
+                args.SetHandled(true)?;
+                let _ = key_window.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "restore-toolbar-shortcut",
+                    (),
+                );
+            }
+            Ok(())
+        }));
+        let mut key_token = Default::default();
+        let _ = controller.add_AcceleratorKeyPressed(&accelerator, &mut key_token);
+    });
+}
+
+#[cfg(not(windows))]
+fn install_external_popup_policy(_: &Webview, _: Window) {}
+
+fn safe_external_target(value: &str) -> bool {
+    Url::parse(value).ok().is_some_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && !is_shell_origin(&url)
+    })
+}
+
 pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<()> {
     let builder = WebviewBuilder::new("shell", WebviewUrl::App("index.html".into()))
         .use_https_scheme(true)
@@ -110,11 +194,12 @@ pub fn create(
 
     // Tauri's unstable builder is intentionally contained here. Child creation
     // remains on the same async setup/command path used by the approved spike.
-    window.add_child(
+    let view = window.add_child(
         builder,
         LogicalPosition::new(0.0, 68.0),
         LogicalSize::new(1120.0, 686.0),
     )?;
+    install_external_popup_policy(&view, window.clone());
     Ok(())
 }
 
@@ -301,6 +386,16 @@ mod tests {
         assert!(!is_allowed_navigation(
             &Url::parse("file:///C:/Windows/win.ini").unwrap()
         ));
+    }
+
+    #[test]
+    fn popup_targets_allow_only_credential_free_http_and_https() {
+        assert!(safe_external_target("https://example.com/article"));
+        assert!(safe_external_target("http://example.com/article"));
+        assert!(!safe_external_target("javascript:alert(1)"));
+        assert!(!safe_external_target("mailto:a@example.com"));
+        assert!(!safe_external_target("https://user:pw@example.com/"));
+        assert!(!safe_external_target("https://tauri.localhost/index.html"));
     }
     #[test]
     fn profile_groups_are_stable_and_separate() {

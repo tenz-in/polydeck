@@ -27,7 +27,6 @@ function buttonBySelector(selector) { return columnBar.querySelector(selector); 
 function setTheme(theme) {
   const value = ["light", "dark", "system"].includes(theme) ? theme : "system";
   document.body.dataset.theme = value;
-  document.querySelectorAll('input[name="theme"]').forEach(input => { input.checked = input.value === value; });
 }
 
 function migrateLegacyTheme(snapshot) {
@@ -40,12 +39,6 @@ function migrateLegacyTheme(snapshot) {
 }
 
 setTheme("system");
-document.querySelectorAll('input[name="theme"]').forEach(input => input.addEventListener("change", async () => {
-  const result = await invoke("set_theme", { theme: input.value }).catch(error => { announce("Could not save theme: " + String(error)); return null; });
-  if (result) { setTheme(result.theme); announce(input.value[0].toUpperCase() + input.value.slice(1) + " theme selected."); }
-}));
-
-const settingsPanel = document.querySelector("#settings-panel");
 const columnPanel = document.querySelector("#column-form");
 
 async function loadColumnDefaults() {
@@ -111,6 +104,8 @@ function render(nextLayout) {
   if (!layout) return;
   migrateLegacyTheme(layout);
   setTheme(layout.theme);
+  document.body.classList.toggle("toolbar-hidden", !layout.toolbarVisible);
+  document.querySelector("#restore-toolbar").hidden = layout.toolbarVisible;
   const workspacePicker = document.querySelector("#workspace-select");
   workspacePicker.replaceChildren(...layout.workspaces.map(workspace => {
     const option = document.createElement("option");
@@ -158,9 +153,9 @@ function render(nextLayout) {
     duplicateAction.disabled = layout.columns.length >= 4;
     duplicateAction.title = duplicateAction.disabled ? "The PoC supports at most four columns" : "Duplicate column";
     header.querySelector('[data-action="article-back"]').hidden = !column.articleActive;
-    header.querySelector('[data-action="feed-refresh"]').hidden = column.kind !== "rss";
+    header.querySelector('[data-action="feed-refresh"]').hidden = true;
     const refreshToggle = header.querySelector('[data-action="feed-interval"]');
-    refreshToggle.hidden = column.kind !== "rss";
+    refreshToggle.hidden = true;
     refreshToggle.textContent = column.refreshMinutes == null ? "Turn automatic refresh on (30 min)" : "Turn automatic refresh off";
     header.querySelector(".profile-submenu").hidden = column.kind === "rss";
     columnBar.append(header);
@@ -206,8 +201,13 @@ async function updateLayout(command, args = {}, message = "Column layout updated
   }
 }
 
-document.querySelector("#settings-button").addEventListener("click", () => {
-  openPanel(settingsPanel, settingsPanel.querySelector('input[name="theme"]:checked'));
+document.querySelector("#settings-button").addEventListener("click", async event => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  await invoke("open_settings_popup", { anchorX: rect.right, anchorBottom: rect.bottom })
+    .catch(error => announce(`Could not open settings: ${String(error)}`));
+});
+document.querySelector("#restore-toolbar").addEventListener("click", async () => {
+  await updateLayout("set_toolbar_visibility", { visible: true }, "Workspace controls restored.");
 });
 const workspacePanel = document.querySelector("#workspace-panel");
 document.querySelector("#workspace-manager-button").addEventListener("click", () => openPanel(workspacePanel, document.querySelector("#workspace-name")));
@@ -409,18 +409,21 @@ columnBar.addEventListener("pointerdown", event => {
   if (!divider || layout.focusedId || document.body.classList.contains("is-narrow")) return;
   const rect = columnBar.getBoundingClientRect();
   pointerResize = { boundary: Number(divider.dataset.boundary), width: rect.width, pointerId: event.pointerId };
+  divider.classList.add("is-dragging");
   divider.setPointerCapture(event.pointerId);
   event.preventDefault();
 });
 columnBar.addEventListener("pointermove", event => {
   if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;
   const rect = columnBar.getBoundingClientRect();
-  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width, true);
+  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width, false);
 });
 function endResize(event) {
   if (!pointerResize || event.pointerId !== pointerResize.pointerId) return;
   const rect = columnBar.getBoundingClientRect();
-  queueResize(pointerResize.boundary, event.clientX - rect.left, rect.width);
+  const boundary = pointerResize.boundary;
+  columnBar.querySelector(`.column-divider[data-boundary="${boundary}"]`)?.classList.remove("is-dragging");
+  queueResize(boundary, event.clientX - rect.left, rect.width, true);
   pointerResize = null;
 }
 columnBar.addEventListener("pointerup", endResize);
@@ -449,6 +452,11 @@ document.addEventListener("click", event => {
   if (!event.target.closest(".column-menu")) closeColumnMenus();
 });
 document.addEventListener("keydown", event => {
+  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "b" && layout && !layout.toolbarVisible) {
+    event.preventDefault();
+    invoke("set_toolbar_visibility", { visible: true }).then(render)
+      .catch(error => announce(`Could not restore controls: ${String(error)}`));
+  }
   if (!activePanel) return;
   if (event.key === "Escape") { event.preventDefault(); closePanel(); return; }
   if (event.key === "Tab") {
@@ -460,9 +468,22 @@ document.addEventListener("keydown", event => {
 });
 
 refresh();
-invoke("refresh_active_feeds").catch(error => announce(`Automatic feed refresh unavailable: ${String(error)}`));
-setInterval(() => invoke("refresh_active_feeds").catch(() => {}), 60_000);
+window.__TAURI__.event.listen("options-action", event => {
+  const { action, value } = event.payload;
+  if (action === "theme") invoke("set_theme", { theme: value }).then(render)
+    .catch(error => announce(`Could not save theme: ${String(error)}`));
+  else if (action === "hide-toolbar") invoke("set_toolbar_visibility", { visible: false }).then(render)
+    .catch(error => announce(`Could not hide controls: ${String(error)}`));
+  else if (action === "show-toolbar") invoke("set_toolbar_visibility", { visible: true }).then(render)
+    .catch(error => announce(`Could not restore controls: ${String(error)}`));
+});
+window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
+  if (layout && !layout.toolbarVisible) {
+    invoke("set_toolbar_visibility", { visible: true }).then(render)
+      .catch(error => announce(`Could not restore controls: ${String(error)}`));
+  }
+});
 window.__TAURI__.event.listen("rss-open-article", request => {
   invoke("open_article", { request: request.payload }).then(render).catch(error => announce(`Could not open article: ${String(error)}`));
 });
-announce("Polydeck+ ready. Add and arrange independent columns, including RSS/Atom feeds.");
+announce("Polydeck+ ready. Add and arrange independent website columns. Ctrl+Shift+B restores hidden controls.");
