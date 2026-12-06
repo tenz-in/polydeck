@@ -16,6 +16,12 @@ The project owner approved the following criteria adjustment for Phase C. The or
 
 This change does not waive remote-origin security, lifecycle/shutdown, shared-versus-isolated profile behavior, authentication persistence in the existing primary platform profiles, native geometry, or the three provisional local performance thresholds below. LinkedIn remains optional and is not a gate.
 
+## Approved Phase C UI scope adjustment — 2026-12-06
+
+The three documented snap-left/maximize cycles are accepted as evidence for Phase C native-view transition behavior: the four configured views reduce to one visible selected view and restore to four. This accepts native geometry switching and restoration for the Phase C technical gate; it does not constitute a visual-fit pass.
+
+The temporary spike shell's toolbar-label overlap/clipping at the narrow snapped width is an unresolved UI issue assigned to **Phase D1 — Application Shell and UI/UX**. Do not spend further Phase C effort polishing the temporary spike interface. Phase D1 must resolve and verify the issue as part of the product shell; narrow daily-use usability remains pending. This adjustment does not waive any of the three local performance thresholds.
+
 ## Two independent decision gates
 
 ### Technical GO
@@ -62,7 +68,7 @@ These are proposed project thresholds, not vendor guarantees. Use the same Windo
 | Area | Pass threshold |
 |---|---|
 | Multi-view | Four HTTPS views render together in one native window. Add/remove/reorder/resize and focus work through a 30-minute session without app crash or blank/stale view. |
-| Layout geometry | At 1920×1080 and 1280×720, all four views remain operable. Below 900 px client width, the app switches to one selected site view plus a visible selector. No shell overflow at 100%, 125%, and 150% Windows scaling. |
+| Layout geometry | At 1920×1080 and 1280×720, all four views remain operable. Below 900 px client width, the app switches to one selected site view plus a visible selector. No shell overflow at 100%, 125%, and 150% Windows scaling. Phase C accepts the tested native view switching/restoration only; the temporary spike toolbar overlap/clipping is unresolved and assigned to Phase D1, not marked passed. |
 | Navigation | Back, forward, reload, direct HTTP(S) URL entry, redirects, and popup policy pass with controlled pages. Unsupported schemes are blocked and reported. |
 | Profile/session | Login state in one view appears in another view with the same profile ID and survives a normal app restart. A different profile stays isolated. Test with at least two ordinary sites. |
 | Same-platform session sharing | At least two Bluesky child WebViews and two Reddit child WebViews can be open together, each platform's views use the same persistent profile, and their authentication survives restart. Bluesky and Reddit remain separate profile groups. |

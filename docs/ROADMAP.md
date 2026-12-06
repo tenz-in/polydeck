@@ -47,11 +47,12 @@
 
 **Exit gate:** **Technical GO** criteria pass; otherwise use the documented fallback or stop. Product GO is not implied.
 
-**Current status (2026-12-05):** Phase C remains at the closure gate. Prior security, profile isolation/persistence, lifecycle, shutdown, and soak results are retained. Representative narrow/full-width native view transitions pass, but narrow toolbar fit fails and the required cold-start, post-settling private-working-set, and active-CPU thresholds remain pending host-side measurement. The pinned architecture remains in place; no Phase D implementation is authorized.
+**Current status (2026-12-05; measurement review updated 2026-12-06):** Phase C remains at the closure gate. Prior security, profile isolation/persistence, lifecycle, shutdown, and soak results are retained. The approved three-cycle native view transition/restoration passes. The narrow spike toolbar overlap is an unresolved Phase D1 UI issue, not a visual-fit pass. The cold-start CSV is header-only and the idle/active outputs are missing, so all three performance thresholds remain unevaluated. The pinned architecture remains in place; no Phase D implementation is authorized.
 
 ## Phase D: Functional PoC
 
 - Implement one-to-four columns, workspace persistence, navigation controls, profile selection, and narrow layout.
+- Resolve and verify the temporary Phase C spike toolbar-label overlap/clipping in narrow mode during D1 — Application Shell and UI/UX. This remains unresolved and is not a Phase C visual-fit pass.
 - Validate Bluesky main feed, user lists, and custom feeds in separate independent columns that share the persistent Bluesky session.
 - Validate Reddit's personalised home feed and individual subreddits in separate independent columns that share the persistent Reddit session.
 - Keep direct generic URL navigation and ordinary website authentication available through native WebViews.

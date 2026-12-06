@@ -48,7 +48,7 @@ This addendum supersedes the earlier pending resize and probe-cleanup rows above
 |---|---|---|
 | Disposable external-profile probe close | **PASS** | Normal Alt+F4; no probe executable remained in the process inventory; the disposable external-profile directory was absent afterward. Authenticated profile directories were untouched. |
 | Repeated resize/narrow/restore | **PASS, representative geometry** | Three Windows snap-left/maximize cycles. Narrow state reported `native=4; visible=1; configured=4`; restored state reported `native=4; visible=4; configured=4`. The selected external HTTPS site remained visible. At 1920 physical pixels and 125% scaling, snap-left is nominally 768 logical pixels; client dimensions were not directly instrumented. |
-| Narrow chrome visual fit | **FAIL** | Several shell toolbar labels overlapped/clipped in the narrow snapped state. Native content remained visible and all columns restored. |
+| Narrow chrome visual fit | **UNRESOLVED, deferred to Phase D1** | Several temporary spike shell toolbar labels overlapped/clipped in the narrow snapped state. This is not a passed visual-fit test and is assigned to D1 — Application Shell and UI/UX. |
 | 10-launch cold-start median ≤4,000 ms | **PENDING / INCONCLUSIVE** | One agent-sandbox attempt ended in WebView2 setup timeout `0x800705B4` before a valid row. No repeat launch was attempted. Header-only CSV is invalid. |
 | 4-view idle private working set ≤1,200,000,000 bytes after settling | **PENDING** | The Rust mode was corrected to collect 600 seconds, with the first 300 seconds marked as settling and the threshold computed over only the following 300 seconds. Host-side runtime evidence is still required. |
 | Active CPU mean ≤35%, final 300 seconds of a 900-second four-view workload | **PENDING** | No valid sample. |
@@ -56,4 +56,12 @@ This addendum supersedes the earlier pending resize and probe-cleanup rows above
 
 See [the final runtime measurement record](phase-c-final-runtime-2026-12-05.md) for the exact command sequence, required normal closes, and acceptance checks. All previous security, authentication-persistence, lifecycle, shutdown and two-hour stability results remain accepted without repetition.
 
-**Final Technical GO: NO-GO / incomplete.** The cold-start, post-settling private-working-set and active-CPU thresholds remain unmeasured, and the narrow shell chrome fit failed. No architectural failure is demonstrated; retain the pinned architecture. **Product GO remains pending.** The five approved Phase D validations remain pending, and Phase D implementation is unauthorized.
+**Final Technical GO: NO-GO / incomplete.** The cold-start, post-settling private-working-set and active-CPU thresholds remain unmeasured. The owner accepts native geometry transition/restoration; the toolbar overlap is assigned to Phase D1 and is not a passed visual-fit result. No architectural failure is demonstrated; retain the pinned architecture. **Product GO remains pending.** The five approved Phase D validations remain pending, and Phase D implementation is unauthorized.
+
+## Manual measurement output inspection — 2026-12-06
+
+No tests were launched while inspecting the user's existing files. The cold-start CSV contains only its header and no valid trial rows; `phase-c-cold-start-rust.summary.json` is absent. The idle CSV and `phase-c-idle4-rust-idle-summary.json` are absent. The active CSV and `phase-c-active4-rust-active-summary.json` are absent. No alternate `phase-c-*-rust*` measurement outputs were found in this evidence directory.
+
+Thus no run has usable timestamps, four-view verification, process attribution, normal-close/cleanup evidence, or performance values. Cold-start median, idle private working set, and final-five-minute active CPU are all **PENDING / NOT EVALUABLE**; none is a demonstrated threshold failure. The available files do not establish cleanup for the manual runs. The cold-start header-only CSV is retained as invalid evidence.
+
+Per the approved UI scope adjustment, the three successful geometry transitions satisfy the Phase C native view switching/restoration check. The temporary spike toolbar overlap/clipping remains an unresolved D1 UI issue, not a visual-fit pass. **Technical GO remains NO-GO / incomplete because all three mandatory performance results are missing.** Phase D design preparation remains conditional on Technical GO and is not started.
