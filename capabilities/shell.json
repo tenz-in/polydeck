@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workspace-shell",
-  "description": "The exact local shell view may call the narrow spike probe command.",
+  "description": "The exact local shell view may control the workspace window and call its narrow local commands.",
   "webviews": ["shell"],
   "permissions": [
     "allow-shell-probe",
     "allow-set-column-count",
+    "allow-set-shell-panel",
     "allow-select-site",
     "allow-navigate-site",
     "allow-close-site",

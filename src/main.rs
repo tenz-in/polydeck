@@ -12,7 +12,8 @@ use tauri::{
 };
 
 const SITE_COUNT: usize = 4;
-const SHELL_HEIGHT: f64 = 154.0;
+const SHELL_HEIGHT: f64 = 68.0;
+const SHELL_PANEL_HEIGHT: f64 = 320.0;
 const NARROW_WIDTH: f64 = 900.0;
 
 #[derive(Clone, Copy)]
@@ -21,6 +22,7 @@ struct LayoutState {
     visible_count: usize,
     selected: usize,
     order: [usize; SITE_COUNT],
+    panel_open: bool,
 }
 
 fn site_label(index: usize) -> String {
@@ -132,20 +134,21 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
     let physical = window.inner_size()?;
     let scale = window.scale_factor()?;
     let client = physical.to_logical::<f64>(scale);
+    let shell_height = if state.panel_open {
+        SHELL_PANEL_HEIGHT
+    } else {
+        SHELL_HEIGHT
+    };
     let shell = window.get_webview("shell").expect("shell child exists");
     shell.set_bounds(Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(client.width, SHELL_HEIGHT.min(client.height)).into(),
+        size: LogicalSize::new(client.width, shell_height.min(client.height)).into(),
     })?;
 
     let narrow = client.width < NARROW_WIDTH;
     let columns = state.visible_count.clamp(1, state.native_count);
-    let actual_visible = if narrow { 1 } else { columns };
-    window.set_title(&format!(
-        "Polydeck+ — Phase C Technical Spikes [native={}; visible={actual_visible}; configured={columns}]",
-        state.native_count
-    ))?;
-    let area_height = (client.height - SHELL_HEIGHT).max(1.0);
+    window.set_title("Polydeck+")?;
+    let area_height = (client.height - shell_height).max(1.0);
     let area_width = client.width.max(1.0);
     for slot in 0..SITE_COUNT {
         let index = state.order[slot];
@@ -177,7 +180,7 @@ fn apply_layout(window: &Window, state: LayoutState) -> tauri::Result<()> {
             )
         };
         webview.set_bounds(Rect {
-            position: LogicalPosition::new(x, SHELL_HEIGHT).into(),
+            position: LogicalPosition::new(x, shell_height).into(),
             size: LogicalSize::new(width.max(1.0), area_height).into(),
         })?;
         webview.show()?;
@@ -380,6 +383,20 @@ fn set_column_count(
 }
 
 #[tauri::command]
+fn set_shell_panel(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    open: bool,
+) -> Result<(), String> {
+    let snapshot = {
+        let mut layout = state.lock().map_err(|_| "Layout state unavailable.")?;
+        layout.panel_open = open;
+        *layout
+    };
+    apply_layout(&window, snapshot).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn select_site(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
@@ -526,12 +543,19 @@ fn main() {
         .and_then(|pair| pair[1].parse::<usize>().ok())
         .filter(|count| (1..=requested_native_views).contains(count))
         .unwrap_or(requested_native_views);
+    let requested_window_width = args
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-d1-window-width")
+        .and_then(|pair| pair[1].parse::<f64>().ok())
+        .filter(|width| (600.0..=1200.0).contains(width))
+        .unwrap_or(1200.0);
     shutdown_trace("startup");
     let layout_state = Arc::new(Mutex::new(LayoutState {
         native_count: requested_native_views,
         visible_count: requested_columns,
         selected: 0,
         order: [0, 1, 2, 3],
+        panel_open: false,
     }));
     let setup_state = Arc::clone(&layout_state);
 
@@ -540,6 +564,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             shell_probe,
             set_column_count,
+            set_shell_panel,
             select_site,
             navigate_site,
             close_site,
@@ -548,8 +573,9 @@ fn main() {
         ])
         .setup(move |app| {
             let window = WindowBuilder::new(app, "workspace")
-                .title("Polydeck+ — Phase C Technical Spikes")
-                .inner_size(1440.0, 960.0)
+                .title("Polydeck+")
+                .inner_size(requested_window_width, 740.0)
+                .center()
                 .build()?;
 
             let shell = WebviewBuilder::new("shell", WebviewUrl::App("index.html".into()))
@@ -592,6 +618,7 @@ fn main() {
                             visible_count: 4,
                             selected: 0,
                             order: [0, 1, 2, 3],
+                            panel_open: false,
                         });
                     if let Err(error) = apply_layout(&resize_window, snapshot) {
                         eprintln!("resize layout failed: {error}");

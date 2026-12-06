@@ -1,143 +1,161 @@
 const status = document.querySelector("#status");
 const sites = ["site-a", "site-b", "site-c", "site-d"];
 let activeSite = 0;
-const recentlyClosedSites = [];
+let visibleColumns = 4;
+let dialogColumn = 0;
+let dialogMode = "url";
+let activePanel = null;
+let panelReturnFocus = null;
 
-function showStatus(message) {
-  status.textContent = message;
-}
-
-async function invoke(command, args = {}) {
-  return window.__TAURI__.core.invoke(command, args);
-}
-
-document.querySelectorAll("[data-count]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    const count = Number(button.dataset.count);
-    try {
-      await invoke("set_column_count", { count });
-      document.querySelectorAll("[data-count]").forEach((item) => item.classList.toggle("active", item === button));
-      showStatus(`Showing ${count} column${count === 1 ? "" : "s"}. Resize below 900 px to switch to the selected site.`);
-    } catch (error) {
-      showStatus(`Layout update failed: ${String(error)}`);
-    }
-  });
-});
-
-document.querySelectorAll("[data-site]").forEach((button) => {
-  button.addEventListener("click", async () => {
-    activeSite = Number(button.dataset.site);
-    try {
-      await invoke("select_site", { index: activeSite });
-      document.querySelectorAll("[data-site]").forEach((item) => item.classList.toggle("active", item === button));
-      document.querySelector("#active-label").textContent = String.fromCharCode(65 + activeSite);
-      showStatus(`Active site ${String.fromCharCode(65 + activeSite)}. Shared profile: A/B · isolated profile: C/D.`);
-    } catch (error) {
-      showStatus(`Site selection failed: ${String(error)}`);
-    }
-  });
-});
-
+function announce(message) { status.textContent = message; }
+async function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
 function setActiveSite(index) {
   activeSite = index;
-  document.querySelectorAll("[data-site]").forEach((item) => {
-    item.classList.toggle("active", Number(item.dataset.site) === index);
+  document.querySelectorAll(".column-header").forEach((header) => {
+    const active = Number(header.dataset.column) === index;
+    header.classList.toggle("is-active", active);
+    header.querySelector(".column-select").setAttribute("aria-current", String(active));
   });
-  document.querySelector("#active-label").textContent = String.fromCharCode(65 + index);
 }
 
-document.querySelector("#close-site").addEventListener("click", async () => {
-  const closedSite = activeSite;
-  try {
-    const next = await invoke("close_site", { site: sites[closedSite] });
-    recentlyClosedSites.push(closedSite);
-    setActiveSite(next);
-    showStatus(`Closed native view; active site is now ${String.fromCharCode(65 + next)}.`);
-  } catch (error) {
-    showStatus(`Close failed: ${String(error)}`);
-  }
-});
 
-document.querySelector("#restore-site").addEventListener("click", async () => {
-  const index = recentlyClosedSites.pop();
-  if (index === undefined) {
-    showStatus("No recently closed native view is available to restore.");
+const savedTheme = localStorage.getItem("polydeck-shell-theme");
+const initialTheme = ["light", "dark", "system"].includes(savedTheme) ? savedTheme : "system";
+document.body.dataset.theme = initialTheme;
+document.querySelectorAll('input[name="theme"]').forEach((input) => {
+  input.checked = input.value === initialTheme;
+  input.addEventListener("change", () => {
+    document.body.dataset.theme = input.value;
+    localStorage.setItem("polydeck-shell-theme", input.value);
+    announce(`${input.value[0].toUpperCase()}${input.value.slice(1)} theme selected.`);
+  });
+});
+const settingsPanel = document.querySelector("#settings-panel");
+const columnPanel = document.querySelector("#column-form");
+const columnForm = document.querySelector("#column-form");
+const valueField = document.querySelector("#column-value");
+async function openPanel(panel, focusTarget) {
+  if (activePanel) await closePanel();
+  panelReturnFocus = document.activeElement;
+  try {
+    await invoke("set_shell_panel", { open: true });
+    document.body.classList.add("panel-open");
+    panel.hidden = false;
+    activePanel = panel;
+    focusTarget?.focus();
+  } catch (error) { announce(`Could not open panel: ${String(error)}`); }
+}
+async function closePanel() {
+  if (!activePanel) return;
+  activePanel.hidden = true;
+  activePanel = null;
+  document.body.classList.remove("panel-open");
+  try { await invoke("set_shell_panel", { open: false }); }
+  catch (error) { announce(`Could not restore content area: ${String(error)}`); }
+  if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
+  panelReturnFocus = null;
+}
+document.querySelector("#settings-button").addEventListener("click", () => {
+  openPanel(settingsPanel, settingsPanel.querySelector('input[name="theme"]:checked'));
+});
+document.querySelectorAll("[data-close-panel]").forEach((button) => button.addEventListener("click", closePanel));
+
+async function openColumnDialog(mode, index) {
+  dialogMode = mode;
+  dialogColumn = index;
+  const title = document.querySelector(`.column-title[data-title="${index}"]`);
+  const urlLabels = mode === "url";
+  document.querySelector("#column-dialog-title").textContent = urlLabels ? "Change column URL" : "Rename column";
+  document.querySelector("#column-value-label").textContent = urlLabels ? "Website URL" : "Column title";
+  valueField.type = urlLabels ? "url" : "text";
+  valueField.placeholder = urlLabels ? "https://example.com" : "Column title";
+  valueField.value = urlLabels ? "" : title.textContent;
+  document.querySelector("#column-dialog-note").textContent = "Changes apply only to this column.";
+  await openPanel(columnPanel, valueField);
+}
+columnForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const value = valueField.value.trim();
+  if (!value) { valueField.focus(); return; }
+  if (dialogMode === "rename") {
+    document.querySelector(`.column-title[data-title="${dialogColumn}"]`).textContent = value.slice(0, 48);
+    document.querySelector(`.column-select[data-site="${dialogColumn}"]`).setAttribute("aria-label", `Select ${value.slice(0, 48)}`);
+    announce(`Column renamed to ${value.slice(0, 48)}.`);
+    await closePanel();
     return;
   }
   try {
-    await invoke("restore_site", { site: sites[index] });
+    await invoke("navigate_site", { site: sites[dialogColumn], url: value });
+    setActiveSite(dialogColumn);
+    announce(`Navigating ${document.querySelector(`.column-title[data-title="${dialogColumn}"]`).textContent}.`);
+    await closePanel();
+  } catch (error) {
+    document.querySelector("#column-dialog-note").textContent = `Navigation blocked: ${String(error)}`;
+    valueField.focus();
+  }
+});
+
+document.querySelectorAll("[data-site]").forEach((button) => button.addEventListener("click", async () => {
+  const index = Number(button.dataset.site);
+  try {
+    await invoke("select_site", { index });
     setActiveSite(index);
-    showStatus(`Restored native view ${String.fromCharCode(65 + index)} with its stable profile.`);
-  } catch (error) {
-    recentlyClosedSites.push(index);
-    showStatus(`Restore failed: ${String(error)}`);
-  }
-});
+    announce(`Selected column ${button.getAttribute("aria-label").replace("Select ", "")}.`);
+  } catch (error) { announce(`Column selection failed: ${String(error)}`); }
+}));
 
-document.querySelector("#move-site-first").addEventListener("click", async () => {
+document.querySelector("#layout-button").addEventListener("click", async () => {
+  const next = visibleColumns === 1 ? 2 : visibleColumns === 2 ? 4 : 1;
   try {
-    await invoke("move_site_to_first", { index: activeSite });
-    showStatus(`Moved site ${String.fromCharCode(65 + activeSite)} to the first column.`);
-  } catch (error) {
-    showStatus(`Reorder failed: ${String(error)}`);
-  }
+    await invoke("set_column_count", { count: next });
+    visibleColumns = next;
+    document.querySelector("#layout-count").textContent = String(next);
+    announce(`${next} ${next === 1 ? "column" : "columns"} shown. Column widths are currently equal.`);
+  } catch (error) { announce(`Layout change failed: ${String(error)}`); }
 });
-
-document.querySelector("#lifecycle-soak").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  if (button.disabled) return;
-  button.disabled = true;
-  const started = performance.now();
-  const withDeadline = (promise, label) => Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} exceeded 8 seconds (possible deadlock)`)), 8000)),
-  ]);
+document.querySelector("#add-column").addEventListener("click", async () => {
+  if (visibleColumns >= sites.length) { announce("All four available columns are shown."); return; }
+  const next = visibleColumns + 1;
   try {
-    for (let cycle = 1; cycle <= 25; cycle += 1) {
-      await withDeadline(invoke("close_site", { site: "site-d" }), `close cycle ${cycle}`);
-      await withDeadline(invoke("restore_site", { site: "site-d" }), `restore cycle ${cycle}`);
-      await withDeadline(invoke("move_site_to_first", { index: 3 }), `reorder D cycle ${cycle}`);
-      await withDeadline(invoke("move_site_to_first", { index: 0 }), `reorder A cycle ${cycle}`);
-      showStatus(`Lifecycle soak: ${cycle}/25 cycles passed.`);
-    }
-    showStatus(`PASS: 25 close/restore cycles and 50 reorder operations completed in ${(performance.now() - started).toFixed(0)} ms; all native calls returned before their 8 second deadlines.`);
-  } catch (error) {
-    showStatus(`FAIL: lifecycle soak stopped: ${String(error)}`);
-  } finally {
-    button.disabled = false;
+    await invoke("set_column_count", { count: next });
+    visibleColumns = next;
+    document.querySelector("#layout-count").textContent = String(next);
+    announce(`Showing ${next} columns. Column creation and custom sizing are part of D2.`);
+  } catch (error) { announce(`Could not show another column: ${String(error)}`); }
+});
+
+document.querySelectorAll("[data-menu]").forEach((button) => button.addEventListener("click", async () => {
+  const index = Number(button.dataset.index);
+  button.closest("details").open = false;
+  if (button.dataset.menu === "rename" || button.dataset.menu === "url") {
+    openColumnDialog(button.dataset.menu, index);
   }
-});
+}));
 
-document.querySelector("#navigate-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const input = document.querySelector("#address");
-  try {
-    const normalized = await invoke("navigate_site", { site: sites[activeSite], url: input.value });
-    input.value = normalized;
-    showStatus(`Navigating site ${String.fromCharCode(65 + activeSite)} to ${normalized}`);
-  } catch (error) {
-    showStatus(`Navigation blocked: ${String(error)}`);
-  }
+const narrowObserver = new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width;
+  document.body.classList.toggle("is-narrow", width < 900);
 });
+narrowObserver.observe(document.documentElement);
 
-document.querySelector("#shell-probe").addEventListener("click", async () => {
-  try {
-    const result = await invoke("shell_probe");
-    showStatus(`Shell capability confirmed: ${result}`);
-  } catch (error) {
-    showStatus(`Shell command failed: ${String(error)}`);
-  }
+document.addEventListener("click", (event) => {
+  document.querySelectorAll(".column-menu[open]").forEach((menu) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
 });
-
-document.querySelector("#shell-nav-probe").addEventListener("click", () => {
-  showStatus("External shell navigation requested; the native origin guard should cancel it.");
-  window.location.assign("https://example.org/");
-});
-
 document.addEventListener("keydown", (event) => {
+  if (!activePanel) return;
   if (event.key === "Escape") {
-    document.querySelector("#address").blur();
+    event.preventDefault();
+    closePanel();
+    return;
+  }
+  if (event.key === "Tab") {
+    const items = [...activePanel.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
+    const first = items[0];
+    const last = items.at(-1);
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 });
-
-showStatus(`Local shell loaded at ${window.location.origin}. Four fixtures use stable shared and isolated profile IDs.`);
+announce("Polydeck+ shell ready. Select a column or open settings.");

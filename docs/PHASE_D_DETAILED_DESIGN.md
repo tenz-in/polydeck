@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** Draft for design review. Prepared after the owner-approved conditional Phase C closure. This document authorizes no Phase D implementation. Explicit approval of this design and the UI/UX direction is required first.
+**Status:** Phase D plan approved; D1 implementation authorized and completed for owner review. D2–D7 implementation remains gated by approval of the D1 visual and functional result.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -38,7 +38,7 @@ Commit `Cargo.lock` and keep the above pins unchanged unless a reviewed compatib
 Tauri / Rust process
 └── Native parent window: workspace
     ├── Local bundled WebView: shell (the only privileged label)
-    │   └── Workspace, column controls, address/navigation toolbar, settings
+    │   └── Compact workspace bar, column headers, local settings and edit panels
     └── Native site WebViews: site-a ... site-d (no Tauri command capability)
         └── Direct HTTP(S) pages with persistent WebView2 profile assignments
 ```
@@ -59,34 +59,32 @@ Keep workspace rules, JSON persistence, URL policy, and product state outside th
 
 ## D1 — Application Shell and UI/UX
 
-### Scope and structure
+### Approved direction and scope
 
-Prepare a minimal, content-focused shell with these regions:
+The owner approved a content-first, desktop-first shell: restrained neutral surfaces, compact icon-based controls, consistent tokens, and Light/Dark/System themes. Keep native website content independent of shell styling. The bundled shell remains static HTML/CSS/JavaScript without a frontend framework.
 
-1. **Workspace bar:** workspace selector and a small set of workspace actions.
-2. **Navigation toolbar:** back, forward, reload, URL field, open action, and settings entry.
-3. **Column header row:** short editable title, active/focus indication, profile group indicator, and column menu.
-4. **Native content area:** child WebViews positioned by Rust beneath the shell chrome.
-5. **Narrow mode:** one selected native site view plus a visible in-shell column selector; switching columns preserves each page's view and session.
+Use two in-app shell rows totaling a target of 68 logical pixels: a 36 px workspace bar and a 32 px column-header row. Use 4 px visual column dividers with a larger hit region when divider resizing is implemented in D2. Keep the standard Windows non-client title bar and its native system controls above these rows. Runtime testing showed frameless borders were occluded by native child WebViews during resize; the native frame preserves working Windows resize/snap/accessibility behavior and avoids adding window-control permissions. The 68 px target applies to product shell chrome; the OS-managed title bar is additional host chrome. Remote site WebViews retain no Tauri command, window, filesystem, shell, updater, devtools, or asset-protocol privileges.
 
-The shell remains a local static WebView. It must not host remote content in its privileged WebView. Use the accepted 900 logical-pixel transition as the initial narrow-mode breakpoint; confirm the effective client-area behavior during D1 implementation and usability review. Do not require horizontal scrolling of the shell.
+The workspace bar includes Polydeck+ identity, a workspace selector, add-column action, layout control, and settings. Standard minimize/maximize/restore/close controls remain in the native Windows title bar. The column row presents each visible column's custom title, active indication, profile-group marker, and compact menu. The menu exposes the designed actions for rename, URL change, external browser, expand/restore, duplicate, profile assignment, and close. Actions whose native state and backend are D2/D3 scope are visibly disabled or documented as not wired in this D1 spike; do not imply they are complete.
 
-The temporary Phase C toolbar-label overlap/clipping is an **unresolved D1 UI issue**, not a Phase C visual-fit pass. Correct it in the product shell. This design establishes technical regions and responsibilities only; final styling, typography, spacing, colors, and visual direction require a separate explicit review before implementation.
+There is no permanent address field, side rail, or redundant navigation toolbar. Per-column history controls may be added to the header in D2 after the pinned native APIs are verified. A URL editor belongs in the column menu. Widths below the established 900 logical-pixel breakpoint use the selected native view and its selected header; returning above the breakpoint restores the configured multi-column presentation.
 
-### Accessibility and behavior
+### D1 sizing, themes, and accessibility
 
-- All shell actions have accessible names, visible keyboard focus, predictable tab order, and keyboard activation.
-- Provide keyboard focus movement between shell controls and native site columns; Escape returns focus from the site area to the shell where appropriate.
-- Respect Windows contrast and text scaling settings; do not rely on color alone to indicate the active column or profile group.
-- Ensure the column selector exposes each column's title and active state to UI Automation/screen readers.
-- Site document accessibility remains provided by WebView2 and the original website; Polydeck+ does not rewrite site content.
+- Define lightweight CSS custom-property tokens for colors/surfaces, typography, spacing, borders, radii, icons, focus, and interactive states. System theme follows Windows color preference; Light and Dark remain explicit choices. Theme changes style only the local shell.
+- Keep in-app shell dimensions in CSS logical pixels and size the shell native child to the same 68 px logical height. Retain system-provided Windows controls and standard native non-client accessibility.
+- All interactive shell controls have accessible names, visible focus rings, keyboard activation, and logical Tab order. Menus and in-shell panels are keyboard-dismissible and return focus to their initiating control.
+- Do not rely on color alone: active column uses both a surface/underline and accessible current state; shared/isolated profile markers have text alternatives.
+- Respect normal browser text zoom and Windows display scaling; prevent horizontal overflow at narrow widths. Original website accessibility remains provided by WebView2 and the websites.
+- The temporary Phase C toolbar overlap is resolved as a D1 shell issue; it was not a Phase C visual-fit pass.
 
-### D1 acceptance
+### D1 verification and exit gate
 
-- Product chrome fits at 1280×720 and 1920×1080, at the tested 100% and 150% scaling levels, with no overlap/clipping of required controls.
-- At widths below the agreed breakpoint, the selected site view and selector are visible; switching between columns restores the intended site view and focus.
-- At wider widths, four columns can be identified and operated; resize updates child bounds without gaps, stale views, or shell/content overlap.
-- The temporary toolbar defect is resolved and reviewed. Technical structure may be implemented only after this design and the final visual direction are approved.
+- Capture privacy-safe Light and Dark screenshots at wide and narrow widths; show only shell and controlled fixture content, never authenticated feeds.
+- Captures are available for 1200 px and 820 px diagnostic launch widths at the host's 1920×1200, 150% display setting. These confirm wide and narrow render states; an in-place resize transition, 100% scale, and 1280×720/1920×1080 logical screen checks remain pending.
+- Runtime checks confirm in-shell panel operation, focus indication, Tab navigation, Escape close, and focus return. Enter/Space activation and native frame resize, snap, minimize, maximize/restore, and close behavior remain pending owner/host review. Confirm site WebViews remain below the 68 px app chrome without overlap; Phase C security evidence remains authoritative.
+- D1 does not implement persistent workspace data, unequal resizing, real dynamic WebView creation, navigation history, or product workflows. Those remain D2/D3/D4. The workspace selector, layout/add controls, and disabled future menu actions must label these boundaries accurately.
+- D1 visual and functional review is the exit gate. Do not begin D2 until the owner approves the implemented shell and UI/UX direction.
 
 ## D2 — Column Management
 
@@ -210,8 +208,8 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 
 ## Implementation sequence and gates
 
-1. **Review gate (current):** Approve this D1–D7 design and the D1 UI/UX direction. No Phase D implementation before explicit approval.
-2. **D1:** Implement the minimal shell regions, keyboard/accessibility behavior, and resolve the narrow toolbar defect. Keep final visual treatments to the separately approved direction.
+1. **Design approval gate (passed):** Approve this D1–D7 plan and D1 UI/UX direction before implementation.
+2. **D1 (current review gate):** Compact shell, token foundation, themes, responsive header state, local edit/settings panels, keyboard/focus treatment, and controlled Light/Dark wide/narrow screenshots are implemented. Review the captured UI and complete any pending host-level checks before D2.
 3. **Compatibility seam:** Before broad column work, move only unstable child-WebView calls behind `native_views.rs`; review the small boundary and run a targeted geometry/security regression.
 4. **D2–D3:** Implement independent column controls and versioned local JSON workspace restoration.
 5. **D4:** Integrate generic URL browsing and manually validate primary Bluesky and Reddit workflows; preserve shared sessions and independent column state.
@@ -228,7 +226,7 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 | Tauri/WebView2 process attribution | Verify root executable, parent-child process family, WebView2 renderer instances, normal close, and cleanup for each measurement; report ambiguity rather than guessing. |
 | Website behavior/checkpoints vary over time | Use manual workflows and record site behavior; do not spoof, scrape, or automate around provider controls. |
 | Long-term WebView2 profile compatibility | Preserve profile paths and back up only as a user-controlled app-data operation; never read or export auth storage. Test app upgrade/restart behavior. |
-| Toolbar overlap and final visual language | Toolbar defect is assigned to D1. Exact visual design remains for separate approval before implementation. |
+| Toolbar overlap and final visual language | Temporary spike toolbar overlap is resolved in D1. The owner-approved restrained visual direction is implemented; screenshot and functional review remains open. |
 | Workspace JSON format and recovery | Use small versioned schema and safe fallback; decide migrations and backup retention during D3. |
 | Profile defaults and user control | Keep named platform groups shared by default and generic profiles explicit; review the settings language and isolated-profile affordance in D1/D3. |
 | RSS/Atom dependencies and network safety | `feed-rs`/`ureq` are candidates only. D5 needs separate license/MSRV/dependency-size approval and a safe redirect/private-address policy. |
