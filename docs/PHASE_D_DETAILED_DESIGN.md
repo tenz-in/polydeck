@@ -246,6 +246,14 @@ The three local performance thresholds and full Edge comparison were transferred
 - The safe launcher builds a four-fixture config beneath `target/` and passes explicit config/profile/cache/diagnostics roots, leaving `LOCALAPPDATA` unchanged. The current release executable is `target/release/polydeck-plus.exe`. A release attempt exited during shell child-WebView creation before a targetable window appeared in this agent environment. A pre-existing debug window was left untouched. Treat application runtime, screenshots, and host interaction checks as **INCONCLUSIVE/PENDING**, not pass.
 - Regression suite: `cargo test --locked --offline` passes 19 application tests (plus two zero-test utility binaries); `cargo fmt --all -- --check`, both JavaScript syntax checks, and `git diff --check` pass. `cargo build --release --locked --offline` passes and produces `target/release/polydeck-plus.exe`. The safe runtime attempt remains inconclusive before a targetable release window appeared. See the [D6.1 UX report](evidence/d6/D6_1_UX_REPORT.md). The full D6 performance benchmark has not started.
 
+### D6.2 visual/interaction refinement
+
+- Subtle auto-low-visibility scrollbars apply only to the shell and bundled reader; external site content remains untouched.
+- Reddit layouts narrower than a provisional 520 logical px show an app-owned width tip to widen or focus the column. Native bounds/scale and screenshot evidence must be compared on a normal host before attributing clipping to Polydeck or changing default widths.
+- Tokens, popup, shell, reader, app mark, favicon and window icon share a blue ramp. The ICO/RAW icon assets are included without adding a runtime dependency.
+- Future enhancement approved for the backlog: Alt+mouse wheel horizontally scrolls a workspace only if a future layout introduces more than four columns or horizontal overflow. Not in current implementation scope.
+- D6.2 native visual checks remain subject to the safe runtime host limitation; see the [D6.2 report](evidence/d6/D6_2_UX_REPORT.md) and acceptance ledger. Do not start the full D6 benchmark until this UX gate is reviewed.
+
 ## D7 — Final Technical and Product Acceptance
 
 At D7, publish two separate decisions:

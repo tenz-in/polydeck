@@ -2093,6 +2093,11 @@ fn main() {
         .setup(move |app| {
             let window = WindowBuilder::new(app, "workspace")
                 .title("Polydeck+")
+                .icon(tauri::image::Image::new(
+                    include_bytes!("../icons/icon_32.rgba"),
+                    32,
+                    32,
+                ))?
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;

@@ -132,6 +132,14 @@ function render(nextLayout) {
     select.setAttribute("aria-label", `Select column ${column.title}`);
     select.setAttribute("aria-current", String(column.id === currentId));
     header.querySelector(".column-title").textContent = column.title;
+    const redditWidthHint = header.querySelector(".reddit-width-hint");
+    let host = "";
+    try { host = new URL(column.url).hostname.toLowerCase(); } catch {}
+    const isReddit = host === "reddit.com" || host.endsWith(".reddit.com");
+    const shellWidth = columnBar.clientWidth;
+    const effectiveWidth = (layout.focusedId === column.id || shellWidth < 900)
+      ? shellWidth : shellWidth * column.width;
+    redditWidthHint.hidden = !isReddit || effectiveWidth >= 520;
     const badge = header.querySelector(".column-profile");
     badge.hidden = column.kind === "rss";
     badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";

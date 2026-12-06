@@ -1,7 +1,7 @@
 # Polydeck+ UI/UX Design Specification
 
 **Scope:** Phase D1–D4 shell, column, workspace, and primary platform entry experiences
-**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 core workflows owner-verified; D6.1 settings, toolbar recovery, external-link handling, and divider affordance are implemented in code and awaiting native runtime review
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 core workflows owner-verified; D6.1 behaviors retained; D6.2 scrollbar, Reddit-width guidance, blue palette, and icon refinements are implemented and awaiting native host review
 **Platform:** Windows 11 desktop, Tauri 2.13.0, native WebView2
 **Principles:** Content-first, reading-first, local-first, compact and restrained
 
@@ -62,7 +62,7 @@ Tokens live in `web/style.css` as CSS custom properties. Values are intentionall
 | Spacing | 4, 8, 12, 16 px rhythm (`--space-1`…`--space-4`) |
 | Dimensions | workspace 36 px; column header 32 px; chrome 68 px; visual divider 4 px |
 | Surfaces | canvas, bar, surface, hover, active; shared semantic variables for light/dark |
-| Color | restrained blue accent; neutral text, muted text, and border; system theme follows `prefers-color-scheme` |
+| Color | Light accent `#2F6FDB`, action blue `#2056B3`, pale selection `#EAF2FF`; Dark accent `#91BAFF`, action blue `#2056A8`, selection `#263B58`; neutral surfaces and text; system theme follows `prefers-color-scheme` |
 | Border | 1 px separators; 4 px and 6 px corner radii |
 | Focus | 2 px accent outline with offset, visible for keyboard focus |
 | Icons | inline SVG, 16 px standard / 14 px compact; `currentColor` stroke; no icon font |
@@ -129,6 +129,14 @@ Included in this D1 spike: compact shell structure, token foundation, three them
 - **Toolbar recovery:** the preference is saved in local JSON (schema v3, v1/v2 migrate to visible). When hidden, the website area starts below a 36 px recovery strip with a visible restore button. `Ctrl+Shift+B` is also handled natively from website views. Runtime persistence and restart recovery remain pending.
 - **Resizing:** the new visible ↔ grip sits in a 24 px target around the 4 px divider; hover, active and focus states reinforce the horizontal resize action. Pointer-move updates avoid repetitive disk writes; pointer release persists the final layout. Real mouse dragging and visual confirmation are pending.
 - **Evidence:** no screenshot from the updated current build was produced. The safe release launcher selected disposable config, profile, cache, and diagnostics roots and did not override `LOCALAPPDATA`; the release process exited during shell child-WebView creation in the agent environment. Do not use the separate debug window or prior D1/D2 captures as evidence of these current changes.
+
+## 11. D6.2 visual and interaction refinement
+
+- **Scrollbars:** shell-controlled scroll areas use thin transparent tracks and low-visibility thumbs that become clearer on hover/focus and accent-colored on direct thumb hover. The native RSS reader uses the same treatment. Third-party site WebViews do not load this CSS, and no site scripts/styles are injected; their scrollbar appearance remains controlled by the site and WebView2.
+- **Reddit narrow widths:** app-owned layout continues to report native bounds in logical pixels using the Windows window scale factor. It does not set website zoom. No misalignment evidence is available. The owner screenshot shows Reddit top navigation/search/share controls clipped in a narrow view, but its CSS viewport width and display scale are unknown; root cause therefore remains **INCONCLUSIVE**. When a Reddit column receives less than about 520 logical px, its overflow menu now explains the clipping and recommends widening the divider or using Focus mode. This is guidance, not an enforced site minimum, so four-column layouts remain possible. The 520 px threshold is provisional pending a normal-host width sweep.
+- **Blue palette:** shared tokens replace the previous mixed accent treatment with one blue ramp. The application brand mark, favicon, window icon, active/selected states, focus rings and settings popup use the same direction. Detailed mapping and assets are in the [D6.2 report](evidence/d6/D6_2_UX_REPORT.md).
+- **Future overflow navigation:** if a future scope permits more than four columns or horizontal workspace overflow, Alt+mouse wheel should scroll the workspace horizontally. This is recorded as an approved future enhancement and is not implemented in the current four-column layout.
+- **Validation:** CSS/DOM source checks and the current Windows build are planned for this package. Native screenshots, Windows display scaling, pointer behavior, Reddit width sweep and exact scrollbar visibility remain pending if the safe test runtime cannot be opened. Do not infer visual PASS from source inspection.
 
 The following privacy-safe captures use only disposable fixture profiles:
 

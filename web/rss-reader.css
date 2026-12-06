@@ -1,9 +1,16 @@
 :root { color-scheme: light dark; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--reader-bg); color: var(--reader-fg); }
-body[data-theme="light"] { --reader-bg: #fff; --reader-fg: #202733; --reader-muted: #687384; --reader-border: #e3e7ec; --reader-link: #285d9f; --reader-note: #f3f6fa; }
-body[data-theme="dark"] { --reader-bg: #151a22; --reader-fg: #e8edf4; --reader-muted: #9aa6b6; --reader-border: #303946; --reader-link: #9cc9ff; --reader-note: #202733; }
-body[data-theme="system"] { --reader-bg: Canvas; --reader-fg: CanvasText; --reader-muted: GrayText; --reader-border: color-mix(in srgb, CanvasText 15%, Canvas); --reader-link: LinkText; --reader-note: color-mix(in srgb, CanvasText 5%, Canvas); }
+body[data-theme="light"] { --reader-bg: #fff; --reader-fg: #202733; --reader-muted: #687384; --reader-border: #e3e7ec; --reader-link: #2056b3; --reader-note: #f3f6fa; --reader-accent: #2f6fdb; }
+body[data-theme="dark"] { --reader-bg: #151a22; --reader-fg: #e8edf4; --reader-muted: #9aa6b6; --reader-border: #303946; --reader-link: #91baff; --reader-note: #202733; --reader-accent: #91baff; }
+body[data-theme="system"] { --reader-bg: Canvas; --reader-fg: CanvasText; --reader-muted: GrayText; --reader-border: color-mix(in srgb, CanvasText 15%, Canvas); --reader-link: LinkText; --reader-note: color-mix(in srgb, CanvasText 5%, Canvas); --reader-accent: #2f6fdb; }
+html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--reader-muted) 22%, transparent) transparent; }
+html:hover, html:focus-within { scrollbar-color: color-mix(in srgb, var(--reader-muted) 58%, transparent) transparent; }
+html::-webkit-scrollbar { width: 10px; }
+html::-webkit-scrollbar-track { background: transparent; }
+html::-webkit-scrollbar-thumb { min-height: 28px; border: 3px solid transparent; border-radius: 8px; background: color-mix(in srgb, var(--reader-muted) 26%, transparent); background-clip: content-box; }
+html:hover::-webkit-scrollbar-thumb, html:focus-within::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--reader-muted) 58%, transparent); }
+html::-webkit-scrollbar-thumb:hover { background-color: var(--reader-accent); }
 .reader { max-width: 850px; margin: 0 auto; padding: 18px clamp(14px, 3vw, 28px) 36px; }
 .reader-heading { border-bottom: 1px solid var(--reader-border); padding-bottom: 12px; margin-bottom: 6px; }
 .reader-heading h1 { font-size: 20px; font-weight: 600; line-height: 1.25; margin: 0 0 4px; overflow-wrap: anywhere; }

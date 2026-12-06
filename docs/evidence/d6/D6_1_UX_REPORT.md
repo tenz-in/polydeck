@@ -63,6 +63,8 @@ D5 is conditionally accepted for progression. RSS remains unavailable for ordina
 
 No repeated native launch was attempted after the observed shell WebView creation failure because the cause was not diagnosable from the permitted host tools and another attempt had no specific new diagnostic basis.
 
+The follow-on D6.2 visual/interaction refinements are recorded in [D6.2 UX report](D6_2_UX_REPORT.md); the D6.1 behaviors and runtime limitations remain in force.
+
 ## Decision and remaining work
 
 D6.1 source implementation and automated regression checks are **PASS**. Native runtime criteria are **PENDING** or **INCONCLUSIVE**, as detailed in [the D6 acceptance ledger](ACCEPTANCE_LEDGER.md). There is no demonstrated failure of the product architecture, but there is also insufficient runtime evidence to mark the four UX requests complete.
