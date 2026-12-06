@@ -21,6 +21,7 @@
 
 | Check | Result | Evidence |
 |---|---|---|
+| Conditional D4 acceptance | OWNER-ACCEPTED — CONDITIONAL | On 2026-12-06, the owner accepted the demonstrated D4 implementation and authorized D5 technical design. Live product acceptance remains pending because the owner is unavailable for manual testing. No Product GO is claimed. |
 | D3 workspace deletion | OWNER-VERIFIED PASS | On 2026-12-06, the owner reported successful workspace deletion during manual application testing. See the [D3 ledger](../d3/TEST_EVIDENCE.md). |
 | Delete confirmation prompt | PENDING | Successful deletion was confirmed, but the owner did not explicitly confirm the prompt interaction. |
 
@@ -35,4 +36,4 @@
 | Ordinary website authentication and restart | PENDING | Requires a safe test account or controlled host fixture. No login was attempted. |
 | Profile selection through the runtime menu | PENDING | Defaults and Rust validation passed; post-creation profile reassignment was not exercised in this D4 run. |
 
-No website content was submitted or modified. RSS/Atom, ad blocking, reading-position persistence, Android, browser extensions, and D5 remain out of scope.
+No website content was submitted or modified. RSS/Atom implementation, ad blocking, reading-position persistence, Android, and browser extensions remain out of scope for this D4 evidence package. D5 design is authorized; D5 implementation is not.

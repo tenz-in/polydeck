@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 implementation is in progress and stops at its functional/product review gate. D5–D7 remain pending.
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 owner-accepted conditionally for progression while live product acceptance remains pending; D5 design is prepared and awaits approval; D6–D7 remain pending.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -190,22 +190,18 @@ All platform workflows use generic URL-based native WebViews. Polydeck+ does not
 
 ## D5 — RSS/Atom
 
-RSS/Atom is secondary. Do not add its dependencies until a separate D5 dependency approval. The current dependency proposal is deliberately limited to one feed parser plus one HTTP client; candidate release information was checked on 2026-12-06:
+RSS/Atom is secondary. The detailed proposal is in [PHASE_D5_RSS_ATOM_DESIGN.md](PHASE_D5_RSS_ATOM_DESIGN.md). Do not add its dependencies until a separate D5 dependency approval. Candidate release information was checked on 2026-12-06:
 
 | Candidate | Proposed use | Review notes |
 |---|---|---|
-| [`feed-rs` 3.0.0](https://docs.rs/crate/feed-rs/3.0.0) | Parse Atom and RSS in one crate. | It also supports JSON Feed; decide whether that extra format is acceptable. Verify MSRV against the pinned project toolchain, license, dependency tree, parser limits, and maintenance status before approval. |
-| [`ureq` 3.6.0](https://docs.rs/crate/ureq/3.6.0) | Bounded HTTPS GET for user-supplied feeds without introducing a separate async runtime. | Current docs report rustls with aws-lc-rs as the default TLS path. Review TLS feature choice, transitive size, MSRV, timeout, redirect, and response-size controls before approval. Run blocking retrieval away from the UI/event thread using Tauri's existing runtime support if approved. |
+| [`feed-rs` 3.1.0](https://docs.rs/crate/feed-rs/3.1.0) | Parse Atom and RSS in one crate. | It also supports JSON Feed; D5 proposes rejecting that format. Verify exact MSRV against the pinned project toolchain, license, dependency tree, parser limits, and maintenance status before approval. |
+| [`ureq` 3.6.0](https://docs.rs/crate/ureq/3.6.0) | Bounded HTTPS GET for user-supplied feeds without introducing a separate async runtime. | D5 proposes no default features plus the explicit Windows `native-tls` provider; verify provider, certificate store, transitive size, exact MSRV, timeout, redirect, response-size, proxy, and address-pinning behavior before approval. Run blocking retrieval away from the UI/event thread if approved. |
 
 Versions above are a research snapshot, not Cargo pins. Recheck current versions and licenses at the D5 approval decision. Do not add a framework, feed database, background service, or article-body extractor.
 
 ### D5 behavior and acceptance proposal
 
-- Let the user add a feed by URL and read entry title, date, summary, and source link as text/metadata.
-- Render feed-provided text escaped as text; do not load remote HTML into the privileged shell or scrape linked article bodies.
-- Use bounded response sizes, request timeouts, HTTPS certificate validation, and redirect validation. Reject local files and loopback/private-network destinations unless a separately reviewed safe policy explicitly allows them.
-- Test RSS 2.0, Atom, malformed XML, oversized response, redirect, timeout, invalid URL, and network failure without app crash.
-- D5 remains conditional on dependency approval; it is not allowed to delay D1–D4 or the Phase D6 closure decision.
+The detailed architecture, proposed limits, security model, tests, and unresolved decisions are documented in [PHASE_D5_RSS_ATOM_DESIGN.md](PHASE_D5_RSS_ATOM_DESIGN.md). RSS/Atom remains secondary. The dependencies, HTTPS/private-network policy, HTML-to-text handling, and UI concepts await owner approval; no implementation or dependency addition has started.
 
 ## D6 — Integration, Performance and Quality Assurance
 
@@ -254,8 +250,8 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 3. **Compatibility seam (accepted):** `native_views.rs` contains the unstable child-WebView calls and the shell-only security boundary remains in place.
 4. **D2 (accepted):** Stable native columns, unequal resizing, reorder, focus/restore, and controls are implemented. The unverified live border-resize and external-rendering checks remain documented.
 5. **D3 (accepted):** Versioned local JSON workspace management, bounded inactive-view lifecycle, and theme configuration are implemented. The owner's successful deletion result is recorded; the confirmation prompt and several runtime checks remain pending.
-6. **D4 (current review gate):** Implement and review the Add Column workflow, then complete the authenticated Bluesky, Reddit, and ordinary-site tests on a normal Windows host. The live-site workflow acceptance remains pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md).
-7. **D5:** Proceed only after its separate dependency approval; keep RSS/Atom secondary.
+6. **D4 (conditionally accepted):** The owner accepted the Add Column implementation for phase progression. Complete authenticated Bluesky, Reddit, and ordinary-site tests when the owner is available. The live-site workflow acceptance remains pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md); this is not Product GO.
+7. **D5 (current review gate):** Review [the RSS/Atom design](PHASE_D5_RSS_ATOM_DESIGN.md), exact dependency metadata/security plan, and visual concepts. Do not implement or add dependencies until separately approved.
 8. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
 9. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
 
