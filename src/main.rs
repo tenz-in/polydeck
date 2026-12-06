@@ -20,6 +20,7 @@ const MAX_COLUMNS: usize = 4;
 // D5 remains conditionally accepted; D6 must clear helper/security/lifecycle gates first.
 const RSS_ORDINARY_USE_ENABLED: bool = false;
 const SHELL_HEIGHT: f64 = 68.0;
+const PANEL_SHELL_HEIGHT: f64 = 470.0;
 const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
@@ -434,11 +435,10 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     let client = physical.to_logical::<f64>(scale);
     // Shell panels extend below the normal toolbar viewport. Native child
     // WebViews are separate HWND-backed surfaces, so CSS z-index cannot raise
-    // the shell panel above them. Expand the shell surface and temporarily
-    // hide website surfaces while a shell panel is open; their live state and
-    // geometry are restored by the next layout pass when the panel closes.
+    // the shell panel above them. Expand the shell's native rectangle and move
+    // the live website surfaces below it while a panel is open.
     let shell_height = if state.panel_open {
-        client.height
+        PANEL_SHELL_HEIGHT.min(client.height)
     } else if state.toolbar_visible {
         SHELL_HEIGHT
     } else {
@@ -461,14 +461,13 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     let mut x = 0.0;
     for column in &state.columns {
         let focus_only = focused_id.is_some();
-        let visible = !state.panel_open
-            && if let Some(focused_id) = focused_id {
-                column.id == focused_id
-            } else if narrow {
-                column.id == state.selected_id
-            } else {
-                true
-            };
+        let visible = if let Some(focused_id) = focused_id {
+            column.id == focused_id
+        } else if narrow {
+            column.id == state.selected_id
+        } else {
+            true
+        };
         if !visible {
             native_views::set_visible(window, &column.view_label, false)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
