@@ -3,10 +3,10 @@
 //! Keep workspace rules and product state in `main.rs`; this module only
 //! creates and operates native views under the fixed shell-only security policy.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tauri::webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuilder};
-use tauri::{LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window};
 use url::Url;
 
 pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<()> {
@@ -65,6 +65,30 @@ fn deny_permissions(_: Webview, _: tauri::webview::PermissionKind) -> Permission
     PermissionResponse::Deny
 }
 
+fn reader_action_entry(url: &Url, column_id: &str, generation: u64) -> Option<String> {
+    if url.scheme() != "https"
+        || url.host_str() != Some("tauri.localhost")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/rss-open"
+    {
+        return None;
+    }
+    let pairs: Vec<_> = url.query_pairs().collect();
+    let column_ok = pairs
+        .iter()
+        .any(|(key, value)| key == "column" && value == column_id);
+    let generation_ok = pairs
+        .iter()
+        .any(|(key, value)| key == "generation" && value.as_ref() == generation.to_string());
+    if !column_ok || !generation_ok {
+        return None;
+    }
+    let entry_id = pairs.iter().find(|(key, _)| key == "entry")?.1.to_string();
+    (entry_id.len() <= 8192 && !entry_id.is_empty()).then_some(entry_id)
+}
+
 pub fn create(
     window: &Window,
     label: &str,
@@ -92,6 +116,127 @@ pub fn create(
         LogicalSize::new(1120.0, 686.0),
     )?;
     Ok(())
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArticleRequest {
+    column_id: String,
+    entry_id: String,
+    generation: u64,
+}
+
+pub fn rss_reader_route(column_id: &str, generation: u64) -> String {
+    format!("https://tauri.localhost/rss-reader.html?column={column_id}&generation={generation}")
+}
+
+pub fn create_rss_reader(
+    window: &Window,
+    label: &str,
+    column_id: &str,
+    generation: u64,
+) -> tauri::Result<()> {
+    let column = column_id.to_owned();
+    let expected = rss_reader_route(column_id, generation);
+    let window_for_route = window.clone();
+    let builder = WebviewBuilder::new(
+        label,
+        WebviewUrl::App(PathBuf::from(format!(
+            "rss-reader.html?column={column_id}&generation={generation}"
+        ))),
+    )
+    .use_https_scheme(true)
+    .initialization_script(format!(
+        "window.__POLYDECK_READER_GENERATION__={generation};window.__POLYDECK_READER_ROUTE__={};",
+        serde_json::to_string(&expected).unwrap_or_else(|_| "\"\"".into())
+    ))
+    .devtools(false)
+    .on_navigation(move |url| {
+        if url.as_str() == expected {
+            return true;
+        }
+        if let Some(entry_id) = reader_action_entry(url, &column, generation) {
+            let request = ArticleRequest {
+                column_id: column.clone(),
+                entry_id,
+                generation,
+            };
+            let _ = window_for_route.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "rss-open-article",
+                request,
+            );
+        }
+        false
+    })
+    .on_new_window(deny_new_window)
+    .on_permission_request(deny_permissions);
+    window.add_child(
+        builder,
+        LogicalPosition::new(0.0, 68.0),
+        LogicalSize::new(1120.0, 686.0),
+    )?;
+    Ok(())
+}
+
+pub fn deliver_rss_payload<T: serde::Serialize>(
+    window: &Window,
+    label: &str,
+    column_id: &str,
+    generation: u64,
+    payload: &T,
+) -> Result<(), String> {
+    let expected = rss_reader_route(column_id, generation);
+    let actual = current_url(window, label)?;
+    if actual.as_str() != expected {
+        return Err(
+            "Reader document route or generation changed; feed data was not delivered.".into(),
+        );
+    }
+    let payload_json = serde_json::to_string(payload).map_err(|error| error.to_string())?;
+    let payload_literal =
+        serde_json::to_string(&payload_json).map_err(|error| error.to_string())?;
+    let route_literal = serde_json::to_string(&expected).map_err(|error| error.to_string())?;
+    let script = format!(
+        "(()=>{{const f=()=>{{if(location.href!=={route_literal}||window.__POLYDECK_READER_ROUTE__!=={route_literal}||window.__POLYDECK_READER_GENERATION__!=={generation})return;if(typeof window.__polydeckRender==='function')window.__polydeckRender(JSON.parse({payload_literal}));else setTimeout(f,100)}};f()}})();"
+    );
+    view(window, label)?
+        .eval(&script)
+        .map_err(|error| error.to_string())
+}
+
+pub fn create_article(
+    window: &Window,
+    label: &str,
+    url: Url,
+    profile_identifier: [u8; 16],
+    data_directory: &Path,
+) -> tauri::Result<()> {
+    if !is_allowed_article_navigation(&url) {
+        return Err(std::io::Error::other("Unsafe article URL.").into());
+    }
+    let builder = WebviewBuilder::new(label, WebviewUrl::External(url))
+        .use_https_scheme(true)
+        .profile_identifier(profile_identifier)
+        .data_directory(data_directory.to_path_buf())
+        .devtools(false)
+        .on_navigation(is_allowed_article_navigation)
+        .on_new_window(deny_new_window)
+        .on_permission_request(deny_permissions);
+    window.add_child(
+        builder,
+        LogicalPosition::new(0.0, 68.0),
+        LogicalSize::new(1120.0, 686.0),
+    )?;
+    Ok(())
+}
+
+fn is_allowed_article_navigation(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && !is_shell_origin(url)
 }
 
 fn view(window: &Window, label: &str) -> Result<Webview, String> {
@@ -174,6 +319,46 @@ mod tests {
         assert_ne!(
             profile_identifier("generic").unwrap(),
             profile_identifier("shared").unwrap()
+        );
+    }
+
+    #[test]
+    fn reader_action_requires_exact_local_origin_column_and_generation() {
+        let action = Url::parse("https://tauri.localhost/rss-open?column=col-1&entry=https%3A%2F%2Ffeed.test%2Frss%7Cid%3A1&generation=7").unwrap();
+        assert_eq!(
+            reader_action_entry(&action, "col-1", 7).as_deref(),
+            Some("https://feed.test/rss|id:1")
+        );
+        assert!(reader_action_entry(&action, "col-2", 7).is_none());
+        assert!(reader_action_entry(&action, "col-1", 8).is_none());
+        assert!(
+            reader_action_entry(
+                &Url::parse("https://tauri.localhost/rss-open?column=col-1&entry=x&generation=7")
+                    .unwrap(),
+                "col-1",
+                7
+            )
+            .is_some()
+        );
+        assert!(
+            reader_action_entry(
+                &Url::parse("https://example.com/rss-open?column=col-1&entry=x&generation=7")
+                    .unwrap(),
+                "col-1",
+                7
+            )
+            .is_none()
+        );
+        assert!(
+            reader_action_entry(
+                &Url::parse(
+                    "https://tauri.localhost:443/rss-open?column=col-1&entry=x&generation=7"
+                )
+                .unwrap(),
+                "col-1",
+                7
+            )
+            .is_some()
         );
     }
 }

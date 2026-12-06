@@ -1,4 +1,5 @@
 mod native_views;
+mod rss;
 mod workspace;
 
 use std::{
@@ -9,7 +10,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{LogicalPosition, LogicalSize, Rect, WebviewUrl, Window, window::WindowBuilder};
+use tauri::{
+    LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window, window::WindowBuilder,
+};
 use url::Url;
 
 const MAX_COLUMNS: usize = 4;
@@ -27,8 +30,15 @@ struct Column {
     url: String,
     width: f64,
     profile_id: String,
+    kind: String,
+    refresh_minutes: Option<u16>,
+    article_active: bool,
     #[serde(skip)]
     view_label: String,
+    #[serde(skip)]
+    article_view_label: String,
+    #[serde(skip)]
+    rss_generation: u64,
 }
 
 #[derive(Clone, Serialize)]
@@ -211,6 +221,15 @@ fn validate_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+fn validate_rss_url(value: &str) -> Result<String, String> {
+    if value.trim().is_empty() || value.trim().len() > 2048 {
+        return Err("RSS/Atom feed URLs must contain 1–2048 characters.".into());
+    }
+    d5_rss::parse_https_uri(value.trim())
+        .map(|uri| uri.to_string())
+        .map_err(|_| "RSS/Atom columns require an HTTPS feed URL on a public destination.".into())
+}
+
 fn column_defaults_for(kind: &str) -> Result<ColumnDefaults, String> {
     match kind {
         "bluesky" => Ok(ColumnDefaults {
@@ -228,7 +247,12 @@ fn column_defaults_for(kind: &str) -> Result<ColumnDefaults, String> {
             title: "Website",
             profile_id: "generic",
         }),
-        _ => Err("Choose Bluesky, Reddit, or Website.".into()),
+        "rss" => Ok(ColumnDefaults {
+            url: "https://example.com/feed.xml",
+            title: "RSS feed",
+            profile_id: "generic",
+        }),
+        _ => Err("Choose Bluesky, Reddit, Website, or RSS/Atom.".into()),
     }
 }
 
@@ -281,7 +305,12 @@ fn initial_column(
         url,
         width,
         profile_id: profile.to_owned(),
+        kind: "website".into(),
+        refresh_minutes: None,
+        article_active: false,
         view_label: format!("site-{}", char::from(b'a' + index as u8)),
+        article_view_label: format!("article-site-{}", char::from(b'a' + index as u8)),
+        rss_generation: 0,
     }
 }
 
@@ -317,6 +346,8 @@ fn workspace_from_layout(
                 url: column.url.clone(),
                 width: column.width,
                 profile_id: column.profile_id.clone(),
+                kind: column.kind.clone(),
+                refresh_minutes: column.refresh_minutes,
             })
             .collect(),
         selected_id: selected_id.to_owned(),
@@ -365,11 +396,16 @@ fn runtime_columns(saved: &[workspace::SavedColumn], next_view_id: &mut u64) -> 
                 url: item.url.clone(),
                 width: item.width,
                 profile_id: item.profile_id.clone(),
+                kind: item.kind.clone(),
+                refresh_minutes: item.refresh_minutes,
+                article_active: false,
                 view_label: if index < 4 {
                     format!("workspace-view-{}", *next_view_id - 1)
                 } else {
                     label
                 },
+                article_view_label: format!("article-workspace-view-{next_view_id}"),
+                rss_generation: 0,
             }
         })
         .collect()
@@ -421,6 +457,10 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
         if !visible {
             native_views::set_visible(window, &column.view_label, false)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
+            if column.kind == "rss" {
+                native_views::set_visible(window, &column.article_view_label, false)
+                    .map_err(|error| std::io::Error::other(error.to_string()))?;
+            }
             continue;
         }
         let width = if focus_only || narrow {
@@ -428,9 +468,20 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
         } else {
             area_width * column.width / total_width
         };
+        let active_label = if column.kind == "rss" && column.article_active {
+            &column.article_view_label
+        } else {
+            &column.view_label
+        };
+        if column.kind == "rss" {
+            native_views::set_visible(window, &column.view_label, !column.article_active)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            native_views::set_visible(window, &column.article_view_label, column.article_active)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+        }
         native_views::set_bounds(
             window,
-            &column.view_label,
+            active_label,
             Rect {
                 position: LogicalPosition::new(
                     if focus_only || narrow { 0.0 } else { x },
@@ -440,7 +491,7 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
                 size: LogicalSize::new(width.max(1.0), area_height).into(),
             },
         )?;
-        native_views::set_visible(window, &column.view_label, true)
+        native_views::set_visible(window, active_label, true)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         if !focus_only && !narrow {
             x += width;
@@ -466,14 +517,27 @@ fn new_column_state(
 ) -> Column {
     let id_num = state.next_id;
     state.next_id += 1;
+    let view_label = new_runtime_label(state);
     Column {
         id: new_stable_id("column", id_num),
         title,
         url,
         width,
         profile_id,
-        view_label: new_runtime_label(state),
+        kind: "website".into(),
+        refresh_minutes: None,
+        article_active: false,
+        article_view_label: format!("article-{view_label}"),
+        rss_generation: 0,
+        view_label,
     }
+}
+
+fn new_rss_column_state(state: &mut LayoutState, url: String, title: String, width: f64) -> Column {
+    let mut column = new_column_state(state, url, title, "generic".into(), width);
+    column.kind = "rss".into();
+    column.refresh_minutes = Some(30);
+    column
 }
 
 fn create_column_view(
@@ -481,6 +545,14 @@ fn create_column_view(
     column: &Column,
     root: &std::path::Path,
 ) -> tauri::Result<()> {
+    if column.kind == "rss" {
+        return native_views::create_rss_reader(
+            window,
+            &column.view_label,
+            &column.id,
+            column.rss_generation,
+        );
+    }
     let url = if external_profile_probe_enabled() {
         Url::parse("https://example.com/").expect("static probe URL")
     } else {
@@ -499,6 +571,255 @@ fn create_column_view(
         root,
         initialization_script(&column.id, &column.profile_id, &new_boot_id()),
     )
+}
+
+fn prepare_rss_generation(column: &mut Column, rss: &rss::RssRuntime) -> Result<(), String> {
+    if column.kind == "rss" {
+        column.rss_generation = rss.register(&column.id, &column.url)?;
+    }
+    Ok(())
+}
+
+fn deliver_rss_snapshot(
+    window: &Window,
+    column: &Column,
+    runtime: &rss::RssRuntime,
+    theme: &str,
+) -> Result<(), String> {
+    if column.kind != "rss" {
+        return Ok(());
+    }
+    let payload = runtime.payload(&column.id, column.rss_generation, false, theme)?;
+    native_views::deliver_rss_payload(
+        window,
+        &column.view_label,
+        &column.id,
+        column.rss_generation,
+        &payload,
+    )
+}
+
+fn article_profile_id(id: &str) -> [u8; 16] {
+    let mut a = 0xcbf29ce484222325u64;
+    let mut b = 0x84222325cbf29ce4u64;
+    for byte in id.bytes() {
+        a = (a ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        b = (b ^ u64::from(byte.rotate_left(1))).wrapping_mul(0x100000001b3);
+    }
+    let mut result = [0u8; 16];
+    result[..8].copy_from_slice(&a.to_le_bytes());
+    result[8..].copy_from_slice(&b.to_le_bytes());
+    result
+}
+
+fn rss_cache_root() -> Result<PathBuf, String> {
+    if let Some(root) = std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-d-test-rss-cache-root")
+        .map(|pair| PathBuf::from(pair[1].clone()))
+    {
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        return Ok(root);
+    }
+    let root = std::env::var_os("LOCALAPPDATA").ok_or("Windows LOCALAPPDATA is unavailable.")?;
+    Ok(PathBuf::from(root)
+        .join("PolydeckPlus")
+        .join("cache")
+        .join("rss"))
+}
+
+fn rss_article_root() -> Result<PathBuf, String> {
+    let root = std::env::temp_dir()
+        .join("PolydeckPlus")
+        .join("rss-articles");
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    // Profiles are namespaced by this process and never overlap the persistent
+    // website profiles. Cleanup is deferred until a later startup can safely
+    // confirm that the old WebView2 profile lock has been released.
+    let current = root.join(std::process::id().to_string());
+    fs::create_dir_all(&current).map_err(|error| error.to_string())?;
+    Ok(current)
+}
+
+fn refresh_feed_blocking(
+    window: Window,
+    state: Arc<Mutex<LayoutState>>,
+    runtime: Arc<rss::RssRuntime>,
+    id: String,
+) -> Result<(), String> {
+    let (url, generation, label, theme) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let column = &state.columns[find_column(&state, &id)?];
+        if column.kind != "rss" {
+            return Err("Column is not an RSS/Atom reader.".into());
+        }
+        (
+            column.url.clone(),
+            column.rss_generation,
+            column.view_label.clone(),
+            state.theme.clone(),
+        )
+    };
+    let mut payload = runtime.refresh(&id, &url)?;
+    payload.generation = generation;
+    payload.theme = theme;
+    native_views::deliver_rss_payload(&window, &label, &id, generation, &payload)
+}
+
+#[tauri::command]
+async fn refresh_feed(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
+    id: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let runtime = runtime.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || refresh_feed_blocking(window, state, runtime, id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn refresh_active_feeds(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
+) -> Result<(), String> {
+    let (due, layout, runtime) = {
+        let state = state.inner().clone();
+        let runtime = runtime.inner().clone();
+        let ids = {
+            let state_guard = state.lock().map_err(|_| "Layout state unavailable.")?;
+            state_guard
+                .columns
+                .iter()
+                .filter(|column| column.kind == "rss")
+                .filter_map(|column| {
+                    column
+                        .refresh_minutes
+                        .map(|minutes| (column.id.clone(), minutes))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut due = Vec::new();
+        for (id, minutes) in ids {
+            if runtime.due(&id, minutes)? {
+                due.push(id);
+            }
+        }
+        (due, state, runtime)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        for id in due {
+            refresh_feed_blocking(
+                window.clone(),
+                Arc::clone(&layout),
+                Arc::clone(&runtime),
+                id,
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArticleRequest {
+    column_id: String,
+    entry_id: String,
+    generation: u64,
+}
+
+#[tauri::command]
+async fn open_article(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
+    request: ArticleRequest,
+) -> Result<LayoutSnapshot, String> {
+    let (url, label, data_dir, needs_create) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let index = find_column(&state, &request.column_id)?;
+        let column = &state.columns[index];
+        if column.kind != "rss" || column.rss_generation != request.generation {
+            return Err("Stale RSS reader action was rejected.".into());
+        }
+        let url = runtime.article_url(&request.column_id, &request.entry_id)?;
+        let url = Url::parse(&url).map_err(|_| "Unsafe article URL.")?;
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.host_str() == Some("tauri.localhost")
+        {
+            return Err("Unsafe article URL.".into());
+        }
+        let label = column.article_view_label.clone();
+        let data_dir = rss_article_root()?.join(&request.column_id);
+        let needs_create = window.get_webview(&label).is_none();
+        (url, label, data_dir, needs_create)
+    };
+    if needs_create {
+        fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+        native_views::create_article(
+            &window,
+            &label,
+            url,
+            article_profile_id(&request.column_id),
+            &data_dir,
+        )
+        .map_err(|error| error.to_string())?;
+    } else {
+        native_views::navigate(&window, &label, url)?;
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let index = find_column(&state, &request.column_id)?;
+    if state.columns[index].rss_generation != request.generation {
+        return Err("Stale RSS reader action was rejected.".into());
+    }
+    state.columns[index].article_active = true;
+    apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn back_to_feed(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let index = find_column(&state, &id)?;
+    if state.columns[index].kind != "rss" {
+        return Err("Column is not an RSS/Atom reader.".into());
+    }
+    state.columns[index].article_active = false;
+    apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn toggle_feed_refresh(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let index = find_column(&state, &id)?;
+    if state.columns[index].kind != "rss" {
+        return Err("Column is not an RSS/Atom reader.".into());
+    }
+    state.columns[index].refresh_minutes = if state.columns[index].refresh_minutes.is_some() {
+        None
+    } else {
+        Some(30)
+    };
+    persist_state(&mut state)?;
+    Ok(snapshot(&state))
 }
 
 fn update_layout(
@@ -555,7 +876,12 @@ fn select_column(
         persist_state(&mut current)?;
     }
     update_layout(&window, &state)?;
-    native_views::focus(&window, &column.view_label)?;
+    let active_view = if column.kind == "rss" && column.article_active {
+        &column.article_view_label
+    } else {
+        &column.view_label
+    };
+    native_views::focus(&window, active_view)?;
     let state = state.lock().map_err(|_| "Layout state unavailable.")?;
     Ok(snapshot(&state))
 }
@@ -569,13 +895,31 @@ fn get_column_defaults(kind: String) -> Result<ColumnDefaults, String> {
 async fn add_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
+    kind: String,
     url: String,
     title: String,
     profile_id: String,
 ) -> Result<LayoutSnapshot, String> {
-    let url = validate_url(&url)?;
+    let is_rss = kind == "rss";
+    if !matches!(kind.as_str(), "website" | "rss") {
+        return Err("Choose Website or RSS/Atom.".into());
+    }
+    let url = if is_rss {
+        validate_rss_url(&url)?
+    } else {
+        validate_url(&url)?.to_string()
+    };
     let title = validate_column_title(&title)?;
-    validate_column_profile(&profile_id)?;
+    if is_rss {
+        if profile_id != "generic" {
+            return Err(
+                "RSS columns use the local reader and do not assign a website profile.".into(),
+            );
+        }
+    } else {
+        validate_column_profile(&profile_id)?;
+    }
     let root = profile_root()?;
     let (new_column, previous_widths) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -592,7 +936,12 @@ async fn add_column(
         for column in &mut state.columns {
             column.width *= old_count as f64 / (old_count + 1) as f64;
         }
-        let column = new_column_state(&mut state, url.to_string(), title, profile_id, new_width);
+        let mut column = if is_rss {
+            new_rss_column_state(&mut state, url, title, new_width)
+        } else {
+            new_column_state(&mut state, url, title, profile_id, new_width)
+        };
+        prepare_rss_generation(&mut column, rss_runtime.inner())?;
         (column, previous_widths)
     };
     if let Err(error) = create_column_view(&window, &new_column, &root) {
@@ -605,6 +954,23 @@ async fn add_column(
             }
         }
         return Err(error.to_string());
+    }
+    let theme = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.".to_owned())?
+        .theme
+        .clone();
+    if let Err(error) = deliver_rss_snapshot(&window, &new_column, rss_runtime.inner(), &theme) {
+        let _ = native_views::close(&window, &new_column.view_label);
+        let mut state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        for (id, width) in previous_widths {
+            if let Some(column) = state.columns.iter_mut().find(|column| column.id == id) {
+                column.width = width;
+            }
+        }
+        return Err(error);
     }
     let mut state = state
         .lock()
@@ -622,6 +988,7 @@ async fn add_column(
 async fn duplicate_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
     let root = profile_root()?;
@@ -631,23 +998,42 @@ async fn duplicate_column(
             return Err("The PoC supports at most four columns.".into());
         }
         let source = state.columns[find_column(&state, &id)?].clone();
-        let url = native_views::current_url(&window, &source.view_label)
-            .map(|url| url.to_string())
-            .unwrap_or(source.url.clone());
+        let url = if source.kind == "rss" {
+            source.url.clone()
+        } else {
+            native_views::current_url(&window, &source.view_label)
+                .map(|url| url.to_string())
+                .unwrap_or(source.url.clone())
+        };
         let old_count = state.columns.len();
         let width = 1.0 / (old_count + 1) as f64;
         for column in &mut state.columns {
             column.width *= old_count as f64 / (old_count + 1) as f64;
         }
-        new_column_state(
-            &mut state,
-            url,
-            format!("Copy of {}", source.title),
-            source.profile_id,
-            width,
-        )
+        let mut duplicate = if source.kind == "rss" {
+            new_rss_column_state(&mut state, url, format!("Copy of {}", source.title), width)
+        } else {
+            new_column_state(
+                &mut state,
+                url,
+                format!("Copy of {}", source.title),
+                source.profile_id,
+                width,
+            )
+        };
+        if source.kind == "rss" {
+            rss_runtime.copy_cache(&source.id, &duplicate.id, &source.url)?;
+            prepare_rss_generation(&mut duplicate, rss_runtime.inner())?;
+        }
+        duplicate
     };
     create_column_view(&window, &duplicate, &root).map_err(|error| error.to_string())?;
+    let theme = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.".to_owned())?
+        .theme
+        .clone();
+    deliver_rss_snapshot(&window, &duplicate, rss_runtime.inner(), &theme)?;
     let mut state = state
         .lock()
         .map_err(|_| "Layout state unavailable.".to_owned())?;
@@ -664,6 +1050,7 @@ async fn duplicate_column(
 async fn close_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
     let column = {
@@ -674,6 +1061,10 @@ async fn close_column(
         state.columns[find_column(&state, &id)?].clone()
     };
     native_views::close(&window, &column.view_label)?;
+    if column.kind == "rss" {
+        let _ = native_views::close(&window, &column.article_view_label);
+        rss_runtime.forget(&column.id);
+    }
     let mut state = state
         .lock()
         .map_err(|_| "Layout state unavailable.".to_owned())?;
@@ -699,6 +1090,7 @@ async fn close_column(
 async fn restore_last_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
 ) -> Result<LayoutSnapshot, String> {
     let root = profile_root()?;
     let column = {
@@ -718,6 +1110,8 @@ async fn restore_last_column(
         }
         column.width = restored_width;
         column.view_label = new_runtime_label(&mut state);
+        column.article_view_label = format!("article-{}", column.view_label);
+        prepare_rss_generation(&mut column, rss_runtime.inner())?;
         column
     };
     if let Err(error) = create_column_view(&window, &column, &root) {
@@ -726,6 +1120,19 @@ async fn restore_last_column(
             .map_err(|_| "Layout state unavailable.".to_owned())?;
         state.closed_columns.push(column);
         return Err(error.to_string());
+    }
+    let theme = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.".to_owned())?
+        .theme
+        .clone();
+    if let Err(error) = deliver_rss_snapshot(&window, &column, rss_runtime.inner(), &theme) {
+        let _ = native_views::close(&window, &column.view_label);
+        let mut state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        state.closed_columns.push(column);
+        return Err(error);
     }
     let mut state = state
         .lock()
@@ -867,16 +1274,31 @@ fn rename_column(
 fn navigate_column(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
     url: String,
 ) -> Result<LayoutSnapshot, String> {
-    let url = validate_url(&url)?;
-    let label = {
+    let (kind, label) = {
         let state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
-        state.columns[find_column(&state, &id)?].view_label.clone()
+        let column = &state.columns[find_column(&state, &id)?];
+        (column.kind.clone(), column.view_label.clone())
     };
+    let url = if kind == "rss" {
+        validate_rss_url(&url)?
+    } else {
+        validate_url(&url)?.to_string()
+    };
+    let url = Url::parse(&url).map_err(|_| "Invalid URL.")?;
+    if kind == "rss" {
+        rss_runtime.reset_feed(&id, url.as_str())?;
+        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let index = find_column(&state, &id)?;
+        state.columns[index].url = url.to_string();
+        persist_state(&mut state)?;
+        return Ok(snapshot(&state));
+    }
     native_views::navigate(&window, &label, url.clone())?;
     let mut state = state
         .lock()
@@ -891,15 +1313,28 @@ fn navigate_column(
 fn navigate_history(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
     action: String,
 ) -> Result<(), String> {
-    let label = {
+    let (label, kind) = {
         let state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
-        state.columns[find_column(&state, &id)?].view_label.clone()
+        let column = &state.columns[find_column(&state, &id)?];
+        (column.view_label.clone(), column.kind.clone())
     };
+    if kind == "rss" {
+        if action == "reload" {
+            return refresh_feed_blocking(
+                window,
+                state.inner().clone(),
+                rss_runtime.inner().clone(),
+                id,
+            );
+        }
+        return Err("RSS columns have no website navigation history.".into());
+    }
     match action.as_str() {
         "back" => native_views::go_back(&window, &label),
         "forward" => native_views::go_forward(&window, &label),
@@ -914,13 +1349,22 @@ fn open_external(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     id: String,
 ) -> Result<(), String> {
-    let label = {
+    let (label, kind, stored_url) = {
         let state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
-        state.columns[find_column(&state, &id)?].view_label.clone()
+        let column = &state.columns[find_column(&state, &id)?];
+        (
+            column.view_label.clone(),
+            column.kind.clone(),
+            column.url.clone(),
+        )
     };
-    let url = native_views::current_url(&window, &label)?.to_string();
+    let url = if kind == "rss" {
+        stored_url
+    } else {
+        native_views::current_url(&window, &label)?.to_string()
+    };
     let url = validate_url(&url)?;
     native_views::open_external(url.as_str())
 }
@@ -939,6 +1383,9 @@ async fn set_profile(
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
         let index = find_column(&state, &id)?;
+        if state.columns[index].kind == "rss" {
+            return Err("RSS readers do not use website profiles.".into());
+        }
         let mut replacement = state.columns[index].clone();
         let old_label = replacement.view_label.clone();
         replacement.view_label = new_runtime_label(&mut state);
@@ -971,8 +1418,9 @@ fn switch_workspace_views(
     state: &Arc<Mutex<LayoutState>>,
     id: &str,
     root: &std::path::Path,
+    rss_runtime: &rss::RssRuntime,
 ) -> Result<LayoutSnapshot, String> {
-    let (target, old) = {
+    let (target, old, theme) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
         sync_active_workspace(&mut state);
         let target = state
@@ -983,25 +1431,53 @@ fn switch_workspace_views(
             .ok_or("Workspace no longer exists.")?;
         let old = state.columns.clone();
         let columns = runtime_columns(&target.columns, &mut state.next_view_id);
-        (columns, old)
+        (columns, old, state.theme.clone())
     };
-    let mut created: Vec<String> = Vec::new();
+    let mut target = target;
+    for column in &mut target {
+        prepare_rss_generation(column, rss_runtime)?;
+    }
+    let mut created: Vec<(String, String, bool)> = Vec::new();
     for column in &target {
         if let Err(error) = create_column_view(window, column, root) {
-            for label in &created {
-                let _ = native_views::close(window, label);
+            for (reader, article, has_article) in &created {
+                let _ = native_views::close(window, reader);
+                if *has_article {
+                    let _ = native_views::close(window, article);
+                }
             }
             return Err(error.to_string());
         }
-        created.push(column.view_label.clone());
-    }
-    for column in &old {
-        if let Err(error) = native_views::close(window, &column.view_label) {
-            for label in &created {
-                let _ = native_views::close(window, label);
+        if let Err(error) = deliver_rss_snapshot(window, column, rss_runtime, &theme) {
+            let _ = native_views::close(window, &column.view_label);
+            for (reader, article, has_article) in &created {
+                let _ = native_views::close(window, reader);
+                if *has_article {
+                    let _ = native_views::close(window, article);
+                }
             }
             return Err(error);
         }
+        created.push((
+            column.view_label.clone(),
+            column.article_view_label.clone(),
+            false,
+        ));
+    }
+    for column in &old {
+        if let Err(error) = native_views::close(window, &column.view_label) {
+            for (reader, article, has_article) in &created {
+                let _ = native_views::close(window, reader);
+                if *has_article {
+                    let _ = native_views::close(window, article);
+                }
+            }
+            return Err(error);
+        }
+        if column.kind == "rss" {
+            let _ = native_views::close(window, &column.article_view_label);
+        }
+        rss_runtime.forget(&column.id);
     }
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     state.columns = target;
@@ -1027,17 +1503,37 @@ fn switch_workspace_views(
 
 #[tauri::command]
 fn set_theme(
+    window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     theme: String,
 ) -> Result<LayoutSnapshot, String> {
     if !matches!(theme.as_str(), "light" | "dark" | "system") {
         return Err("Invalid theme preference.".into());
     }
-    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-    state.theme = theme;
-    state.theme_migration_pending = false;
-    persist_state(&mut state)?;
-    Ok(snapshot(&state))
+    let (result, readers) = {
+        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        state.theme = theme;
+        state.theme_migration_pending = false;
+        persist_state(&mut state)?;
+        let readers = state
+            .columns
+            .iter()
+            .filter(|column| column.kind == "rss")
+            .map(|column| (column.id.clone(), column.rss_generation))
+            .collect::<Vec<_>>();
+        (snapshot(&state), readers)
+    };
+    for (id, generation) in readers {
+        if let Ok(payload) = rss_runtime.payload(&id, generation, false, &result.theme) {
+            let label = {
+                let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+                state.columns[find_column(&state, &id)?].view_label.clone()
+            };
+            let _ = native_views::deliver_rss_payload(&window, &label, &id, generation, &payload);
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1068,6 +1564,8 @@ fn create_workspace(
             url: selected.url,
             width: 1.0,
             profile_id: selected.profile_id,
+            kind: selected.kind,
+            refresh_minutes: selected.refresh_minutes,
         }],
         selected_id: column_id,
     };
@@ -1130,16 +1628,18 @@ fn duplicate_workspace(
 async fn select_workspace(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
     let root = profile_root()?;
-    switch_workspace_views(&window, state.inner(), &id, &root)
+    switch_workspace_views(&window, state.inner(), &id, &root, rss_runtime.inner())
 }
 
 #[tauri::command]
 async fn delete_workspace(
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
     let root = profile_root()?;
@@ -1165,7 +1665,7 @@ async fn delete_workspace(
         }
     };
     let next = active.expect("active workspace branch selected");
-    switch_workspace_views(&window, state.inner(), &next, &root)?;
+    switch_workspace_views(&window, state.inner(), &next, &root, rss_runtime.inner())?;
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     state.workspaces.retain(|workspace| workspace.id != id);
     persist_state(&mut state)?;
@@ -1196,7 +1696,48 @@ fn shutdown_trace(event: &str) {
         .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
 }
 
+#[cfg(windows)]
+fn run_dns_helper() -> bool {
+    use std::io::BufRead;
+    let args = std::env::args().collect::<Vec<_>>();
+    if args.len() != 4 || args[1] != "--resolve" {
+        return false;
+    }
+    let mut token = String::new();
+    if std::io::stdin().lock().read_line(&mut token).is_err() || token != "GO\n" {
+        std::process::exit(2);
+    }
+    let port = match args[3].parse::<u16>() {
+        Ok(port) => port,
+        Err(_) => std::process::exit(2),
+    };
+    match d5_rss::resolve_dns_locally(&args[2], port, std::time::Duration::from_secs(30)) {
+        Ok(addresses) if !addresses.is_empty() && addresses.len() <= d5_rss::MAX_DNS_ANSWERS => {
+            for address in addresses {
+                println!("{}", address.ip());
+            }
+            std::process::exit(0);
+        }
+        Ok(_) => {
+            eprintln!("empty or excessive address result");
+            std::process::exit(1);
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn run_dns_helper() -> bool {
+    false
+}
+
 fn main() {
+    if run_dns_helper() {
+        return;
+    }
     let args = std::env::args().collect::<Vec<_>>();
     let initial_count = args
         .windows(2)
@@ -1296,16 +1837,31 @@ fn main() {
         config_path,
         recovery_notice,
     }));
+    let rss_runtime = Arc::new(rss::RssRuntime::new(
+        rss_cache_root().expect("RSS cache path"),
+    ));
+    {
+        let mut layout = state.lock().expect("workspace state");
+        for column in &mut layout.columns {
+            prepare_rss_generation(column, &rss_runtime).expect("RSS reader initialization");
+        }
+    }
     shutdown_trace("startup");
 
     tauri::Builder::default()
         .manage(state.clone())
+        .manage(rss_runtime.clone())
         .invoke_handler(tauri::generate_handler![
             shell_probe,
             get_layout,
             set_shell_panel,
             select_column,
             get_column_defaults,
+            refresh_feed,
+            refresh_active_feeds,
+            open_article,
+            back_to_feed,
+            toggle_feed_refresh,
             add_column,
             duplicate_column,
             close_column,
@@ -1340,8 +1896,17 @@ fn main() {
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .columns
                 .clone();
+            let theme = state
+                .lock()
+                .map_err(|_| std::io::Error::other("layout state unavailable"))?
+                .theme
+                .clone();
             for column in &columns {
                 create_column_view(&window, column, &root)?;
+                if column.kind == "rss" {
+                    deliver_rss_snapshot(&window, column, &rss_runtime, &theme)
+                        .map_err(std::io::Error::other)?;
+                }
             }
             {
                 let mut current = state
@@ -1388,7 +1953,12 @@ mod tests {
             url: "https://example.com/".into(),
             width: 1.0,
             profile_id: "shared".into(),
+            kind: "website".into(),
+            refresh_minutes: None,
+            article_active: false,
             view_label: id.into(),
+            article_view_label: format!("article-{id}"),
+            rss_generation: 0,
         }
     }
     #[test]

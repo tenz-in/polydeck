@@ -1,6 +1,6 @@
 # Polydeck+ Phase D Detailed Design
 
-**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 owner-accepted conditionally for progression while live product acceptance remains pending; D5 design is prepared and awaits approval; D6–D7 remain pending.
+**Status:** D1 visual direction accepted; D2 and D3 owner-accepted; D4 owner-accepted conditionally for progression while live product acceptance remains pending; D5 compact implementation is at review with essential native runtime checks pending; D6–D7 remain pending.
 
 **Platform:** Windows 11 desktop first  
 **Principles:** Reading-first, local-first, minimal dependencies, native website rendering  
@@ -28,7 +28,7 @@ Existing website-provided interactions remain available inside their native WebV
 | Shell UI | Bundled static HTML/CSS/JavaScript; no frontend framework or npm runtime. |
 | Workspace data | Versioned local JSON; no database. |
 | License | Preserve the project's Apache License 2.0; review compatibility and required notices for any newly approved dependency. |
-| RSS/Atom | No dependency is approved or added in this design. D5 proposals below require separate approval. |
+| RSS/Atom | Owner-approved exact feed-rs/ureq/quick-xml/windows-sys pins are integrated through the D5 spike crate; see the D5 acceptance report. |
 
 Commit `Cargo.lock` and keep the above pins unchanged unless a reviewed compatibility or security issue requires a version update. Keep filesystem, shell, updater, asset-protocol, and devtools capabilities out of remote WebViews. Add an opener plugin only if D1/D2 acceptance requires an explicit user-initiated “open externally” action and the shell-only permission can be narrowly scoped.
 
@@ -190,18 +190,18 @@ All platform workflows use generic URL-based native WebViews. Polydeck+ does not
 
 ## D5 — RSS/Atom
 
-RSS/Atom is secondary. The detailed proposal is in [PHASE_D5_RSS_ATOM_DESIGN.md](PHASE_D5_RSS_ATOM_DESIGN.md). Do not add its dependencies until a separate D5 dependency approval. Candidate release information was checked on 2026-12-06:
+RSS/Atom is secondary. The original detailed architecture is in [PHASE_D5_RSS_ATOM_DESIGN.md](PHASE_D5_RSS_ATOM_DESIGN.md); implementation evidence is in [D5_ACCEPTANCE_REPORT.md](evidence/d5/D5_ACCEPTANCE_REPORT.md). Owner-approved exact dependency pins are integrated through the previously validated spike crate. Essential application-level helper-backed refresh and reader/article isolation checks remain pending; RSS must not be available for ordinary use until those checks pass. Earlier package research snapshot (2026-12-06):
 
 | Candidate | Proposed use | Review notes |
 |---|---|---|
-| [`feed-rs` 3.1.0](https://docs.rs/crate/feed-rs/3.1.0) | Parse Atom and RSS in one crate. | It also supports JSON Feed; D5 proposes rejecting that format. Verify exact MSRV against the pinned project toolchain, license, dependency tree, parser limits, and maintenance status before approval. |
-| [`ureq` 3.6.0](https://docs.rs/crate/ureq/3.6.0) | Bounded HTTPS GET for user-supplied feeds without introducing a separate async runtime. | D5 proposes no default features plus the explicit Windows `native-tls` provider; verify provider, certificate store, transitive size, exact MSRV, timeout, redirect, response-size, proxy, and address-pinning behavior before approval. Run blocking retrieval away from the UI/event thread if approved. |
+| [`feed-rs` 3.1.0](https://docs.rs/crate/feed-rs/3.1.0) | Parse Atom and RSS in one crate. | Exact pin retained; parser runs after the preflight. JSON Feed is rejected. |
+| [`ureq` 3.6.0](https://docs.rs/crate/ureq/3.6.0) | Bounded HTTPS GET without a separate async runtime. | Exact pin retained with native TLS, direct-only connections, platform trust verification, destination pinning, timeouts and response bounds from the spike. |
 
-Versions above are a research snapshot, not Cargo pins. Recheck current versions and licenses at the D5 approval decision. Do not add a framework, feed database, background service, or article-body extractor.
+Root `url` is exact-pinned at 2.5.9 to satisfy feed-rs 3.1.0's `url ^2.5.8` requirement; all other existing root direct pins are retained. Do not add a framework, feed database, background service, or article-body extractor.
 
 ### D5 behavior and acceptance proposal
 
-The detailed architecture, proposed limits, security model, tests, and unresolved decisions are documented in [PHASE_D5_RSS_ATOM_DESIGN.md](PHASE_D5_RSS_ATOM_DESIGN.md). RSS/Atom remains secondary. The dependencies, HTTPS/private-network policy, HTML-to-text handling, and UI concepts await owner approval; no implementation or dependency addition has started.
+The compact implementation supports user-supplied HTTPS RSS/Atom URLs, editable titles, safe text/metadata display, manual refresh, 30-minute or Off auto-refresh, stale local cache, article opening in a separate WebView, and existing workspace/layout operations. HTML summaries are safely omitted. No images, discovery, OPML, aggregation, authenticated feeds, read/unread state, or article scraping are included. Reader/article native route, refresh and profile cleanup validation remains pending; see the D5 report and ledger.
 
 ## D6 — Integration, Performance and Quality Assurance
 
@@ -251,7 +251,7 @@ Do not infer either result from the other. Phase C's Conditional Technical GO is
 4. **D2 (accepted):** Stable native columns, unequal resizing, reorder, focus/restore, and controls are implemented. The unverified live border-resize and external-rendering checks remain documented.
 5. **D3 (accepted):** Versioned local JSON workspace management, bounded inactive-view lifecycle, and theme configuration are implemented. The owner's successful deletion result is recorded; the confirmation prompt and several runtime checks remain pending.
 6. **D4 (conditionally accepted):** The owner accepted the Add Column implementation for phase progression. Complete authenticated Bluesky, Reddit, and ordinary-site tests when the owner is available. The live-site workflow acceptance remains pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md); this is not Product GO.
-7. **D5 (current review gate):** Review [the RSS/Atom design](PHASE_D5_RSS_ATOM_DESIGN.md), exact dependency metadata/security plan, and visual concepts. Do not implement or add dependencies until separately approved.
+7. **D5 (current review gate):** Review the compact RSS implementation, security boundary, and runtime evidence in [the acceptance report](evidence/d5/D5_ACCEPTANCE_REPORT.md). Keep RSS disabled until the integrated refresh and reader/article isolation checks pass. No D6 or Product GO follows implicitly.
 8. **D6:** Integrate, run mandatory metrics, comparative Edge and deferred product validation; retain raw reproducible evidence.
 9. **D7:** Review full Technical GO and Product GO independently. Stop if either gate fails or remains pending.
 

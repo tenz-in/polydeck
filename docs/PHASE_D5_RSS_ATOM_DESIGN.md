@@ -1,6 +1,6 @@
 # Polydeck+ — D5 RSS/Atom Technical Design
 
-**Status:** D5.1C parser-hardening and DNS-lifecycle package is at its review gate. The original [D5.1 snapshot](evidence/d5/D5_1_TECHNICAL_SPIKE.md), [D5.1B evidence](evidence/d5/D5_1B_SECURITY_HARDENING.md), and [D5.1C evidence](evidence/d5/D5_1C_BLOCKER_RESOLUTION.md) are retained. The D5.1C report recommends D5.2 GO for owner review only; no D5.2/D5.3 implementation or production integration is authorized.
+**Status:** The owner conditionally accepted D5.1 and authorized a compact combined D5 implementation. The implementation and test report is [D5_ACCEPTANCE_REPORT.md](evidence/d5/D5_ACCEPTANCE_REPORT.md); the current gate is D5 review. D5.1 historical evidence remains in [D5.1](evidence/d5/D5_1_TECHNICAL_SPIKE.md), [D5.1B](evidence/d5/D5_1B_SECURITY_HARDENING.md), and [D5.1C](evidence/d5/D5_1C_BLOCKER_RESOLUTION.md). Essential native refresh and reader/article runtime checks remain pending; RSS must stay unavailable for ordinary use until those checks pass.
 **Prepared:** 2026-12-06
 **Target:** Windows 11 desktop; existing Rust, Tauri, and WebView2 architecture.
 
@@ -10,13 +10,13 @@ D5 adds RSS 2.0 and Atom 1.0 as a native reading column type alongside the exist
 
 D4 is conditionally accepted by the project owner for progression to D5 design. Bluesky/Reddit live product acceptance, shared-session persistence in live columns, and the remaining D4 checks stay pending in [the D4 evidence ledger](evidence/d4/TEST_EVIDENCE.md). This does not imply Product GO.
 
-This is the approved D5 architecture baseline. The owner authorized evaluating exact candidate pins only inside an isolated D5.1 spike. Do not integrate dependencies into the production application, change the workspace schema, implement an RSS view, or start D5.2/D5.3 until the D5.1 review passes and is explicitly approved.
+This remains the approved D5 architecture baseline. The owner has since authorized the exact reviewed spike dependencies for a compact implementation using the existing architecture and security boundary. Do not expand the scope into feed discovery, HTML conversion, image loading, authenticated feeds, article scraping, read-state or feed-management features.
 
 ### D5 implementation packages
 
-- **D5.1 — Dependency confirmation, network security and parser spike:** disposable non-UI crate, exact candidate metadata and audits, controlled network/parser tests, and reader isolation refinement. **D5.1B** addressed HTTP/DNS/parser blockers; **D5.1C** implements pre-feed structural limits and an owned resolver helper boundary. Results remain isolated to the spike. No production app/profile/config changes.
-- **D5.2 — Column integration and reader UI:** only after D5.1 GO; add RSS/Atom as a first-class column and implement the approved compact reader surface.
-- **D5.3 — Cache, refresh lifecycle and quality assurance:** bounded local JSON cache, refresh scheduling/lifecycle, recovery, and quality matrix.
+- **D5.1 — Dependency confirmation, network security and parser spike:** conditionally accepted by the owner for the compact package. Exact dependency pins and controlled network/parser evidence are retained.
+- **D5.2 — Column integration and reader UI:** implemented in the compact package: Add Column option, local reader document, workspace kind/interval fields, existing geometry integration, isolated article surface, theme support, and column lifecycle integration.
+- **D5.3 — Cache, refresh lifecycle and quality assurance:** implemented in the compact package: bounded local JSON cache, stale fallback, manual/active-workspace automatic refresh, and tests. Native helper-backed refresh and live article surface checks remain pending; see the [D5 acceptance report](evidence/d5/D5_ACCEPTANCE_REPORT.md).
 
 ## 2. Dependency review
 
@@ -45,7 +45,7 @@ The project is Apache-2.0. MIT and MIT OR Apache-2.0 dependencies are compatible
 
 ### Proposed dependency decision
 
-Continue to evaluate feed-rs, quick-xml, ureq, and windows-sys only in the isolated spike. Use RSS/Atom only; reject JSON Feed. On Windows `NativeTls` uses Schannel; other platforms remain out of scope. Automatic compression, cookies, SOCKS, charset conversion, JSON, and multipart remain disabled. D5.1C passes its structural and deterministic resolver-lifecycle checks. The DNS helper must be packaged and launched successfully from the main application before production integration; if helper packaging or process ownership cannot be maintained, re-evaluate the approved WinHTTP fallback without relaxing destination restrictions. See [native-tls platform behavior](https://docs.rs/crate/native-tls/latest).
+The exact approved feed-rs, quick-xml, ureq and windows-sys pins are integrated via the existing spike library. Use RSS/Atom only; reject JSON Feed. On Windows `NativeTls` uses Schannel; other platforms remain out of scope. Automatic compression, cookies, SOCKS, charset conversion, JSON, and multipart remain disabled. D5.1C's helper and structural preflight pass the isolated suite; the built application executable's helper protocol smoke also passed using `localhost`. A live application refresh and packaged artifact check remain pending. If helper ownership or process bounds fail, revisit the approved WinHTTP fallback without relaxing destination restrictions. See [native-tls platform behavior](https://docs.rs/crate/native-tls/latest).
 
 For HTML summaries, D5.1 recommends **not adding a converter in the first production RSS increment**: retain plain-text summaries, omit HTML summaries with a clear unavailable state, and preserve the original article link. `html2text 0.17.4` is a plausible separately approved option (MIT, MSRV 1.85, recent maintenance), but adds an HTML5 parser and a nontrivial transitive tree; resource behavior and exact audit still need review. Never place feed HTML in `innerHTML`, a WebView DOM, or the privileged shell. Do not enable feed-rs `sanitize`; sanitization is not a rendering boundary and adds `ammonia` without a current product need.
 
@@ -174,19 +174,17 @@ RSS feeds are untrusted network input. The privileged shell only orchestrates va
 - UI/native runtime tests: add/remove/duplicate/reorder/feed-refresh, unequal width and focus restore, article open/back, independent adjacent website column state, narrow-mode selection, local feed child has no capability, and normal shutdown/process cleanup.
 - Resource tests: one/two/four feed columns with controlled feeds at limit and under refresh, record process-family private working set and CPU. Feed refresh/parser time must not block layout or shell input. These do not substitute for the pending D6 Edge comparison or D4 live-site product checks.
 
-## 9. Proposed acceptance criteria
+## 9. Acceptance criteria and current status
 
 ### D5 technical acceptance
 
-- RSS 2.0 and Atom 1.0 parse under audited exact dependency pins on the approved Windows toolchain; dependency license and vulnerability checks pass.
-- All listed network, parser, rendering, capability, workspace-migration, cache, refresh, and lifecycle automated checks pass. No remote website can invoke feed commands or gain access to feed cache files.
-- Response size, parser input, entry count, summary text, cache bytes, redirects, timeouts, and concurrency are bounded and verified.
-- HTTPS certificates and hostname validation are enforced; private/local destinations and DNS rebinding are blocked at the actual connection boundary. If this cannot be proven, D5 is NO-GO pending a validated WinHTTP fallback.
-- DNS shutdown completes within a documented bound, with no detached or accumulating resolver operations. The D5.1C spike implements a four-second owned-helper deadline and proposes a 20-second maximum refresh-pool shutdown; packaged application integration must verify these bounds before final D5 acceptance.
-- The parser rejects all over-budget structure before feed-rs constructs a complete model; CPU/memory observations cover adversarial fixtures. D5.1C verifies the isolated preflight with approved quick-xml 0.42.0; production integration and the D5 final quality matrix remain pending.
-- Multiple RSS columns coexist with Bluesky/Reddit/generic columns using Rust-authoritative geometry; reorder, duplicate, unequal widths, focus/restore, workspace persistence and narrow mode continue to work.
-- Feed HTML/scripts/images are never loaded or executed in the reader; entries render as safe text and open validated original URLs in an unprivileged native WebView.
-- Manual and automatic refresh work; cache revalidation and stale fallback are clear; normal close and startup restore remain reliable.
+- **PASS (automated):** RSS 2.0/Atom parser spike, structural preflight, address pinning, platform TLS, redirects/response bounds, worker caps, and process cleanup in the spike suites. Exact dependencies compile in the Windows release build.
+- **PASS (implementation/tests):** v1 workspace migration, RSS URL/interval validation, cache serialization and caps, stale data path, reader route-generation checks, and DOM text-only renderer source.
+- **PENDING (native runtime):** integrated feed refresh through the application helper, exact reader local route and DTO delivery, article open/back, inactive article view destruction, and temporary profile lock-safe cleanup. RSS remains disabled for ordinary use until these essential runtime checks pass.
+- **PENDING (release/quality):** packaged installer helper launch, fresh advisory sync, process-family memory/resource measurements, and full D6 product/performance quality work.
+- **PENDING (owner product review):** usability and feed compatibility from ordinary user-supplied feeds, including whether omitted HTML summaries are acceptable. D4 live Bluesky/Reddit acceptance is separately pending; Product GO is not implied.
+
+The D5 implementation gate and evidence categories are maintained in the [D5 acceptance report and ledger](evidence/d5/D5_ACCEPTANCE_REPORT.md).
 
 ### D5 product review
 
@@ -196,7 +194,7 @@ RSS feeds are untrusted network input. The privileged shell only orchestrates va
 - The UI remains content-first, keyboard accessible, compact in narrow columns, and leaves enough area for reading.
 - D5 acceptance does not complete the still-pending D4 Bluesky/Reddit live workflows or imply Product GO.
 
-Owner-approved D5.1 design-review defaults are: HTTPS-only, no authenticated feeds, no remote images or article-body scraping, 30-minute automatic refresh default (5 minutes to 24 hours or Off), active-workspace feeds only, max two concurrent fetches, 2 MiB response cap, 200 cached entries/feed, 4 KiB summary cap, and 25 MiB aggregate cache. They remain adjustable during product review. Acceptance is pending implementation and evidence.
+Owner-approved defaults are implemented where noted: HTTPS-only, no authenticated feeds, no remote images or article-body scraping, 30-minute automatic refresh default (5 minutes to 24 hours or Off), active-workspace feeds only, max two concurrent fetches, 2 MiB response cap, 200 cached entries/feed, 4 KiB summary cap, and 25 MiB aggregate cache. Cache file cap is 5 MiB/feed. The defaults remain adjustable during product review.
 
 ## 10. Risks and unresolved decisions
 
@@ -215,10 +213,4 @@ Owner-approved D5.1 design-review defaults are: HTTPS-only, no authenticated fee
 
 ## 11. Approval gate
 
-Review this design as three independent decisions:
-
-1. **Architecture and security:** approve the no-capability local feed-view model, fetch boundaries, DNS pinning requirement, and fallback trigger.
-2. **Dependencies:** approve or reject the `feed-rs 3.1.0` and `ureq 3.6.0` candidates after exact MSRV, feature-tree, license, and security confirmation.
-3. **UI/UX and product limits:** approve the Add Column option, compact reader concept, HTTPS-only initial policy, summary handling, refresh defaults, and provisional bounds.
-
-The D5.1 review is the next gate. D5.2 and D5.3 require explicit authorization after D5.1 blockers are resolved. D6 technical thresholds, full Edge comparison, outstanding D4 live product acceptance, Product GO, D5 final acceptance, and Phase E remain separate gates.
+The D5 implementation review gate is the current decision point. Review the runtime checks and conditional availability rule in the [D5 acceptance report](evidence/d5/D5_ACCEPTANCE_REPORT.md). The previously approved architecture, dependencies and UI defaults remain the basis; no further RSS research phase is required. D6, D4 live product acceptance, Product GO and Phase E remain separate gates.

@@ -214,9 +214,15 @@ fn default_dns_helper_path() -> Option<std::path::PathBuf> {
     }
     // Cargo integration tests place their harness under `target/<profile>/deps`
     // while the corresponding helper binary is one directory above.
-    parent
-        .parent()
-        .map(|directory| directory.join("d5_dns_helper.exe"))
+    if let Some(directory) = parent.parent() {
+        let cargo_helper = directory.join("d5_dns_helper.exe");
+        if cargo_helper.is_file() {
+            return Some(cargo_helper);
+        }
+    }
+    // The production app also implements the helper protocol as a hidden
+    // subcommand, so the exact same packaged executable can own resolver work.
+    Some(executable)
 }
 
 #[cfg(windows)]

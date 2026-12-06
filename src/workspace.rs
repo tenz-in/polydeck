@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const CONFIG_VERSION: u32 = 1;
+pub const CONFIG_VERSION: u32 = 2;
 pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_COLUMNS: usize = 4;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -23,6 +23,14 @@ pub struct SavedColumn {
     pub url: String,
     pub width: f64,
     pub profile_id: String,
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub refresh_minutes: Option<u16>,
+}
+
+fn default_kind() -> String {
+    "website".to_owned()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -101,6 +109,19 @@ impl Config {
                 ) {
                     return Err("Unknown browser profile assignment.".into());
                 }
+                if !matches!(column.kind.as_str(), "website" | "rss") {
+                    return Err("Unknown column type.".into());
+                }
+                if column.kind == "rss" {
+                    if column.url.len() > 2048
+                        || d5_rss::parse_https_uri(&column.url).is_err()
+                        || column
+                            .refresh_minutes
+                            .is_some_and(|minutes| !(5..=1440).contains(&minutes))
+                    {
+                        return Err("RSS columns require HTTPS URLs and refresh intervals from 5 minutes to 24 hours, or Off.".into());
+                    }
+                }
                 selected_found |= column.id == workspace.selected_id;
                 width_sum += column.width;
             }
@@ -152,7 +173,38 @@ pub fn load(path: &Path) -> Result<Config, String> {
         }
         Err(error) => return Err(format!("Could not read workspace configuration: {error}")),
     };
-    let parsed = serde_json::from_slice::<Config>(&bytes)
+    let mut value = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .map_err(|error| format!("Workspace configuration is malformed: {error}"))?;
+    if value
+        .get("formatVersion")
+        .and_then(serde_json::Value::as_u64)
+        == Some(1)
+    {
+        if let Some(workspaces) = value
+            .get_mut("workspaces")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for workspace in workspaces {
+                if let Some(columns) = workspace
+                    .get_mut("columns")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for column in columns {
+                        column.as_object_mut().map(|object| {
+                            object
+                                .entry("kind")
+                                .or_insert_with(|| serde_json::Value::String("website".into()));
+                            object
+                                .entry("refreshMinutes")
+                                .or_insert(serde_json::Value::Null);
+                        });
+                    }
+                }
+            }
+        }
+        value["formatVersion"] = serde_json::Value::from(CONFIG_VERSION);
+    }
+    let parsed = serde_json::from_value::<Config>(value)
         .map_err(|error| format!("Workspace configuration is malformed: {error}"))?;
     parsed.validate()?;
     Ok(parsed)
@@ -234,9 +286,11 @@ mod tests {
             url: "https://bsky.app/".into(),
             width: 1.0,
             profile_id: "shared".into(),
+            kind: "website".into(),
+            refresh_minutes: None,
         };
         Config {
-            format_version: 1,
+            format_version: CONFIG_VERSION,
             theme: "system".into(),
             workspaces: vec![Workspace {
                 id: "ws-1".into(),
@@ -279,6 +333,18 @@ mod tests {
         assert_eq!(fs::read(&backup).unwrap(), b"{invalid");
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(backup);
+    }
+    #[test]
+    fn migrates_version_one_columns_to_website_defaults() {
+        let path =
+            std::env::temp_dir().join(format!("polydeck-config-v1-{}.json", std::process::id()));
+        let json = r#"{"formatVersion":1,"theme":"dark","activeWorkspaceId":"ws-1","workspaces":[{"id":"ws-1","name":"Personal","selectedId":"col-1","columns":[{"id":"col-1","title":"Home","url":"https://example.com/","width":1.0,"profileId":"generic"}]}]}"#;
+        fs::write(&path, json).unwrap();
+        let migrated = load(&path).unwrap();
+        assert_eq!(migrated.format_version, CONFIG_VERSION);
+        assert_eq!(migrated.workspaces[0].columns[0].kind, "website");
+        assert_eq!(migrated.workspaces[0].columns[0].refresh_minutes, None);
+        let _ = fs::remove_file(path);
     }
     #[test]
     fn writes_and_reloads_atomically() {

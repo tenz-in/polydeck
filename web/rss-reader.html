@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Feed reader — Polydeck+</title>
+    <link rel="stylesheet" href="./rss-reader.css">
+    <script src="./rss-reader.js" defer></script>
+  </head>
+  <body data-theme="system">
+    <main class="reader" aria-label="RSS or Atom feed">
+      <header class="reader-heading"><div><p class="eyebrow">RSS / ATOM</p><h1 id="feed-title">Feed</h1><p id="feed-status" role="status" aria-live="polite">Waiting for feed data…</p></div></header>
+      <ol id="entries" class="entries" aria-label="Feed entries"></ol>
+    </main>
+  </body>
+</html>

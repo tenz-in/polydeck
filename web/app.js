@@ -50,10 +50,17 @@ const columnPanel = document.querySelector("#column-form");
 
 async function loadColumnDefaults() {
   try {
-    const defaults = await invoke("get_column_defaults", { kind: document.querySelector("#column-kind").value });
+    const kind = document.querySelector("#column-kind").value;
+    const defaults = await invoke("get_column_defaults", { kind });
     addColumnUrl.value = defaults.url;
     addColumnTitle.value = defaults.title;
     addColumnProfile.value = defaults.profileId;
+    document.querySelector("#add-column-profile-controls").hidden = kind === "rss";
+    addColumnUrl.type = "text";
+    addColumnUrl.placeholder = kind === "rss" ? "https://example.com/feed.xml" : "https://example.com";
+    document.querySelector("#add-column-note").textContent = kind === "rss"
+      ? "HTTPS RSS 2.0 or Atom feeds only. HTML summaries and images are omitted."
+      : "Presets open original websites in native WebViews; no social API is used.";
   } catch (error) {
     document.querySelector("#add-column-note").textContent = `Could not load this starting option: ${String(error)}`;
   }
@@ -121,6 +128,7 @@ function render(nextLayout) {
     const fragment = columnTemplate.content.cloneNode(true);
     const header = fragment.querySelector(".column-header");
     header.dataset.id = column.id;
+    header.dataset.kind = column.kind || "website";
     header.setAttribute("aria-label", `Column ${column.title}`);
     header.classList.toggle("is-current", column.id === currentId);
     header.style.flexBasis = `${column.width * 100}%`;
@@ -130,6 +138,7 @@ function render(nextLayout) {
     select.setAttribute("aria-current", String(column.id === currentId));
     header.querySelector(".column-title").textContent = column.title;
     const badge = header.querySelector(".column-profile");
+    badge.hidden = column.kind === "rss";
     badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
     badge.classList.toggle("isolated", column.profileId === "isolated");
     const profileName = { shared: "Bluesky session", isolated: "Reddit session", generic: "Generic session" }[column.profileId] || "Browser session";
@@ -137,6 +146,7 @@ function render(nextLayout) {
     header.querySelectorAll("[data-nav]").forEach(button => {
       button.dataset.id = column.id;
       button.setAttribute("aria-label", `${button.dataset.nav} in ${column.title}`);
+      button.hidden = column.kind === "rss" && button.dataset.nav !== "reload";
     });
     header.querySelectorAll("[data-action]").forEach(button => { button.dataset.id = column.id; });
     const focusAction = header.querySelector('[data-action="focus"]');
@@ -147,6 +157,12 @@ function render(nextLayout) {
     const duplicateAction = header.querySelector('[data-action="duplicate"]');
     duplicateAction.disabled = layout.columns.length >= 4;
     duplicateAction.title = duplicateAction.disabled ? "The PoC supports at most four columns" : "Duplicate column";
+    header.querySelector('[data-action="article-back"]').hidden = !column.articleActive;
+    header.querySelector('[data-action="feed-refresh"]').hidden = column.kind !== "rss";
+    const refreshToggle = header.querySelector('[data-action="feed-interval"]');
+    refreshToggle.hidden = column.kind !== "rss";
+    refreshToggle.textContent = column.refreshMinutes == null ? "Turn automatic refresh on (30 min)" : "Turn automatic refresh off";
+    header.querySelector(".profile-submenu").hidden = column.kind === "rss";
     columnBar.append(header);
     if (index < layout.columns.length - 1) {
       const divider = fragment.querySelector(".column-divider");
@@ -248,24 +264,28 @@ columnForm.addEventListener("submit", async event => {
     return;
   }
   const result = await updateLayout("navigate_column", { id: editColumnId, url: value }, `Navigating ${column?.title || "column"}.`);
-  if (result) await closePanel();
+  if (result) {
+    if (column?.kind === "rss") invoke("refresh_feed", { id: column.id }).catch(error => announce(`Feed refresh failed: ${String(error)}`));
+    await closePanel();
+  }
   else { document.querySelector("#column-panel-note").textContent = "That URL could not be opened. Use an external HTTP or HTTPS address."; columnValue.focus(); }
 });
 
 document.querySelector("#add-column").addEventListener("click", async () => {
   await loadColumnDefaults();
-  document.querySelector("#add-column-note").textContent = "Presets only choose a starting URL and profile. Content opens on the original website; no social API is used.";
   await openPanel(addColumnPanel, addColumnUrl);
 });
 document.querySelector("#column-kind").addEventListener("change", loadColumnDefaults);
 addColumnPanel.addEventListener("submit", async event => {
   event.preventDefault();
   if (!layout || layout.columns.length >= 4) return;
+  const kind = document.querySelector("#column-kind").value;
   const result = await updateLayout("add_column", {
+    kind: kind === "rss" ? "rss" : "website",
     url: addColumnUrl.value.trim(),
     title: addColumnTitle.value.trim(),
-    profileId: addColumnProfile.value,
-  }, "Added website column.");
+    profileId: kind === "rss" ? "generic" : addColumnProfile.value,
+  }, kind === "rss" ? "Added RSS/Atom column." : "Added website column.");
   if (result) await closePanel();
   else addColumnUrl.focus();
 });
@@ -283,6 +303,12 @@ async function closeColumnMenus(except = null) {
 }
 
 columnBar.addEventListener("click", async event => {
+  const refreshButton = event.target.closest("button[data-nav=reload]");
+  if (refreshButton && layout.columns.find(column => column.id === refreshButton.dataset.id)?.kind === "rss") {
+    await invoke("refresh_feed", { id: refreshButton.dataset.id })
+      .then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`));
+    return;
+  }
   const menuSummary = event.target.closest(".column-menu > summary");
   if (menuSummary) {
     event.preventDefault();
@@ -317,6 +343,9 @@ columnBar.addEventListener("click", async event => {
   await closeColumnMenus();
   if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
   if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
+  if (action === "article-back") { await updateLayout("back_to_feed", { id }, "Returned to feed; the reader position is preserved."); return; }
+  if (action === "feed-refresh") { await invoke("refresh_feed", { id }).then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`)); return; }
+  if (action === "feed-interval") { await updateLayout("toggle_feed_refresh", { id }, "Updated feed refresh schedule."); return; }
   if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
   if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
   if (action === "profile") { await updateLayout("set_profile", { id, profileId: actionButton.dataset.profile }, "Updated browser profile. This reloads only the selected column."); return; }
@@ -431,4 +460,9 @@ document.addEventListener("keydown", event => {
 });
 
 refresh();
-announce("Polydeck+ ready. Add, arrange, and focus independent website columns.");
+invoke("refresh_active_feeds").catch(error => announce(`Automatic feed refresh unavailable: ${String(error)}`));
+setInterval(() => invoke("refresh_active_feeds").catch(() => {}), 60_000);
+window.__TAURI__.event.listen("rss-open-article", request => {
+  invoke("open_article", { request: request.payload }).then(render).catch(error => announce(`Could not open article: ${String(error)}`));
+});
+announce("Polydeck+ ready. Add and arrange independent columns, including RSS/Atom feeds.");

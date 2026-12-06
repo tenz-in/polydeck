@@ -44,13 +44,13 @@
       <form id="add-column-panel" class="panel column-panel add-column-panel" role="region" aria-labelledby="add-column-heading" hidden>
         <header class="panel-heading"><h1 id="add-column-heading">Add a column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header>
         <label class="field-label" for="column-kind">Starting point</label>
-        <select id="column-kind"><option value="bluesky">Bluesky</option><option value="reddit">Reddit</option><option value="website">Website</option></select>
+        <select id="column-kind"><option value="bluesky">Bluesky</option><option value="reddit">Reddit</option><option value="website">Website</option><option value="rss">RSS/Atom feed</option></select>
         <label class="field-label" for="add-column-url">URL</label>
         <input id="add-column-url" inputmode="url" maxlength="2048" autocomplete="off" required placeholder="https://example.com" aria-describedby="add-column-note">
         <label class="field-label" for="add-column-title">Column title</label>
         <input id="add-column-title" maxlength="48" autocomplete="off" required placeholder="Column title">
-        <label class="field-label" for="add-column-profile">Browser profile</label>
-        <select id="add-column-profile"><option value="shared">Bluesky session (shared)</option><option value="isolated">Reddit session (shared)</option><option value="generic">Generic session</option></select>
+        <div id="add-column-profile-controls"><label class="field-label" for="add-column-profile">Browser profile</label>
+        <select id="add-column-profile"><option value="shared">Bluesky session (shared)</option><option value="isolated">Reddit session (shared)</option><option value="generic">Generic session</option></select></div>
         <p class="panel-note" id="add-column-note">Presets only choose a starting URL and profile. Content opens on the original website; no social API is used.</p>
         <div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Add column</button></div>
       </form>
@@ -76,6 +76,9 @@
           <button type="button" data-action="rename">Rename column…</button>
           <button type="button" data-action="url">Change URL…</button>
           <button type="button" data-action="external">Open in external browser</button>
+          <button type="button" data-action="article-back" hidden>Back to feed</button>
+          <button type="button" data-action="feed-refresh" hidden>Refresh feed now</button>
+          <button type="button" data-action="feed-interval" hidden>Turn automatic refresh off</button>
           <button type="button" data-action="focus">Focus column</button>
           <button type="button" data-action="duplicate">Duplicate column</button>
           <details class="profile-submenu"><summary>Browser profile</summary><button type="button" data-action="profile" data-profile="shared">Bluesky session (shared)</button><button type="button" data-action="profile" data-profile="isolated">Reddit session (shared)</button><button type="button" data-action="profile" data-profile="generic">Generic session</button></details>

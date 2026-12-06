@@ -61,7 +61,7 @@ RSS/Atom is a secondary Phase D reading feature; it is evaluated separately from
 - Include the Tauri `unstable` Cargo feature because `Window::add_child`/multiwebview is gated by it; treat this as an explicit API-churn risk.
 - Minimal local workspace chrome only. No frontend framework, backend, database, social APIs, scraping, or OAuth integration.
 - Initial Phase C spike proves only native geometry/lifecycle, profiles, persistence, and isolation. Do not add an RSS parser, HTTP client, or RSS-specific dependency to this spike.
-- RSS/Atom remains a planned secondary Phase D local feature after the owner-approved Phase C transition and separate dependency review. It does not substitute for D6 full Technical GO requirements.
+- RSS/Atom is a secondary feature implemented in the owner-authorized compact D5 package using the approved dependency pins. Essential native refresh/reader isolation checks remain pending before ordinary use. RSS does not substitute for D6 full Technical GO requirements; see [D5 acceptance report](evidence/d5/D5_ACCEPTANCE_REPORT.md) and [D6 ledger](evidence/d6/ACCEPTANCE_LEDGER.md).
 
 ## Functional product scope for Phase D
 
@@ -71,7 +71,7 @@ RSS/Atom is a secondary Phase D reading feature; it is evaluated separately from
 4. Support a narrow mode with one visible selected site column and an in-shell column selector. Let the user choose this mode at wider window sizes too.
 5. Manually validate Bluesky main feed, user lists, custom feeds, Reddit personalised home feed and subreddits, and ordinary authenticated websites.
 6. Support multiple independent columns from the same platform. Those columns share their platform's persistent profile/session while keeping navigation, scroll position, and column selection independent.
-7. Treat RSS/Atom as a secondary Phase D feature. If it proceeds, accept user-supplied feeds and display feed entries as text/metadata. Do not scrape article bodies.
+7. Treat RSS/Atom as a secondary feature: accept user-supplied HTTPS RSS/Atom feeds and display bounded entry text/metadata, with HTML summaries omitted in the PoC. Use the approved separate article WebView design; do not scrape article bodies. Native runtime acceptance remains pending at the D5 review gate.
 8. LinkedIn compatibility is optional future exploration, not a required check. Do not conduct native LinkedIn OAuth in a WebView.
 
 ## Technical acceptance criteria
