@@ -334,6 +334,7 @@ window.__TAURI__.event.listen("shell-popup-action", event => {
   applyShellPopupAction(event.payload).catch(error => announce(`Menu action failed: ${String(error)}`));
 });
 window.__TAURI__.event.listen("shell-popup-closed", event => restorePopupFocus(event.payload));
+window.__TAURI__.event.listen("shell-popup-error", event => announce(String(event.payload || "Menu could not be loaded.")));
 window.__TAURI__.event.listen("options-action", async event => {
   const { action, value, returnFocusId } = event.payload;
   if (action === "theme") await invoke("set_theme", { theme: value }).then(render)

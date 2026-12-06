@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::webview::ScrollBarStyle;
+use tauri::webview::{PageLoadEvent, ScrollBarStyle};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
     window::WindowBuilder,
@@ -988,7 +988,7 @@ fn parse_shell_popup_action(url: &Url) -> Option<ShellPopupAction> {
     let valid = match (kind.as_str(), action.as_str()) {
         (
             "column-menu" | "workspace-select" | "column-select" | "workspace-manager"
-            | "add-column" | "column-edit",
+            | "add-column" | "column-edit" | "shell-popup",
             "dismiss",
         ) => true,
         ("column-menu", "duplicate" | "focus" | "external" | "close-column") => has_id,
@@ -1044,17 +1044,51 @@ fn parse_shell_popup_action(url: &Url) -> Option<ShellPopupAction> {
     })
 }
 
-fn popup_dimensions(kind: &str, available_height: f64) -> Result<(f64, f64), String> {
+fn popup_dimensions(
+    kind: &str,
+    item_count: usize,
+    has_hint: bool,
+    available_width: f64,
+    available_height: f64,
+) -> Result<(f64, f64), String> {
     let (width, height): (f64, f64) = match kind {
-        "column-menu" => (268.0, 390.0),
-        "workspace-select" => (264.0, 360.0),
-        "column-select" => (264.0, 320.0),
-        "workspace-manager" => (320.0, 320.0),
-        "add-column" => (340.0, 390.0),
-        "column-edit" => (340.0, 250.0),
+        "column-menu" => (280.0, 336.0 + if has_hint { 44.0 } else { 0.0 }),
+        "workspace-select" | "column-select" => {
+            (280.0, (58.0 + item_count as f64 * 38.0).clamp(92.0, 360.0))
+        }
+        "workspace-manager" => (320.0, 230.0),
+        "add-column" => (340.0, 370.0),
+        "column-edit" => (340.0, 218.0),
         _ => return Err("Unknown workspace popup.".into()),
     };
-    Ok((width, height.min(available_height.max(180.0))))
+    Ok((width.min(available_width), height.min(available_height)))
+}
+
+fn watch_popup_initialization(
+    app: AppHandle,
+    popup: Window,
+    settled: Arc<std::sync::atomic::AtomicBool>,
+    message: &'static str,
+) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        if settled.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        let timeout_app = app.clone();
+        let timeout_popup = popup.clone();
+        let _ = app.run_on_main_thread(move || {
+            if settled.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return;
+            }
+            let _ = timeout_popup.close();
+            let _ = timeout_app.emit_to(
+                tauri::EventTarget::webview("shell"),
+                "shell-popup-error",
+                message,
+            );
+        });
+    });
 }
 
 #[tauri::command]
@@ -1200,6 +1234,14 @@ fn open_shell_popup(
         (state.theme.clone(), serde_json::Value::Object(data))
     };
     data["theme"] = serde_json::Value::String(theme);
+    let item_count = data
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let has_hint = data
+        .get("redditWidthHint")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
     let origin = window.inner_position().map_err(|error| error.to_string())?;
     let monitor = window
@@ -1207,8 +1249,15 @@ fn open_shell_popup(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "Could not identify the window's monitor.".to_owned())?;
     let area = monitor.work_area();
+    let available_width = area.size.width as f64 / scale;
     let available_height = area.size.height as f64 / scale;
-    let (width, height) = popup_dimensions(&kind, available_height)?;
+    let (width, height) = popup_dimensions(
+        &kind,
+        item_count,
+        has_hint,
+        available_width,
+        available_height,
+    )?;
     let physical_width = (width * scale).round() as i32;
     let physical_height = (height * scale).round() as i32;
     let left = area.position.x;
@@ -1253,13 +1302,19 @@ fn open_shell_popup(
         .decorations(false)
         .skip_taskbar(true)
         .resizable(false)
-        .focused(true)
+        .visible(false)
+        .focused(false)
         .inner_size(width, height)
         .position(x, y)
         .build()
         .map_err(|error| error.to_string())?;
     let action_app_for_route = action_app.clone();
     let return_focus = return_focus_id.clone();
+    let popup_for_load = popup.clone();
+    let app_for_load = app.clone();
+    let popup_load_settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let settled_on_load = Arc::clone(&popup_load_settled);
+    let settled_on_route = Arc::clone(&popup_load_settled);
     let builder = tauri::webview::WebviewBuilder::new(
         format!("shell-popup-view-{id_number}"),
         WebviewUrl::App("shell-popup.html".into()),
@@ -1270,12 +1325,68 @@ fn open_shell_popup(
     .devtools(false)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+    .on_page_load(move |view, payload| {
+        if payload.event() != PageLoadEvent::Finished || !is_shell_popup_document(payload.url()) {
+            return;
+        }
+        let settled_on_callback = Arc::clone(&settled_on_load);
+        let popup_on_load = popup_for_load.clone();
+        let app_on_load = app_for_load.clone();
+        let view_for_callback = view.clone();
+        let popup_for_error = popup_for_load.clone();
+        let app_for_error = app_for_load.clone();
+        let view_for_error = view.clone();
+        let eval_result = view.eval_with_callback(
+            "window.__POLYDECK_POPUP_READY__ === true",
+            move |result| {
+                settled_on_callback.store(true, std::sync::atomic::Ordering::Release);
+                let initialized = result.trim() == "true";
+                if !initialized {
+                    let _ = view_for_callback.eval(
+                        "(()=>{const f=document.querySelector('#popup-fallback');const c=document.querySelector('#menu-content');if(f){f.hidden=false;f.textContent='The menu could not initialize. Close this window and try again.';}if(c)c.hidden=true;})()",
+                    );
+                    let _ = app_on_load.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "shell-popup-error",
+                        "The menu did not initialize correctly.",
+                    );
+                }
+                if popup_on_load.show().is_err() {
+                    let _ = app_on_load.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "shell-popup-error",
+                        "The menu window could not be displayed.",
+                    );
+                    let _ = popup_on_load.close();
+                    return;
+                }
+                let _ = popup_on_load.set_focus();
+            },
+        );
+        if eval_result.is_err() {
+            settled_on_load.store(true, std::sync::atomic::Ordering::Release);
+            let _ = view_for_error.eval(
+                "(()=>{const f=document.querySelector('#popup-fallback');const c=document.querySelector('#menu-content');if(f){f.hidden=false;f.textContent='The menu could not initialize. Close this window and try again.';}if(c)c.hidden=true;})()",
+            );
+            if popup_for_error.show().is_err() {
+                let _ = app_for_error.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "shell-popup-error",
+                    "The menu window could not be displayed.",
+                );
+                let _ = popup_for_error.close();
+            } else {
+                let _ = popup_for_error.set_focus();
+            }
+        }
+    })
     .on_navigation(move |url| {
         if is_shell_popup_document(&url) {
             return true;
         }
         if let Some(mut action) = parse_shell_popup_action(&url) {
-            let is_close = action.action == "close";
+            settled_on_route.store(true, std::sync::atomic::Ordering::Release);
+            let is_close = action.action == "dismiss";
             action.return_focus_id = Some(focus_id_for_navigation.clone());
             let _ = action_app_for_route.emit_to(
                 tauri::EventTarget::webview("shell"),
@@ -1296,17 +1407,20 @@ fn open_shell_popup(
         }
         false
     });
-    popup
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(width, height),
-        )
-        .map_err(|error| error.to_string())?;
+    if let Err(error) = popup.add_child(
+        builder,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(width, height),
+    ) {
+        let _ = popup.close();
+        return Err(error.to_string());
+    }
+    let settled_on_blur = Arc::clone(&popup_load_settled);
     let popup_on_blur = popup.clone();
     let focus_app = app.clone();
     popup.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Focused(false)) {
+            settled_on_blur.store(true, std::sync::atomic::Ordering::Release);
             let _ = popup_on_blur.close();
             let _ = focus_app.emit_to(
                 tauri::EventTarget::webview("shell"),
@@ -1315,6 +1429,12 @@ fn open_shell_popup(
             );
         }
     });
+    watch_popup_initialization(
+        app,
+        popup.clone(),
+        popup_load_settled,
+        "The menu did not finish loading and was closed.",
+    );
     Ok(())
 }
 
@@ -1381,7 +1501,8 @@ fn open_settings_popup(
         .decorations(false)
         .skip_taskbar(true)
         .resizable(false)
-        .focused(true)
+        .visible(false)
+        .focused(false)
         .inner_size(width, height)
         .position(x, y)
         .build()
@@ -1392,6 +1513,11 @@ fn open_settings_popup(
     let action_parent = window.clone();
     let focus_id_for_navigation = return_focus_id.clone();
     let focus_id_for_blur = return_focus_id;
+    let popup_for_load = popup.clone();
+    let app_for_load = app.clone();
+    let popup_load_settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let settled_on_load = Arc::clone(&popup_load_settled);
+    let settled_on_route = Arc::clone(&popup_load_settled);
     let builder = tauri::webview::WebviewBuilder::new(
         format!("settings-popup-view-{id}"),
         WebviewUrl::App(
@@ -1403,11 +1529,66 @@ fn open_settings_popup(
     .devtools(false)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+    .on_page_load(move |view, payload| {
+        if payload.event() != PageLoadEvent::Finished || !is_settings_document(payload.url()) {
+            return;
+        }
+        let settled_on_callback = Arc::clone(&settled_on_load);
+        let popup_on_load = popup_for_load.clone();
+        let app_on_load = app_for_load.clone();
+        let view_for_callback = view.clone();
+        let popup_for_error = popup_for_load.clone();
+        let app_for_error = app_for_load.clone();
+        let view_for_error = view.clone();
+        let eval_result = view.eval_with_callback(
+            "window.__POLYDECK_SETTINGS_READY__ === true",
+            move |result| {
+                settled_on_callback.store(true, std::sync::atomic::Ordering::Release);
+                if result.trim() != "true" {
+                    let _ = view_for_callback.eval(
+                        "(()=>{const f=document.querySelector('#settings-fallback');const c=document.querySelector('#settings-content');if(f){f.hidden=false;f.textContent='Settings could not initialize. Close this window and try again.';}if(c)c.hidden=true;})()",
+                    );
+                    let _ = app_on_load.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "shell-popup-error",
+                        "Settings did not initialize correctly.",
+                    );
+                }
+                if popup_on_load.show().is_err() {
+                    let _ = app_on_load.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "shell-popup-error",
+                        "The settings window could not be displayed.",
+                    );
+                    let _ = popup_on_load.close();
+                    return;
+                }
+                let _ = popup_on_load.set_focus();
+            },
+        );
+        if eval_result.is_err() {
+            settled_on_load.store(true, std::sync::atomic::Ordering::Release);
+            let _ = view_for_error.eval(
+                "(()=>{const f=document.querySelector('#settings-fallback');const c=document.querySelector('#settings-content');if(f){f.hidden=false;f.textContent='Settings could not initialize. Close this window and try again.';}if(c)c.hidden=true;})()",
+            );
+            if popup_for_error.show().is_err() {
+                let _ = app_for_error.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "shell-popup-error",
+                    "The settings window could not be displayed.",
+                );
+                let _ = popup_for_error.close();
+            } else {
+                let _ = popup_for_error.set_focus();
+            }
+        }
+    })
     .on_navigation(move |url| {
         if is_settings_document(&url) {
             return true;
         }
         if let Some(action) = parse_settings_action(&url) {
+            settled_on_route.store(true, std::sync::atomic::Ordering::Release);
             let is_close = action.action == "close";
             let _ = action_app.emit_to(
                 tauri::EventTarget::webview("shell"),
@@ -1427,17 +1608,20 @@ fn open_settings_popup(
         }
         false
     });
-    popup
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(width, height),
-        )
-        .map_err(|error| error.to_string())?;
+    if let Err(error) = popup.add_child(
+        builder,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(width, height),
+    ) {
+        let _ = popup.close();
+        return Err(error.to_string());
+    }
+    let settled_on_blur = Arc::clone(&popup_load_settled);
     let close_on_blur = popup.clone();
     let focus_app = app.clone();
     popup.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Focused(false)) {
+            settled_on_blur.store(true, std::sync::atomic::Ordering::Release);
             let _ = close_on_blur.close();
             let _ = focus_app.emit_to(
                 tauri::EventTarget::webview("shell"),
@@ -1446,6 +1630,12 @@ fn open_settings_popup(
             );
         }
     });
+    watch_popup_initialization(
+        app,
+        popup.clone(),
+        popup_load_settled,
+        "Settings did not finish loading and were closed.",
+    );
     Ok(())
 }
 
@@ -2664,6 +2854,15 @@ mod tests {
         assert!(
             parse_shell_popup_action(
                 &Url::parse(
+                    "https://tauri.localhost/shell-popup-action?kind=shell-popup&action=dismiss"
+                )
+                .unwrap()
+            )
+            .is_some()
+        );
+        assert!(
+            parse_shell_popup_action(
+                &Url::parse(
                     "https://tauri.localhost/shell-popup-action?kind=unknown&action=dismiss"
                 )
                 .unwrap()
@@ -2698,6 +2897,27 @@ mod tests {
             .unwrap()
         )
         .is_none());
+    }
+
+    #[test]
+    fn popup_dimensions_follow_content_and_fit_the_available_monitor() {
+        assert_eq!(
+            popup_dimensions("workspace-select", 1, false, 1200.0, 900.0).unwrap(),
+            (280.0, 96.0)
+        );
+        assert_eq!(
+            popup_dimensions("column-select", 4, false, 1200.0, 900.0).unwrap(),
+            (280.0, 210.0)
+        );
+        assert_eq!(
+            popup_dimensions("column-menu", 0, true, 1200.0, 900.0).unwrap(),
+            (280.0, 380.0)
+        );
+        assert_eq!(
+            popup_dimensions("add-column", 0, false, 300.0, 250.0).unwrap(),
+            (300.0, 250.0)
+        );
+        assert!(popup_dimensions("unknown", 0, false, 1200.0, 900.0).is_err());
     }
     #[test]
     fn platform_presets_use_the_existing_persistent_site_profiles() {

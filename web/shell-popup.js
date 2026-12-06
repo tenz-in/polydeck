@@ -3,7 +3,8 @@
   const data = window.__POLYDECK_POPUP_DATA__ || {};
   const content = document.querySelector("#menu-content");
   const title = document.querySelector("#popup-title");
-  document.body.dataset.theme = ["light", "dark", "system"].includes(data.theme) ? data.theme : "system";
+  const fallback = document.querySelector("#popup-fallback");
+  window.__POLYDECK_POPUP_READY__ = false;
 
   function route(action, fields = {}) {
     const query = new URLSearchParams({ kind: data.kind, action });
@@ -165,16 +166,28 @@
     content.replaceChildren(form); applyPreset(); url.focus(); url.select();
   }
 
-  document.querySelector("#close-popup").addEventListener("click", () => route("dismiss"));
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); route("dismiss"); }
-  });
-  switch (data.kind) {
-    case "column-menu": renderColumnMenu(); break;
-    case "workspace-select": case "column-select": renderChoices(); break;
-    case "workspace-manager": renderWorkspaceManager(); break;
-    case "add-column": renderAddColumn(); break;
-    case "column-edit": renderColumnEdit(); break;
-    default: title.textContent = "Unavailable"; content.textContent = "This menu is unavailable.";
+  try {
+    document.body.dataset.theme = ["light", "dark", "system"].includes(data.theme) ? data.theme : "system";
+    document.querySelector("#close-popup").addEventListener("click", () => route("dismiss"));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.preventDefault(); route("dismiss"); }
+    });
+    switch (data.kind) {
+      case "column-menu": renderColumnMenu(); break;
+      case "workspace-select": case "column-select": renderChoices(); break;
+      case "workspace-manager": renderWorkspaceManager(); break;
+      case "add-column": renderAddColumn(); break;
+      case "column-edit": renderColumnEdit(); break;
+      default: throw new Error("Unsupported menu type");
+    }
+    if (!content.childElementCount) throw new Error("Menu has no content");
+    content.hidden = false;
+    fallback.hidden = true;
+    window.__POLYDECK_POPUP_READY__ = true;
+  } catch (_) {
+    fallback.textContent = "The menu could not initialize. Close this window and try again.";
+    fallback.hidden = false;
+    content.hidden = true;
+    window.__POLYDECK_POPUP_READY__ = false;
   }
 })();
