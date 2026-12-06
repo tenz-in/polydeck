@@ -1,0 +1,67 @@
+{
+  "date_utc": "2026-12-06",
+  "build": "Windows x64 release profile, Rust/Cargo 1.99.1",
+  "probe": "spikes/d5_1/src/bin/xml_parser_probe.rs",
+  "sample_interval_ms": 2,
+  "measurements": [
+    {
+      "mode": "near-limit",
+      "input_bytes": 2097152,
+      "iterations": 50,
+      "elapsed_ms_total": 57,
+      "accepted": 50,
+      "sampled_peak_private_usage_bytes": 9273344,
+      "peak_working_set_bytes": 11034624
+    },
+    {
+      "mode": "hostile-namespace",
+      "input_bytes": 2097135,
+      "iterations": 20,
+      "elapsed_ms_total": 49,
+      "accepted": 0,
+      "sampled_peak_private_usage_bytes": 10317824,
+      "peak_working_set_bytes": 12320768
+    },
+    {
+      "mode": "hostile-depth",
+      "input_bytes": 456,
+      "iterations": 1000,
+      "elapsed_ms_total": 11,
+      "accepted": 0,
+      "sampled_peak_private_usage_bytes": 966656,
+      "peak_working_set_bytes": 5013504
+    },
+    {
+      "mode": "hostile-elements",
+      "input_bytes": 200011,
+      "iterations": 100,
+      "elapsed_ms_total": 1092,
+      "accepted": 0,
+      "sampled_peak_private_usage_bytes": 1597440,
+      "peak_working_set_bytes": 5496832
+    },
+    {
+      "mode": "hostile-text",
+      "input_bytes": 1048744,
+      "iterations": 200,
+      "elapsed_ms_total": 27,
+      "accepted": 0,
+      "sampled_peak_private_usage_bytes": 3440640,
+      "peak_working_set_bytes": 6905856
+    },
+    {
+      "mode": "doctype",
+      "input_bytes": 46,
+      "iterations": 1000,
+      "elapsed_ms_total": 1,
+      "accepted": 0,
+      "sampled_peak_private_usage_bytes": 815104,
+      "peak_working_set_bytes": 4890624
+    }
+  ],
+  "notes": [
+    "PrivateUsage is the maximum sampled current private commit during the probe; 2 ms polling can miss brief peaks.",
+    "PeakWorkingSetSize is the Windows cumulative process peak working set, not private working set.",
+    "These are empirical observations from separate dedicated processes, not hard CPU-time or memory guarantees."
+  ]
+}

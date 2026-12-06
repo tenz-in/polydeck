@@ -544,6 +544,7 @@ name = "polydeck-d5-1-spike"
 version = "0.1.0"
 dependencies = [
  "feed-rs",
+ "quick-xml",
  "ureq",
  "windows-sys",
 ]

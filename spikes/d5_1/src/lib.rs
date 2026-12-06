@@ -3,7 +3,11 @@
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -16,7 +20,10 @@ use ureq::unversioned::transport::{Connector, NativeTlsConnector, NextTimeout, T
 use ureq::{Agent, Error};
 
 #[cfg(windows)]
+mod dns_process;
+#[cfg(windows)]
 mod windows_dns;
+mod xml_preflight;
 
 pub const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 200;
@@ -24,6 +31,8 @@ pub const MAX_SUMMARY_BYTES: usize = 4 * 1024;
 pub const MAX_REDIRECTS: usize = 5;
 pub const MAX_DNS_ANSWERS: usize = 15;
 pub const GLOBAL_TIMEOUT: Duration = Duration::from_secs(15);
+pub const MAX_CONCURRENT_REFRESHES: usize = 2;
+pub const REFRESH_QUEUE_CAPACITY: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
@@ -160,8 +169,14 @@ impl Resolver for PinnedPublicResolver {
         #[cfg(windows)]
         let resolved = {
             let _ = config;
-            windows_dns::resolve(authority.host(), port, dns_timeout)
-                .map_err(|_| Error::HostNotFound)?
+            #[cfg(test)]
+            let addresses = windows_dns::resolve(authority.host(), port, dns_timeout);
+            #[cfg(not(test))]
+            let addresses = {
+                let helper = default_dns_helper_path().ok_or(Error::HostNotFound)?;
+                dns_process::resolve_with_helper(&helper, authority.host(), port, dns_timeout)
+            };
+            addresses.map_err(|_| Error::HostNotFound)?
         };
         #[cfg(not(windows))]
         let resolved: Vec<SocketAddr> = {
@@ -187,6 +202,48 @@ impl Resolver for PinnedPublicResolver {
             DefaultResolver::default().empty(),
         ))
     }
+}
+
+#[cfg(all(windows, not(test)))]
+fn default_dns_helper_path() -> Option<std::path::PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let parent = executable.parent()?;
+    let adjacent = parent.join("d5_dns_helper.exe");
+    if adjacent.is_file() {
+        return Some(adjacent);
+    }
+    // Cargo integration tests place their harness under `target/<profile>/deps`
+    // while the corresponding helper binary is one directory above.
+    parent
+        .parent()
+        .map(|directory| directory.join("d5_dns_helper.exe"))
+}
+
+#[cfg(windows)]
+pub fn resolve_dns_locally(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<Vec<SocketAddr>, String> {
+    windows_dns::resolve(host, port, timeout)
+}
+
+pub fn preflight_xml_structure(bytes: &[u8]) -> Result<(), String> {
+    xml_preflight::preflight(bytes).map_err(|error| error.0.into())
+}
+
+pub fn xml_preflight_max_input() -> usize {
+    xml_preflight::MAX_INPUT
+}
+
+#[cfg(windows)]
+pub fn resolve_dns_with_helper(
+    path: &std::path::Path,
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<Vec<SocketAddr>, String> {
+    dns_process::resolve_with_helper(path, host, port, timeout)
 }
 
 pub fn configured_agent() -> Agent {
@@ -385,15 +442,7 @@ pub fn parse_xml_feed(bytes: &[u8], feed_url: &str) -> Result<(Feed, Vec<EntryDt
     if bytes.len() > MAX_RESPONSE_BYTES {
         return Err(FetchError::ResponseTooLarge);
     }
-    let first = bytes
-        .iter()
-        .copied()
-        .find(|byte| !byte.is_ascii_whitespace());
-    if first != Some(b'<') {
-        return Err(FetchError::Parse("Only RSS/Atom XML is accepted.".into()));
-    }
-    let feed =
-        feed_rs::parser::parse(bytes).map_err(|error| FetchError::Parse(error.to_string()))?;
+    let feed = parse_after_preflight(bytes)?;
     let source = feed
         .title
         .as_ref()
@@ -406,6 +455,20 @@ pub fn parse_xml_feed(bytes: &[u8], feed_url: &str) -> Result<(Feed, Vec<EntryDt
         .map(|entry| normalize_entry(entry, feed_url, &source))
         .collect();
     Ok((feed, items))
+}
+
+fn parse_after_preflight(bytes: &[u8]) -> Result<Feed, FetchError> {
+    preflight_then(bytes, || {
+        feed_rs::parser::parse(bytes).map_err(|error| FetchError::Parse(error.to_string()))
+    })
+}
+
+fn preflight_then<T>(
+    bytes: &[u8],
+    parser: impl FnOnce() -> Result<T, FetchError>,
+) -> Result<T, FetchError> {
+    xml_preflight::preflight(bytes).map_err(|error| FetchError::Parse(error.0.into()))?;
+    parser()
 }
 
 fn normalize_entry(entry: &Entry, feed_url: &str, source: &str) -> EntryDto {
@@ -474,8 +537,13 @@ fn truncate_utf8(value: &str, max_bytes: usize) -> String {
 }
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
+struct QueuedJob {
+    id: usize,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    run: Job,
+}
 enum Message {
-    Run(Job),
+    Run(QueuedJob),
     Stop,
 }
 
@@ -484,6 +552,10 @@ enum Message {
 pub struct BoundedWorkers {
     sender: mpsc::SyncSender<Message>,
     workers: Vec<JoinHandle<()>>,
+    cancellations: Arc<
+        Mutex<std::collections::HashMap<usize, std::sync::Weak<std::sync::atomic::AtomicBool>>>,
+    >,
+    next_job_id: AtomicUsize,
 }
 
 impl BoundedWorkers {
@@ -491,27 +563,64 @@ impl BoundedWorkers {
         assert!(count > 0 && queue_capacity > 0);
         let (sender, receiver) = mpsc::sync_channel::<Message>(queue_capacity);
         let receiver = Arc::new(Mutex::new(receiver));
+        let cancellations = Arc::new(Mutex::new(std::collections::HashMap::new()));
         let workers = (0..count)
             .map(|_| {
                 let receiver = Arc::clone(&receiver);
+                let cancellations = Arc::clone(&cancellations);
                 thread::spawn(move || {
                     loop {
                         let message = receiver.lock().expect("worker queue poisoned").recv();
                         match message {
-                            Ok(Message::Run(job)) => job(),
+                            Ok(Message::Run(job)) => {
+                                cancellations
+                                    .lock()
+                                    .expect("cancellation registry poisoned")
+                                    .remove(&job.id);
+                                if !job.cancelled.load(Ordering::Acquire) {
+                                    (job.run)();
+                                }
+                            }
                             Ok(Message::Stop) | Err(_) => break,
                         }
                     }
                 })
             })
             .collect();
-        Self { sender, workers }
+        Self {
+            sender,
+            workers,
+            cancellations,
+            next_job_id: AtomicUsize::new(1),
+        }
     }
 
-    pub fn try_execute(&self, job: impl FnOnce() + Send + 'static) -> Result<(), FetchError> {
-        self.sender
-            .try_send(Message::Run(Box::new(job)))
-            .map_err(|_| FetchError::Io("Refresh queue is full.".into()))
+    pub fn try_execute(
+        &self,
+        job: impl FnOnce() + Send + 'static,
+    ) -> Result<WorkHandle, FetchError> {
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let id = self.next_job_id.fetch_add(1, Ordering::Relaxed);
+        self.cancellations
+            .lock()
+            .expect("cancellation registry poisoned")
+            .insert(id, Arc::downgrade(&cancelled));
+        if self
+            .sender
+            .try_send(Message::Run(QueuedJob {
+                id,
+                cancelled: Arc::clone(&cancelled),
+                run: Box::new(job),
+            }))
+            .is_err()
+        {
+            self.cancellations
+                .lock()
+                .expect("cancellation registry poisoned")
+                .remove(&id);
+            return Err(FetchError::Io("Refresh queue is full.".into()));
+        }
+        Ok(WorkHandle(cancelled))
     }
 
     pub fn worker_count(&self) -> usize {
@@ -519,8 +628,49 @@ impl BoundedWorkers {
     }
 }
 
+pub fn feed_refresh_pool() -> BoundedWorkers {
+    BoundedWorkers::new(MAX_CONCURRENT_REFRESHES, REFRESH_QUEUE_CAPACITY)
+}
+
+#[derive(Clone)]
+pub struct WorkHandle(Arc<std::sync::atomic::AtomicBool>);
+
+impl WorkHandle {
+    /// Cancels a job if it has not started. Running OS resolution is not
+    /// interrupted by this token; the isolated DNS process owns that boundary.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+impl BoundedWorkers {
+    /// The production-shaped spike path: every feed fetch and parse is queued
+    /// through this fixed pool. Results are sent to a caller-owned channel.
+    pub fn try_fetch(
+        &self,
+        agent: Agent,
+        url: String,
+        results: mpsc::Sender<Result<(Uri, Feed, Vec<EntryDto>), FetchError>>,
+    ) -> Result<WorkHandle, FetchError> {
+        self.try_execute(move || {
+            let result = fetch_bounded(&agent, &url).and_then(|(uri, bytes)| {
+                parse_xml_feed(&bytes, &uri.to_string()).map(|(feed, entries)| (uri, feed, entries))
+            });
+            let _ = results.send(result);
+        })
+    }
+}
+
 impl Drop for BoundedWorkers {
     fn drop(&mut self) {
+        let cancellations = self
+            .cancellations
+            .lock()
+            .expect("cancellation registry poisoned");
+        for cancellation in cancellations.values().filter_map(std::sync::Weak::upgrade) {
+            cancellation.store(true, Ordering::Release);
+        }
+        drop(cancellations);
         for _ in 0..self.workers.len() {
             let _ = self.sender.send(Message::Stop);
         }
@@ -707,6 +857,46 @@ mod tests {
         }
     }
 
+    #[derive(Debug, Clone)]
+    struct HelperFixtureResolver {
+        helper: PathBuf,
+        fixture_port: u16,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl Resolver for HelperFixtureResolver {
+        fn resolve(
+            &self,
+            uri: &Uri,
+            _: &Config,
+            _: NextTimeout,
+        ) -> Result<ResolvedSocketAddrs, Error> {
+            if uri.host() != Some("feed.test") {
+                return Err(Error::HostNotFound);
+            }
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            // Test-only local fixture mapping: the child performs real Windows
+            // DNS for localhost, then the harness binds that validated loopback
+            // IP to its own ephemeral TLS fixture port. Production policy is
+            // unchanged and rejects every loopback answer.
+            let resolved = super::dns_process::resolve_with_helper(
+                &self.helper,
+                "localhost",
+                443,
+                Duration::from_secs(3),
+            )
+            .map_err(|_| Error::HostNotFound)?;
+            let ip = resolved
+                .iter()
+                .find(|address| address.ip() == IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+                .map(|address| address.ip())
+                .ok_or(Error::HostNotFound)?;
+            let mut result = DefaultResolver::default().empty();
+            result.push(SocketAddr::new(ip, self.fixture_port));
+            Ok(result)
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct PeerRecord {
         host: String,
@@ -748,6 +938,19 @@ mod tests {
         record: Arc<Mutex<Vec<PeerRecord>>>,
         calls: Arc<AtomicUsize>,
     ) -> Agent {
+        let resolver = FixtureResolver {
+            address: SocketAddr::from(([127, 0, 0, 1], port)),
+            calls,
+        };
+        fixture_agent_parts_with_resolver(root_der, trusted, record, resolver)
+    }
+
+    fn fixture_agent_parts_with_resolver<R: Resolver + Clone + 'static>(
+        root_der: &[u8],
+        trusted: bool,
+        record: Arc<Mutex<Vec<PeerRecord>>>,
+        resolver: R,
+    ) -> Agent {
         let root_certs = if trusted {
             let der: &'static [u8] = Box::leak(root_der.to_vec().into_boxed_slice());
             RootCerts::new_with_certs(&[Certificate::from_der(der)])
@@ -770,11 +973,6 @@ mod tests {
             .timeout_recv_body(Some(Duration::from_secs(2)))
             .tls_config(tls)
             .build();
-        let socket = SocketAddr::from(([127, 0, 0, 1], port));
-        let resolver = FixtureResolver {
-            address: socket,
-            calls,
-        };
         let connector =
             ().chain(PeerRecorder(record))
                 .chain(TcpConnector::default())
@@ -930,6 +1128,21 @@ mod tests {
     }
 
     #[test]
+    fn structural_rejection_happens_before_feed_rs_is_called() {
+        let invoked = std::cell::Cell::new(false);
+        let xml = format!(
+            "<rss><channel><title>{}</title></channel></rss>",
+            "x".repeat(xml_preflight::MAX_FIELD_TEXT + 1)
+        );
+        let result = preflight_then(xml.as_bytes(), || {
+            invoked.set(true);
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert!(!invoked.get());
+    }
+
+    #[test]
     fn stable_entry_id_falls_back_to_validated_link_then_content_tuple() {
         let xml = br#"<rss version="2.0"><channel><title>Feed</title><item><title>Link</title><link>https://example.com/link</link></item><item><title>Fallback</title></item></channel></rss>"#;
         let (_, entries) = parse_xml_feed(xml, "https://example.com/feed").unwrap();
@@ -1013,15 +1226,15 @@ mod tests {
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(max_seen.load(Ordering::SeqCst), 2);
+        let shutdown = thread::spawn(move || drop(workers));
+        thread::sleep(Duration::from_millis(50));
         {
             let (lock, cvar) = &*release;
             *lock.lock().unwrap() = true;
             cvar.notify_all();
         }
-        drop(workers);
-        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(completed.load(Ordering::SeqCst), 4);
+        shutdown.join().unwrap();
+        assert_eq!(completed.load(Ordering::SeqCst), 2);
     }
 
     #[test]
@@ -1055,6 +1268,40 @@ mod tests {
         }
         dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         shutdown.join().unwrap();
+    }
+
+    #[test]
+    fn queued_work_can_be_cancelled_and_is_skipped() {
+        let workers = BoundedWorkers::new(1, 2);
+        let release = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let (started_tx, started_rx) = mpsc::channel();
+        let first_release = Arc::clone(&release);
+        workers
+            .try_execute(move || {
+                started_tx.send(()).unwrap();
+                let (lock, cvar) = &*first_release;
+                let mut ready = lock.lock().unwrap();
+                while !*ready {
+                    ready = cvar.wait(ready).unwrap();
+                }
+            })
+            .unwrap();
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let ran_job = Arc::clone(&ran);
+        let queued = workers
+            .try_execute(move || {
+                ran_job.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+        queued.cancel();
+        {
+            let (lock, cvar) = &*release;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        drop(workers);
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
 
     #[cfg(windows)]
@@ -1360,6 +1607,57 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(fixture.requests().contains("GET /ok HTTP/1.1|feed.test:"));
+    }
+
+    #[test]
+    fn bounded_worker_executes_the_https_fetch_and_parser_path() {
+        let mut fixture = HttpsFixture::start();
+        let record = Arc::new(Mutex::new(Vec::new()));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let helper = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("d5_dns_helper.exe");
+        assert!(
+            helper.is_file(),
+            "Cargo-built DNS helper exists beside test profile"
+        );
+        let resolver = HelperFixtureResolver {
+            helper,
+            fixture_port: fixture.port,
+            calls: Arc::clone(&calls),
+        };
+        let agent = fixture_agent_parts_with_resolver(
+            &fixture.root_der,
+            true,
+            Arc::clone(&record),
+            resolver,
+        );
+        let workers = feed_refresh_pool();
+        let (result_tx, result_rx) = mpsc::channel();
+        workers
+            .try_fetch(agent, "https://feed.test/feed".to_owned(), result_tx)
+            .unwrap();
+        let (uri, feed, entries) = result_rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(uri.host(), Some("feed.test"));
+        assert_eq!(feed.title.unwrap().content, "Fixture feed");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Entry one");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            record.lock().unwrap()[0].addresses[0].ip(),
+            IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        );
+        assert_eq!(record.lock().unwrap()[0].host, "feed.test");
+        assert_eq!(record.lock().unwrap()[0].addresses[0].port(), fixture.port);
+        drop(workers);
+        fixture.stop_gracefully();
     }
 
     #[test]

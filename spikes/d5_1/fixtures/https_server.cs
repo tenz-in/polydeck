@@ -98,6 +98,7 @@ internal static class HttpsFixtureServer
             bool slowBody = false;
             switch (path)
             {
+                case "/feed": body = Encoding.UTF8.GetBytes("<rss version=\"2.0\"><channel><title>Fixture feed</title><item><guid>one</guid><title>Entry one</title></item></channel></rss>"); break;
                 case "/redirect-relative": status = "302 Found"; extra = "Location: ../ok\r\n"; body = new byte[0]; break;
                 case "/redirect-query": status = "302 Found"; extra = "Location: ?next=1\r\n"; body = new byte[0]; break;
                 case "/redirect-absolute": status = "302 Found"; extra = "Location: https://feed.test:" + port + "/ok\r\n"; body = new byte[0]; break;
