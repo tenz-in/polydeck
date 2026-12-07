@@ -206,6 +206,21 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F3.1B-PROD-01 | Production integration or dependency change | NOT AUTHORIZED | No application source, dependencies, capabilities, workspace schema, or authenticated profiles changed. |
 | F3.1B-GATE-01 | Recommendation | CONDITIONAL GO — isolated local fixture experiment only | Do not begin F3.2. First demonstrate isolated-world behavior and the synthetic fixture matrix in a standalone Windows WebView2 experiment; then request separate authorization for any disposable live-site test or implementation proposal. |
 
+## F3.1C — Semantic reading anchor runtime PoC
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F3.1C-PROBE-01 | Bound DOM capture and restoration work | PASS — source review only | Probe uses fixed viewport hit tests, a 32-step ancestor cap, 20,000-node/500-article restore cap, 256 nodes per item, URL/length/geometry validation, and input cancellation signals. No runtime guarantee yet. |
+| F3.1C-EDGE-01 | Run headless Edge with isolated CDP session | INCONCLUSIVE | Versioned Edge with corrected fixed loopback port exited code 0 before `/json/version`; stderr was empty. No CDP methods ran. |
+| F3.1C-CHROME-01 | Try alternative Chromium-compatible browser | INCONCLUSIVE | Chrome exited code `4294930433`; Crashpad reported that the pipe ended and its crash server failed to launch. No CDP methods ran. |
+| F3.1C-CORE-01 | Persist synthetic anchor across document recreation, insert above, restore same semantic item and continue to older content | PENDING | Harness flow and JSON record are implemented; no browser scenario executed and no accuracy measurement exists. |
+| F3.1C-MATRIX-01 | Deleted/reordered/nested/delayed/virtualized/incremental/ambiguous scenarios | PENDING | No fixture scenarios executed. |
+| F3.1C-ISOLATION-01 | Separate globals, shared hostile DOM, untrusted data validation, stale-navigation rejection, no privileged commands | PENDING | CDP assertions exist in the harness but did not run. Standalone browser fixture has no host command bridge; that does not prove production WebView2 capability behavior. |
+| F3.1C-VALID-01 | Validate minimal synthetic anchor record schema | PASS — host-only test | `node spikes/f3_1c/runner.mjs --validate-only` accepted the valid synthetic record and rejected six malformed cases (scheme, length, range, origin, shape, null). Validation of an actual page-derived value remains pending. |
+| F3.1C-CANCEL-01 | Cancel restore on user input and enforce operation deadline | PENDING | Probe and runner implement a synthetic wheel cancellation test and a timeout/`Runtime.terminateExecution` path; neither has run. |
+| F3.1C-WV2-01 | WebView2-specific isolated-world compatibility | PENDING | No standalone Rust/WebView2 test app was built or run. Chromium/Edge engine results would not substitute for this check. |
+| F3.1C-GATE-01 | Restricted live-site experiment recommendation | NO-GO | Do not access Bluesky/Reddit until the local matrix and isolation assertions pass. F3.2 remains unauthorized. A host-side command is in the F3.1C report. |
+
 ## F1 — Product foundation and reliability addendum
 
 | ID | Acceptance criterion | Status | Evidence / notes |

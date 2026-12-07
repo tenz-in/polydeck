@@ -50,6 +50,54 @@
       };
       for (let i = 1; i <= 80; i++) feed.append(makePost(`item-${String(i).padStart(3, '0')}`));
       window.fixtureOps = {
+        positionKnownAnchor(id, viewportRatio = 0.3) {
+          const article = [...feed.querySelectorAll('article')].find((el) => el.dataset.syntheticId === id);
+          if (!article || !Number.isFinite(viewportRatio) || viewportRatio < 0 || viewportRatio > 1) return { status: 'not-found' };
+          let container = article.parentElement;
+          while (container && container !== document.body) {
+            const style = getComputedStyle(container);
+            if (/(auto|scroll)/.test(style.overflowY) && container.scrollHeight > container.clientHeight + 1) break;
+            container = container.parentElement;
+          }
+          const isDocument = !container || container === document.body;
+          const viewportTop = isDocument ? 0 : container.getBoundingClientRect().top + container.clientTop;
+          const viewportHeight = isDocument ? window.innerHeight : container.clientHeight;
+          const before = article.getBoundingClientRect().top;
+          const delta = before - (viewportTop + viewportRatio * viewportHeight);
+          if (isDocument) window.scrollBy(0, delta);
+          else container.scrollTop += delta;
+          return { status: 'positioned', id, container: isDocument ? 'document' : 'nested' };
+        },
+        nextSyntheticId(id) {
+          const articles = [...feed.querySelectorAll('article')];
+          const index = articles.findIndex((el) => el.dataset.syntheticId === id);
+          return index >= 0 ? articles[index + 1]?.dataset.syntheticId ?? null : null;
+        },
+        scrollToNext(id) {
+          const articles = [...feed.querySelectorAll('article')];
+          const index = articles.findIndex((el) => el.dataset.syntheticId === id);
+          const next = index >= 0 ? articles[index + 1] : null;
+          if (!next) return { status: 'not-found', id: null };
+          let container = next.parentElement;
+          while (container && container !== document.body) {
+            const style = getComputedStyle(container);
+            if (/(auto|scroll)/.test(style.overflowY) && container.scrollHeight > container.clientHeight + 1) break;
+            container = container.parentElement;
+          }
+          const isDocument = !container || container === document.body;
+          const viewportTop = isDocument ? 0 : container.getBoundingClientRect().top + container.clientTop;
+          const viewportHeight = isDocument ? window.innerHeight : container.clientHeight;
+          const targetTop = viewportTop + 0.35 * viewportHeight;
+          const delta = next.getBoundingClientRect().top - targetTop;
+          if (isDocument) window.scrollBy(0, delta);
+          else container.scrollTop += delta;
+          const rect = next.getBoundingClientRect();
+          return { status: 'scrolled', id: next.dataset.syntheticId, visible: rect.bottom > viewportTop && rect.top < viewportTop + viewportHeight };
+        },
+        duplicateItem(id) {
+          const source = [...feed.querySelectorAll('article')].find((el) => el.dataset.syntheticId === id);
+          if (source) feed.append(source.cloneNode(true));
+        },
         prepend(count = 5) {
           for (let i = count; i >= 1; i--) feed.prepend(makePost(`new-${String(i).padStart(3, '0')}`));
         },
