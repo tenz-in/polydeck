@@ -1,0 +1,21 @@
+{
+  "applicationVersion": "0.1.0",
+  "mode": "isolated-eight-synthetic-views",
+  "nativeViews": 8,
+  "disposableRoots": 4,
+  "instanceGuard": "configuration-and-profile-locks-acquired",
+  "configuredRoutes": "bundled-synthetic-site-probe",
+  "profiles": "generic-only",
+  "labels": [
+    "Synthetic fixture 1/8",
+    "Synthetic fixture 2/8",
+    "Synthetic fixture 3/8",
+    "Synthetic fixture 4/8",
+    "Synthetic fixture 5/8",
+    "Synthetic fixture 6/8",
+    "Synthetic fixture 7/8",
+    "Synthetic fixture 8/8"
+  ],
+  "runtimeProbeExecutableRelPath": "target/f4_2c_build/release/polydeck-plus.exe",
+  "reviewBuildExecutableRelPath": "target/f4_2c_review_build/release/polydeck-plus.exe"
+}

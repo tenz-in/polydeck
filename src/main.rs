@@ -29,7 +29,8 @@ const OVERFLOW_SHELL_HEIGHT: f64 = 82.0;
 const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
-const PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
+const PROFILE_ROOT_ARG: &str = "--phase-d-test-profile-root";
+const LEGACY_PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
 const EDIT_DIALOG_LABEL: &str = "app-dialog-edit-column";
 static APP_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 static APP_DIALOG_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -68,6 +69,9 @@ struct LayoutSnapshot {
     recovery_notice: Option<String>,
     column_geometry: Vec<ColumnGeometry>,
     horizontal_viewport: HorizontalViewportSnapshot,
+    evaluation_mode: bool,
+    column_limit: usize,
+    can_add_column: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -135,7 +139,22 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         recovery_notice: state.recovery_notice.clone(),
         column_geometry,
         horizontal_viewport,
+        evaluation_mode: state.evaluation_mode,
+        column_limit: column_limit(state),
+        can_add_column: can_add_columns(state),
     }
+}
+
+fn column_limit(state: &LayoutState) -> usize {
+    if state.evaluation_mode {
+        8
+    } else {
+        MAX_COLUMNS
+    }
+}
+
+fn can_add_columns(state: &LayoutState) -> bool {
+    !state.evaluation_mode && state.columns.len() < column_limit(state)
 }
 
 fn calculate_geometry(state: &LayoutState) -> (Vec<ColumnGeometry>, HorizontalViewportSnapshot) {
@@ -301,16 +320,19 @@ fn set_horizontal_viewport(
 }
 
 fn profile_root() -> Result<PathBuf, String> {
+    if evaluation_mode_enabled() {
+        let root = argument_path(PROFILE_ROOT_ARG)
+            .ok_or("Eight-view evaluation requires an explicit disposable profile root.")?;
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        return Ok(root);
+    }
     if is_external_profile_probe_binary() {
         let root = std::env::temp_dir().join("PolydeckPlus-PhaseC-ExternalProfile");
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
     }
-    if let Some(root) = std::env::args_os()
-        .collect::<Vec<_>>()
-        .windows(2)
-        .find(|pair| pair[0] == PROFILE_ROOT_ARG)
-        .map(|pair| PathBuf::from(pair[1].clone()))
+    if let Some(root) =
+        argument_path(PROFILE_ROOT_ARG).or_else(|| argument_path(LEGACY_PROFILE_ROOT_ARG))
     {
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
@@ -323,6 +345,18 @@ fn profile_root() -> Result<PathBuf, String> {
         .join("webview-data");
     fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     Ok(root)
+}
+
+fn argument_path(flag: &str) -> Option<PathBuf> {
+    std::env::args_os()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| PathBuf::from(pair[1].clone()))
+}
+
+fn evaluation_mode_enabled() -> bool {
+    std::env::args().any(|arg| arg == "--phase-f4-eval-eight-columns")
 }
 
 fn is_external_profile_probe_binary() -> bool {
@@ -340,8 +374,9 @@ fn external_security_probe_enabled() -> bool {
 }
 
 fn external_profile_probe_enabled() -> bool {
-    std::env::args().any(|arg| arg == "--phase-c-external-profile-probe")
-        || is_external_profile_probe_binary()
+    !evaluation_mode_enabled()
+        && (std::env::args().any(|arg| arg == "--phase-c-external-profile-probe")
+            || is_external_profile_probe_binary())
 }
 
 fn new_boot_id() -> String {
@@ -817,16 +852,126 @@ fn rss_cache_root() -> Result<PathBuf, String> {
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
     }
-    if std::env::args().any(|arg| arg == "--phase-f4-eval-eight-columns") {
-        let root = std::env::temp_dir().join("PolydeckPlus-F4-eight-view-evaluation-rss-cache");
-        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-        return Ok(root);
+    if evaluation_mode_enabled() {
+        return Err("Eight-view evaluation requires an explicit disposable RSS cache root.".into());
     }
     let root = std::env::var_os("LOCALAPPDATA").ok_or("Windows LOCALAPPDATA is unavailable.")?;
     Ok(PathBuf::from(root)
         .join("PolydeckPlus")
         .join("cache")
         .join("rss"))
+}
+
+fn validate_fresh_evaluation_roots() -> Result<(), String> {
+    let paths = [
+        "--phase-d-test-config-root",
+        PROFILE_ROOT_ARG,
+        "--phase-d-test-rss-cache-root",
+        "--phase-d-test-diagnostics-root",
+    ]
+    .into_iter()
+    .map(|flag| argument_path(flag).ok_or_else(|| format!("missing {flag}")))
+    .collect::<Result<Vec<_>, _>>()?;
+    validate_evaluation_root_paths(&paths)
+}
+
+fn validate_evaluation_root_paths(paths: &[PathBuf]) -> Result<(), String> {
+    if paths.len() != 4 {
+        return Err("exactly four independent disposable roots are required".into());
+    }
+    let normalized = paths
+        .iter()
+        .map(|path| {
+            let value = if path.exists() {
+                fs::canonicalize(path).unwrap_or_else(|_| path.clone())
+            } else {
+                path.clone()
+            };
+            value
+                .to_string_lossy()
+                .replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_lowercase()
+        })
+        .collect::<Vec<_>>();
+    for left in 0..normalized.len() {
+        for right in left + 1..normalized.len() {
+            if normalized[left] == normalized[right]
+                || normalized[left].starts_with(&(normalized[right].clone() + "\\"))
+                || normalized[right].starts_with(&(normalized[left].clone() + "\\"))
+            {
+                return Err(
+                    "the four disposable roots must be distinct and non-overlapping".into(),
+                );
+            }
+        }
+    }
+    for (flag, path) in [
+        "--phase-d-test-config-root",
+        PROFILE_ROOT_ARG,
+        "--phase-d-test-rss-cache-root",
+        "--phase-d-test-diagnostics-root",
+    ]
+    .into_iter()
+    .zip(paths.iter())
+    {
+        if !path.is_absolute()
+            || path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("--"))
+        {
+            return Err(format!(
+                "{flag} must be an absolute disposable directory path"
+            ));
+        }
+        if path.exists() {
+            let mut entries = fs::read_dir(&path).map_err(|error| format!("{flag}: {error}"))?;
+            if entries.next().is_some() {
+                return Err(format!("{flag} must be a fresh empty directory"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_evaluation_manifest(
+    config_root: &std::path::Path,
+    profile_root: &std::path::Path,
+    rss_cache_root: &std::path::Path,
+    diagnostics_root: &std::path::Path,
+    columns: &[Column],
+) -> Result<(), String> {
+    let manifest = serde_json::json!({
+        "applicationVersion": env!("CARGO_PKG_VERSION"),
+        "processId": std::process::id(),
+        "executable": std::env::current_exe().map_err(|error| error.to_string())?,
+        "mode": "isolated-eight-synthetic-views",
+        "requiredArguments": {
+            "evaluation": true,
+            "nativeViews": 8,
+            "disposableRootCount": 4
+        },
+        "effectiveRoots": {
+            "configuration": config_root,
+            "profiles": profile_root,
+            "rssCache": rss_cache_root,
+            "diagnostics": diagnostics_root
+        },
+        "instanceGuard": "configuration-and-profile-locks-acquired",
+        "columns": columns.iter().map(|column| serde_json::json!({
+            "id": &column.id,
+            "title": &column.title,
+            "profile": &column.profile_id,
+            "route": "bundled-synthetic-site-probe"
+        })).collect::<Vec<_>>()
+    });
+    let path = diagnostics_root.join("evaluation-run.json");
+    fs::create_dir_all(diagnostics_root).map_err(|error| error.to_string())?;
+    fs::write(
+        path,
+        serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 fn rss_article_root() -> Result<PathBuf, String> {
@@ -1311,11 +1456,24 @@ fn open_workspace_menu(
     {
         return Err("Invalid workspace menu anchor.".into());
     }
-    let (can_restore, has_columns, workspaces, active_workspace_id) = {
+    let (
+        can_restore,
+        has_columns,
+        can_add,
+        count,
+        limit,
+        evaluation_mode,
+        workspaces,
+        active_workspace_id,
+    ) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
         (
             !state.closed_columns.is_empty(),
             !state.columns.is_empty(),
+            can_add_columns(&state),
+            state.columns.len(),
+            column_limit(&state),
+            state.evaluation_mode,
             state.workspaces.clone(),
             state.active_workspace_id.clone(),
         )
@@ -1330,7 +1488,14 @@ fn open_workspace_menu(
         )
     };
     let manage = item("manage", "Manage workspaces…", true).map_err(|error| error.to_string())?;
-    let add = item("add", "Add a column…", true).map_err(|error| error.to_string())?;
+    let add_label = if evaluation_mode {
+        format!("Fixed synthetic evaluation ({count}/{limit})")
+    } else if can_add {
+        "Add a column…".to_owned()
+    } else {
+        format!("Column limit reached ({count}/{limit})")
+    };
+    let add = item("add", &add_label, can_add).map_err(|error| error.to_string())?;
     let equalize = item("equalize", "Equalize column widths", has_columns)
         .map_err(|error| error.to_string())?;
     let restore = item("restore", "Restore recently closed column", can_restore)
@@ -1973,8 +2138,17 @@ async fn add_column(
     let root = profile_root()?;
     let (new_column, previous_widths) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        if state.columns.len() >= MAX_COLUMNS {
-            return Err("The PoC supports at most four columns.".into());
+        if state.evaluation_mode {
+            return Err(
+                "The fixed eight-view evaluation does not allow adding non-fixture content.".into(),
+            );
+        }
+        if state.columns.len() >= column_limit(&state) {
+            return Err(format!(
+                "Column capacity reached ({}/{}).",
+                state.columns.len(),
+                column_limit(&state)
+            ));
         }
         let old_count = state.columns.len();
         let previous_widths = state
@@ -2046,8 +2220,12 @@ async fn duplicate_column(
     let root = profile_root()?;
     let duplicate = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        if state.columns.len() >= MAX_COLUMNS {
-            return Err("The PoC supports at most four columns.".into());
+        if state.columns.len() >= column_limit(&state) {
+            return Err(format!(
+                "Column capacity reached ({}/{}).",
+                state.columns.len(),
+                column_limit(&state)
+            ));
         }
         let source = state.columns[find_column(&state, &id)?].clone();
         if source.kind == "rss" && !RSS_ORDINARY_USE_ENABLED {
@@ -2130,7 +2308,7 @@ async fn close_column(
     let index = find_column(&state, &id)?;
     state.columns.remove(index);
     state.closed_columns.push(column.clone());
-    if state.closed_columns.len() > MAX_COLUMNS {
+    if state.closed_columns.len() > column_limit(&state) {
         state.closed_columns.remove(0);
     }
     if state.selected_id == id {
@@ -2161,8 +2339,12 @@ async fn restore_last_column(
         let mut state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
-        if state.columns.len() >= MAX_COLUMNS {
-            return Err("Close a column before restoring another.".into());
+        if state.columns.len() >= column_limit(&state) {
+            return Err(format!(
+                "Column capacity reached ({}/{}); close a column before restoring another.",
+                state.columns.len(),
+                column_limit(&state)
+            ));
         }
         let mut column = state
             .closed_columns
@@ -2734,13 +2916,6 @@ fn diagnostics_root() -> Option<PathBuf> {
         .find(|pair| pair[0] == "--phase-d-test-diagnostics-root")
         .map(|pair| PathBuf::from(pair[1].clone()))
         .or_else(|| {
-            args.iter()
-                .any(|arg| arg == "--phase-f4-eval-eight-columns")
-                .then(|| {
-                    std::env::temp_dir().join("PolydeckPlus-F4-eight-view-evaluation-diagnostics")
-                })
-        })
-        .or_else(|| {
             std::env::var_os("LOCALAPPDATA").map(|local| {
                 PathBuf::from(local)
                     .join("PolydeckPlus")
@@ -2797,29 +2972,48 @@ fn main() {
     if run_dns_helper() {
         return;
     }
+    let args = std::env::args().collect::<Vec<_>>();
+    let evaluation_mode = evaluation_mode_enabled();
+    if evaluation_mode {
+        for flag in [
+            "--phase-d-test-config-root",
+            PROFILE_ROOT_ARG,
+            "--phase-d-test-rss-cache-root",
+            "--phase-d-test-diagnostics-root",
+        ] {
+            if argument_path(flag).is_none() {
+                eprintln!(
+                    "Eight-view evaluation requires explicit disposable roots for config, profiles, RSS cache, and diagnostics."
+                );
+                return;
+            }
+        }
+        if args
+            .iter()
+            .any(|arg| arg == "--phase-c-external-profile-probe")
+            || is_external_profile_probe_binary()
+        {
+            eprintln!("Eight-view evaluation cannot run with an external-profile probe.");
+            return;
+        }
+        if let Err(error) = validate_fresh_evaluation_roots() {
+            eprintln!("Eight-view evaluation roots were rejected: {error}");
+            return;
+        }
+    }
     if let Some(root) = diagnostics_root() {
         startup_diagnostics::StartupDiagnostics::install(root, startup_began);
         startup_diagnostics::StartupDiagnostics::record_marker("process-start");
     }
-    let args = std::env::args().collect::<Vec<_>>();
-    let evaluation_mode = args
-        .iter()
-        .any(|arg| arg == "--phase-f4-eval-eight-columns");
-    if evaluation_mode
-        && !(args.iter().any(|arg| arg == "--phase-d-test-config-root")
-            && args.iter().any(|arg| arg == "--phase-d-test-profile-root"))
-    {
-        eprintln!(
-            "The eight-column evaluation mode requires explicit disposable config and profile roots."
-        );
-        return;
-    }
-    let initial_count = args
-        .windows(2)
-        .find(|pair| pair[0] == "--phase-c-native-views")
-        .and_then(|pair| pair[1].parse::<usize>().ok())
-        .filter(|count| matches!(count, 1 | 2 | 4) || (evaluation_mode && *count == 8))
-        .unwrap_or(MAX_COLUMNS);
+    let initial_count = if evaluation_mode {
+        8
+    } else {
+        args.windows(2)
+            .find(|pair| pair[0] == "--phase-c-native-views")
+            .and_then(|pair| pair[1].parse::<usize>().ok())
+            .filter(|count| matches!(count, 1 | 2 | 4))
+            .unwrap_or(MAX_COLUMNS)
+    };
     let window_width = args
         .windows(2)
         .find(|pair| pair[0] == "--phase-d1-window-width")
@@ -2870,20 +3064,29 @@ fn main() {
     };
     let default_columns = (0..initial_count)
         .map(|index| {
-            let (title, profile) = match index {
-                0 => ("Bluesky", "shared"),
-                1 => ("Bluesky list", "shared"),
-                2 => ("Reddit home", "isolated"),
-                _ => ("Subreddit", "isolated"),
+            let (title, profile) = if evaluation_mode {
+                (format!("Synthetic fixture {}/8", index + 1), "generic")
+            } else {
+                let (title, profile) = match index {
+                    0 => ("Bluesky", "shared"),
+                    1 => ("Bluesky list", "shared"),
+                    2 => ("Reddit home", "isolated"),
+                    _ => ("Subreddit", "isolated"),
+                };
+                (title.to_owned(), profile)
             };
-            initial_column(
+            let mut column = initial_column(
                 (index + 1) as u64,
                 index,
                 route.clone(),
-                title,
+                &title,
                 profile,
                 1.0 / initial_count as f64,
-            )
+            );
+            if evaluation_mode {
+                column.id = format!("evaluation-column-{}", index + 1);
+            }
+            column
         })
         .collect::<Vec<_>>();
     let default_id = "workspace-personal".to_owned();
@@ -2946,6 +3149,22 @@ fn main() {
         config_load_started.elapsed(),
         None,
     );
+    if evaluation_mode {
+        if let Err(error) = write_evaluation_manifest(
+            config_path.parent().expect("configuration path has parent"),
+            &profile_root,
+            argument_path("--phase-d-test-rss-cache-root")
+                .as_deref()
+                .expect("validated disposable cache root"),
+            diagnostics_root()
+                .as_deref()
+                .expect("validated disposable diagnostics root"),
+            &columns,
+        ) {
+            eprintln!("Could not write isolated evaluation manifest: {error}");
+            return;
+        }
+    }
     let horizontal_viewport = workspaces
         .iter()
         .find(|workspace| workspace.id == active_workspace_id)
@@ -3106,7 +3325,11 @@ fn main() {
             let root = profile_root.clone();
             let window_started = Instant::now();
             let window = WindowBuilder::new(app, "workspace")
-                .title("Polydeck+")
+                .title(if evaluation_mode {
+                    "Polydeck+ — F4.2C Synthetic Evaluation"
+                } else {
+                    "Polydeck+"
+                })
                 .icon(tauri::image::Image::new(
                     include_bytes!("../icons/icon_32.rgba"),
                     32,
@@ -3409,6 +3632,8 @@ mod tests {
     fn eight_view_evaluation_has_bounded_virtual_extent_and_scroll_does_not_select() {
         let mut state = geometry_fixture(8, 1200.0, 1.5);
         state.evaluation_mode = true;
+        assert_eq!(column_limit(&state), 8);
+        assert!(!can_add_columns(&state));
         let (geometry, viewport) = calculate_geometry(&state);
         assert!(viewport.overflow);
         assert_eq!(geometry.len(), 8);
@@ -3428,6 +3653,87 @@ mod tests {
         assert!(state.horizontal_viewport.anchor_column_id.is_some());
         set_viewport_offset(&mut state, 0.0);
         assert_eq!(calculate_geometry(&state).1.offset, 0.0);
+    }
+
+    #[test]
+    fn eight_view_evaluation_scrolls_from_first_column_to_last_without_selecting() {
+        let mut state = geometry_fixture(8, 1200.0, 1.5);
+        state.evaluation_mode = true;
+        let stable_view_labels = state
+            .columns
+            .iter()
+            .map(|column| column.view_label.clone())
+            .collect::<Vec<_>>();
+        let selected = state.selected_id.clone();
+
+        let (first_geometry, first_viewport) = calculate_geometry(&state);
+        assert_eq!(first_geometry.first().unwrap().x, 0.0);
+        assert!(first_geometry.last().unwrap().x > first_viewport.viewport_width);
+
+        set_viewport_offset(&mut state, first_viewport.max_offset * 0.5);
+        let (middle_geometry, middle_viewport) = calculate_geometry(&state);
+        assert!(middle_viewport.offset > 0.0);
+        assert!(
+            middle_geometry.iter().any(|item| {
+                item.x < middle_viewport.viewport_width && item.x + item.width > 0.0
+            })
+        );
+
+        set_viewport_offset(&mut state, first_viewport.max_offset);
+        let (last_geometry, last_viewport) = calculate_geometry(&state);
+        assert!((last_viewport.offset - last_viewport.max_offset).abs() < 1.0);
+        let last = last_geometry.last().unwrap();
+        assert!(last.x >= -1.0);
+        assert!((last.x + last.width - last_viewport.viewport_width).abs() < 1.0);
+        assert_eq!(state.selected_id, selected);
+        assert_eq!(
+            stable_view_labels,
+            state
+                .columns
+                .iter()
+                .map(|c| c.view_label.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn ordinary_column_capacity_remains_four_and_add_is_allowed_below_limit() {
+        let state = geometry_fixture(3, 1200.0, 1.0);
+        assert_eq!(column_limit(&state), MAX_COLUMNS);
+        assert!(can_add_columns(&state));
+        let full = geometry_fixture(MAX_COLUMNS, 1200.0, 1.0);
+        assert!(!can_add_columns(&full));
+    }
+
+    #[test]
+    fn evaluation_requires_four_distinct_fresh_absolute_roots() {
+        let root = std::env::temp_dir().join(format!(
+            "polydeck-f4-eval-roots-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let roots = [
+            root.join("config"),
+            root.join("profiles"),
+            root.join("cache"),
+            root.join("diagnostics"),
+        ];
+        assert!(validate_evaluation_root_paths(&roots).is_ok());
+
+        let mut overlapping = roots.clone();
+        overlapping[1] = overlapping[0].join("profiles");
+        assert!(validate_evaluation_root_paths(&overlapping).is_err());
+
+        let mut relative = roots.clone();
+        relative[0] = PathBuf::from("relative-config");
+        assert!(validate_evaluation_root_paths(&relative).is_err());
+
+        fs::create_dir_all(&roots[0]).unwrap();
+        fs::write(roots[0].join("owner-data.json"), "{}").unwrap();
+        assert!(validate_evaluation_root_paths(&roots).is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

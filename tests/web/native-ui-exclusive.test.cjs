@@ -43,6 +43,22 @@ test('native menu entry points dispatch once to their approved UI primitive', ()
   assert.equal((script.match(/invoke\("open_column_menu"/g) || []).length, 1);
 });
 
+test('horizontal range keeps the dragged thumb and coalesces stale queued offsets', () => {
+  assert.doesNotMatch(script, /viewportQueue\s*=\s*Promise\.resolve/);
+  assert.match(script, /let pendingViewportRequest = null/);
+  assert.match(script, /pendingViewportRequest = \{[\s\S]*?persist: Boolean\(persist \|\| pendingViewportRequest\?\.persist\)/);
+  assert.match(script, /if \(!viewportInteractionActive\) range\.value = String\(Math\.round\(viewport\.offset\)\)/);
+  assert.match(script, /invoke\("set_horizontal_viewport", request\)/);
+  assert.match(script, /native-workspace-menu-action[\s\S]*?action === "add"\) requestAddColumn\(\)/);
+});
+
+test('column capacity comes from Rust snapshot and evaluation cannot add remote pages', () => {
+  assert.match(script, /layout\.columnLimit/);
+  assert.match(script, /layout\.evaluationMode/);
+  assert.match(script, /The eight-view synthetic evaluation is fixed/);
+  assert.doesNotMatch(script, /columns\.length\s*>=\s*4/);
+});
+
 test('Add Column keeps Website URL label adjacent to its input', () => {
   const addColumn = dialogScript.slice(dialogScript.indexOf('async function showAddColumn()'), dialogScript.indexOf('async function showWorkspaces()'));
   assert.ok(addColumn.indexOf('field(form, "column-url", "Website URL"') < addColumn.indexOf('form.append(profileLabel, profile)'));

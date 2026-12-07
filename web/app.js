@@ -10,7 +10,10 @@ let resizeTimer = 0;
 let resizeQueue = Promise.resolve();
 let themeMigrationStarted = false;
 let uiNoticeTimer = 0;
-let viewportQueue = Promise.resolve();
+let pendingViewportRequest = null;
+let viewportWorkerRunning = false;
+let viewportInteractionActive = false;
+let viewportReleaseRequested = false;
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
@@ -77,7 +80,7 @@ function syncHorizontalControls() {
   bar.hidden = !active;
   if (range && viewport) {
     range.max = String(Math.round(viewport.maxOffset));
-    range.value = String(Math.round(viewport.offset));
+    if (!viewportInteractionActive) range.value = String(Math.round(viewport.offset));
     const trackWidth = Math.max(1, range.clientWidth);
     range.style.setProperty("--thumb-size", `${Math.min(trackWidth, Math.max(32, trackWidth * viewport.viewportWidth / Math.max(viewport.contentWidth, viewport.viewportWidth)))}px`);
     range.setAttribute("aria-valuetext", `${Math.round(viewport.offset)} of ${Math.round(viewport.maxOffset)} logical pixels`);
@@ -148,8 +151,16 @@ function render(nextLayout) {
     return option;
   }));
   picker.value = layout.focusedId || layout.selectedId || priorPicker;
-  document.querySelector("#restore-column").disabled = layout.closedColumns.length === 0 || layout.columns.length >= 4;
-  document.querySelector("#add-column").disabled = layout.columns.length >= 4;
+  const restoreColumn = document.querySelector("#restore-column");
+  const atLimit = layout.columns.length >= layout.columnLimit;
+  restoreColumn.disabled = layout.closedColumns.length === 0 || atLimit;
+  restoreColumn.title = atLimit ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})` : "Restore recently closed column";
+  const addColumn = document.querySelector("#add-column");
+  addColumn.disabled = false;
+  addColumn.title = layout.evaluationMode
+    ? "Add Column is disabled in the fixed synthetic evaluation"
+    : atLimit ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})` : "Add column";
+  addColumn.setAttribute("aria-disabled", String(layout.evaluationMode || atLimit));
   const restoreFocus = document.querySelector("#restore-focus");
   restoreFocus.hidden = !layout.focusedId;
   syncWidths();
@@ -189,25 +200,80 @@ document.querySelector("#workspace-select").addEventListener("click", async even
   catch (_) { notifyUiFailure("The workspace menu could not open. Try again.", "workspace-menu"); }
 });
 
-document.querySelector("#add-column").addEventListener("click", () => openAppDialog("add-column"));
+async function requestAddColumn() {
+  if (!layout) return;
+  if (layout.evaluationMode) {
+    announce("The eight-view synthetic evaluation is fixed; it cannot add website content.");
+    return;
+  }
+  if (layout.columns.length >= layout.columnLimit) {
+    announce(`This workspace has reached its ${layout.columnLimit}-column limit.`);
+    return;
+  }
+  await openAppDialog("add-column");
+}
+document.querySelector("#add-column").addEventListener("click", requestAddColumn);
 document.querySelector("#equalize-columns").addEventListener("click", () => updateLayout("equalize_columns", {}, "Column widths equalized."));
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
 document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
 
-function moveWorkspaceViewport(offset, persist = true) {
-  viewportQueue = viewportQueue.then(async () => {
-    const next = await invoke("set_horizontal_viewport", { offset, persist });
-    layout = next;
-    syncWidths();
-  }).catch(error => announce(`Workspace scrolling failed: ${String(error)}`));
-  return viewportQueue;
+async function drainWorkspaceViewport() {
+  if (viewportWorkerRunning) return;
+  viewportWorkerRunning = true;
+  try {
+    while (pendingViewportRequest) {
+      const request = pendingViewportRequest;
+      pendingViewportRequest = null;
+      layout = await invoke("set_horizontal_viewport", request);
+      syncWidths();
+    }
+  } catch (error) {
+    pendingViewportRequest = null;
+    announce(`Workspace scrolling failed: ${String(error)}`);
+  } finally {
+    viewportWorkerRunning = false;
+    if (pendingViewportRequest) {
+      void drainWorkspaceViewport();
+    } else if (viewportReleaseRequested) {
+      viewportReleaseRequested = false;
+      viewportInteractionActive = false;
+      syncHorizontalControls();
+    }
+  }
 }
-document.querySelector("#horizontal-position").addEventListener("input", event => {
+function moveWorkspaceViewport(offset, persist = true, finishInteraction = false) {
+  if (!Number.isFinite(offset)) return;
+  pendingViewportRequest = {
+    offset,
+    persist: Boolean(persist || pendingViewportRequest?.persist),
+  };
+  if (finishInteraction) viewportReleaseRequested = true;
+  void drainWorkspaceViewport();
+}
+const horizontalPosition = document.querySelector("#horizontal-position");
+horizontalPosition.addEventListener("pointerdown", () => { viewportInteractionActive = true; });
+horizontalPosition.addEventListener("pointercancel", event => {
+  moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
+});
+horizontalPosition.addEventListener("pointerup", event => {
+  moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
+});
+horizontalPosition.addEventListener("keydown", event => {
+  if (["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"].includes(event.key)) {
+    viewportInteractionActive = true;
+  }
+});
+horizontalPosition.addEventListener("keyup", event => {
+  if (["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"].includes(event.key)) {
+    moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
+  }
+});
+horizontalPosition.addEventListener("input", event => {
   moveWorkspaceViewport(Number(event.currentTarget.value), false);
 });
-document.querySelector("#horizontal-position").addEventListener("change", event => {
-  moveWorkspaceViewport(Number(event.currentTarget.value), true);
+horizontalPosition.addEventListener("change", event => {
+  moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
 });
 document.querySelector("#horizontal-previous").addEventListener("click", () => {
   const viewport = layout.horizontalViewport;
@@ -387,7 +453,7 @@ window.__TAURI__.event.listen("native-column-menu-action", request => {
 window.__TAURI__.event.listen("native-workspace-menu-action", request => {
   const { action } = request.payload;
   if (action === "manage") openAppDialog("workspaces");
-  else if (action === "add") document.querySelector("#add-column").click();
+  else if (action === "add") requestAddColumn();
   else if (action === "profiles") openAppDialog("profiles");
   else if (action === "equalize") document.querySelector("#equalize-columns").click();
   else if (action === "restore") document.querySelector("#restore-column").click();

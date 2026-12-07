@@ -1,4 +1,5 @@
 const slot = window.__POLYDECK_SLOT__ || "site-a";
+const evaluationMatch = /^evaluation-column-(\d+)$/.exec(slot);
 const bootId = window.__POLYDECK_BOOT_ID__ || "unknown";
 const profile = window.__POLYDECK_PROFILE__ || (["site-a", "site-b"].includes(slot) ? "shared" : "isolated");
 const ownKey = `polydeck-d2-profile:${profile}:${slot}`;
@@ -52,8 +53,12 @@ document.querySelector("#local-resource-probe").addEventListener("click", () => 
   }, 250);
 });
 
-document.querySelector("#slot-badge").textContent = `${slot.toUpperCase()} · ${profile.toUpperCase()} PROFILE`;
-document.querySelector("#fixture-title").textContent = `Native child ${slot.toUpperCase()}`;
+document.querySelector("#slot-badge").textContent = evaluationMatch
+  ? `SYNTHETIC FIXTURE ${evaluationMatch[1]} OF 8 · DISPOSABLE`
+  : `${slot.toUpperCase()} · ${profile.toUpperCase()} PROFILE`;
+document.querySelector("#fixture-title").textContent = evaluationMatch
+  ? `Synthetic fixture ${evaluationMatch[1]} of 8`
+  : `Native child ${slot.toUpperCase()}`;
 document.querySelector("#profile-note").textContent = `Stable profile identifier: ${profile}. Restart marker: ${bootId}.`;
 
 let oldMarker = null;
