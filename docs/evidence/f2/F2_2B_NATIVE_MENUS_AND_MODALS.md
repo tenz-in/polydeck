@@ -4,6 +4,16 @@
 **Baseline:** `d32bd33`  
 **Scope:** migrate remaining shell menus and forms to the owner-approved Windows native menu and owned modal WebView patterns. No F3 work.
 
+## Owner-reported overlap regression and correction
+
+The owner reported that Add Column's owned modal could open while the legacy expanded Workspace panel/menu remained visible behind it. The entry-point audit found that migrated modal handlers invoked the owned dialog without first clearing an already-open fallback shell panel. The same stale-panel risk applied to workspace menus, the column menu and Edit Column if a fallback had been left open.
+
+Before any migrated native UI entry, the shell now checks all `.panel` visibility, open column `<details>` menus and the `panel-open` state. If legacy UI is open, it first asks Rust to restore the normal shell/WebView geometry; only after that succeeds does it hide the legacy DOM and clear its state/focus bookkeeping. The native menu or owned dialog is then invoked. A native invocation failure may use the preserved expanded-shell fallback. If the geometry reset itself fails, the flow stops and reports the error without stacking a fallback or a second surface over uncertain native geometry.
+
+The cleanup runs for Add Column, Settings, Profile Manager, Workspace Manager, workspace selection, Edit Column and native column menus. Menu fallback remains available after native menu invocation failure; Add Column, Settings and Workspace Manager fallback panels remain available after their owned-dialog invocation fails. Existing expanded-shell forms and the legacy HTML column menu were retained.
+
+Automated Node regression coverage verifies that visible panels, open column menus and the panel-open class are cleared after a successful native reset; that no reset occurs when no legacy state exists; and that a reset failure leaves the original state intact so callers can stop safely. Native WebView focus, actual Escape/Cancel/X behavior and repeated runtime open/close remain host checks.
+
 ## Owner decision and preserved boundaries
 
 The owner accepted the F2.2A Edit Column modal: its content rendered, its appearance was approved, its interaction worked as expected, and the native main toolbar overflow menu worked. That general acceptance does not establish every repeat-open, dismissal, focus, geometry, DPI, monitor, startup, shutdown or security runtime check. The original expanded-shell implementation remains recoverable until this migration receives its own review.
@@ -45,9 +55,10 @@ The profile catalog is versioned local metadata (`browser-profiles.json`) contai
 
 ### Automated
 
-- Rust regression suite: `cargo test --locked --offline` passed 29 application tests and 1 metrics utility test, including the new dialog-label isolation test.
-- `cargo fmt --all -- --check`, `node --check web/app.js`, `node --check web/app-dialog.js`, `node --check web/edit-column-dialog.js`, and `git diff --check`: PASS on the final source tree.
-- Final Windows release build: `target/f2_2b_build/release/polydeck-plus.exe`, 14,315,520 bytes; SHA-256 `F4C7DF50EFC967F5E566833D05CE2735F91E757D01BD318CDE640B6BB0B54620`.
+- Rust regression suite: `cargo test --locked --offline` passed 29 application tests and 1 metrics utility test, including the dialog-label isolation test.
+- Node fallback-state suite: `node --test tests/web/shell-overlay.test.cjs` passed all 3 tests.
+- `cargo fmt --all -- --check`, `node --check web/app.js`, `web/app-dialog.js`, `web/edit-column-dialog.js`, `web/shell-overlay.js`, and `git diff --check`: PASS on the follow-up tree.
+- Follow-up Windows release build: `target/f2_2b_followup_build/release/polydeck-plus.exe`, 14,316,544 bytes; SHA-256 `EA71673595777D608C4992AE28EDD345006D6E7B2767AF1C955B2090048B9818`.
 - Native action parsers, local-route checks, workspace/profile validation, profile catalog persistence and remote-content boundary tests are retained. The new dialog-label test ensures the four modal labels remain distinct.
 
 ### Native runtime status
@@ -61,7 +72,7 @@ The following remain host-runtime checks: actual rendering/actions for each menu
 From the repository root, use only a disposable fixture:
 
 ```powershell
-cargo run --release --locked --offline --target-dir target/f2_2b_build --bin d6_1_runtime_launcher -- target/f2_2b_build/release/polydeck-plus.exe --columns=1
+cargo run --release --locked --offline --target-dir target/f2_2b_followup_build --bin d6_1_runtime_launcher -- target/f2_2b_followup_build/release/polydeck-plus.exe --columns=1
 ```
 
 If the fixture window appears and is responsive, inspect the native workspace/column menus, then open Add Column, Manage Workspaces, Manage Profiles and Settings one at a time. For each, verify visible content, Escape and X dismissal, focus return, repeated opening, and that website content does not move or reload. Use only fixture websites and disposable profiles; close the fixture normally. If the window fails to appear or becomes unresponsive, stop and retain the launch diagnostics; do not launch repeated builds or touch personal profiles.

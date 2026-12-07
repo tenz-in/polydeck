@@ -73,6 +73,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Each modal uses a unique WebView label and a capability scoped to its specific actions. A common Rust builder handles ownership, asynchronous creation, hidden-until-ready presentation, theme, local navigation, denied popups/permissions, timeout, focus return and cleanup. External website views do not receive dialog capabilities.
 - Preserve expanded-shell Add Column, workspace, settings, and column menus/forms as a temporary fallback until each replacement is validated. Do not remove fallback code before owner acceptance.
 - Runtime verification remains required for every dialog/menu's rendering and action paths, focus/keyboard behavior, repeated opening, DPI/monitor placement, geometry stability, startup/shutdown, configuration persistence and profile isolation. F2.2A owner acceptance does not imply these individual checks passed.
+- Follow-up: clear any stale expanded-shell panel/menu and restore native shell geometry before entering a migrated native surface. Only a failed menu/dialog invocation activates the preserved fallback; a failed geometry reset stops without stacking UI. The owner-reported Add Column overlap is fixed in source and covered by the shell-state unit suite; native runtime verification remains part of the owner gate.
 - Do not inject CSS/scripts into websites or reintroduce global FluentOverlay configuration. RSS remains disabled; F3 has not started.
 
 ### Work

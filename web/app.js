@@ -24,6 +24,8 @@ function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
 async function openAppDialog(kind, recovery = null) {
   dialogFailureRecovery = recovery;
+  try { await clearLegacyShellUi(); }
+  catch (error) { dialogFailureRecovery = null; announce(`Could not clear the expanded shell panel: ${String(error)}`); return; }
   try { await invoke("open_app_dialog", { kind }); }
   catch (error) { dialogFailureRecovery = null; if (recovery) await recovery(error); else announce(`Could not open ${kind}: ${String(error)}`); }
 }
@@ -86,6 +88,23 @@ async function closePanel() {
   catch (error) { announce(`Could not restore content area: ${String(error)}`); }
   if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
   panelReturnFocus = null;
+}
+
+async function clearLegacyShellUi() {
+  const previousFocus = panelReturnFocus;
+  const cleared = await window.PolydeckShellOverlay.clearBeforeNativeUi({
+    panels: [...document.querySelectorAll(".panel")],
+    menus: [...columnBar.querySelectorAll(".column-menu")],
+    body: document.body,
+    force: Boolean(activePanel || panelReturnFocus),
+    resetNative: () => invoke("set_shell_panel", { open: false }),
+  });
+  if (cleared) {
+    activePanel = null;
+    panelReturnFocus = null;
+    if (previousFocus?.isConnected) previousFocus.focus();
+  }
+  return cleared;
 }
 
 function syncWidths() {
@@ -233,6 +252,8 @@ document.querySelector("#restore-toolbar").addEventListener("click", async () =>
 const workspacePanel = document.querySelector("#workspace-panel");
 document.querySelector("#workspace-manager-button").addEventListener("click", async event => {
   const bounds = event.currentTarget.getBoundingClientRect();
+  try { await clearLegacyShellUi(); }
+  catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
   try {
     await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom });
     event.currentTarget.focus();
@@ -243,6 +264,8 @@ document.querySelector("#workspace-manager-button").addEventListener("click", as
 });
 document.querySelector("#workspace-select").addEventListener("click", async event => {
   const bounds = event.currentTarget.getBoundingClientRect();
+  try { await clearLegacyShellUi(); }
+  catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
   try { await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom }); }
   catch (error) { announce(`Workspace menu unavailable: ${String(error)}`); await openPanel(workspacePanel, document.querySelector("#workspace-name")); }
 });
@@ -340,6 +363,8 @@ async function performColumnAction(action, id, value = null) {
   if (action === "rename" || action === "url") {
     editMode = action;
     editColumnId = id;
+    try { await clearLegacyShellUi(); }
+    catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
     try { await invoke("open_edit_column_dialog", { id }); }
     catch (error) {
       announce(`Edit dialog unavailable; using the expanded form: ${String(error)}`);
@@ -376,6 +401,8 @@ columnBar.addEventListener("click", async event => {
       return;
     }
     await closeColumnMenus();
+    try { await clearLegacyShellUi(); }
+    catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
     const columnId = menu.closest(".column-header")?.dataset.id;
     const bounds = menuSummary.getBoundingClientRect();
     try {
