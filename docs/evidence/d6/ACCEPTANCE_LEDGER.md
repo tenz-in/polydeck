@@ -93,6 +93,21 @@ This mapping was originally prepared for owner review. Option B and the Phase F 
 
 The proposed overall package order and separate Technical/Product gates are recorded in [D7 conditional PoC closure](../../D7_CONDITIONAL_POC_CLOSURE.md), [Phase E decision](../../PHASE_E_POST_POC_DECISION.md), [Phase F roadmap](../../PHASE_F_PRODUCT_ROADMAP.md), and [Windows release acceptance criteria](../../WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md). The D6.3C recommendation is superseded only as a progression recommendation; its measurements and gate statuses remain unchanged.
 
+## F2.1 — Representative compact native menu
+
+| ID | Acceptance criterion | Status | Evidence / notes |
+|---|---|---|---|
+| F2-APPROVAL-01 | Owner approves conditional progression from F1 to F2; outstanding F1 criteria remain release gates | PASS — owner-approved | Owner approval 2026-12-07. Original 4,000 ms cold-start median remains unmet; Full Technical GO/Product GO remain outstanding. |
+| F2.1-FEAS-01 | Compare supported menu approaches and choose a bounded implementation | PASS — documented | Pinned Tauri 2.13.0 `Window::popup_menu_at`/Muda native Windows menu chosen; no extra dependency or WebView. See [F2.1 native-menu spike](../f2/F2_1_NATIVE_MENU.md). |
+| F2.1-SEC-01 | Shell-only command, allowlisted action routing and exact shell event target | PASS — source/config and unit test | New command appears only in `workspace-shell`; external site capabilities unchanged. Menu IDs parse through a strict allowlist, column is rechecked, events target only `shell`. |
+| F2.1-TEST-01 | Automated regressions | PASS | `cargo fmt --all`; `cargo test --locked --offline` passed 23 application tests and 1 metrics utility test. |
+| F2.1-RUNTIME-01 | Representative menu renders above native website views, triggers a safe action, and leaves workspace geometry unchanged | PASS — disposable runtime | Four-view local fixture; native menu overlaid the columns without moving shell or website geometry. Focus/restore actions updated and restored the fixture layout. |
+| F2.1-RUNTIME-02 | Escape/outside dismissal, keyboard activation and focus restoration | PASS — disposable runtime | Escape and outside click dismissed; Space reopened the same menu after Escape, confirming focus returned to its trigger. |
+| F2.1-RUNTIME-03 | Correct anchor placement at window/monitor edges and display scaling | PASS — limited case; otherwise PENDING | At current 150% display scaling, right-edge menu flipped left and was fully visible. Other scales and multi-monitor movement remain pending. |
+| F2.1-REG-01 | Startup, shutdown, profile lock and existing column interaction smoke checks | PASS — disposable runtime; broader matrix PENDING | Final review build opened the four-view local fixture to native-ready in 7,698.9 ms; Alt+F4 normal shutdown released the family in 1,469 ms and temporary roots were cleaned. This is one diagnostic, not an F1 startup acceptance sample; the original 4,000 ms median remains unmet/outstanding. No owner profiles were opened. |
+| F2.1-FALLBACK-01 | Recoverable expanded-shell menu remains available if native menu invocation fails | PASS — source review | Existing `<details>` content and `set_shell_panel` expansion are retained as error fallback; it is not removed in this package. |
+| F2.1-GATE-01 | F2.1 representative menu owner review | PENDING OWNER REVIEW | Representative native menu is implemented and agent-runtime checked; other shell menus are not migrated. Do not begin F2.2 or F3 until owner review. |
+
 ## F1 — Product foundation and reliability addendum
 
 | ID | Acceptance criterion | Status | Evidence / notes |

@@ -1,0 +1,9 @@
+{
+  "fixture_views": 4,
+  "launch_to_verified_ready_ms": 7698.9,
+  "process_family_absent_observed_ms_after_close": 1469,
+  "normal_close_trace": true,
+  "run_exit_trace": true,
+  "disposable_profile_cleanup": true,
+  "acceptance_deadline_ms": 30000
+}

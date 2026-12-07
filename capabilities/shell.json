@@ -6,6 +6,7 @@
   "permissions": [
     "allow-shell-probe",
     "allow-set-shell-panel",
+    "allow-open-column-menu",
     "allow-open-settings-popup",
     "allow-set-toolbar-visibility",
     "allow-get-layout",

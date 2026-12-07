@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** Scope approved by owner 2026-12-07; F1 implementation in progress
+**Status:** F1 conditionally closed for progression; F2 approved by owner 2026-12-07; F2.1 representative native-menu review in progress
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -21,7 +21,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release, and its startup, duplicate-instance and persistent-session criteria are not waived. F1.2 recommends that the owner conditionally allow F2 product development to proceed because source review found no safe, bounded first-WebView optimization and the core application remains owner-usable. That recommendation does not authorize implementation; explicit owner approval is required. If approved, unresolved F1 criteria stay assigned to F6/release gates. F3 and F4 should remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.1 tests one column overflow menu using Tauri's native Windows menu API. The former HTML popup-window architecture is not reused. The existing expanded-shell menu remains a recoverable fallback until the representative native menu passes owner runtime review. Do not migrate the other menus before that gate. F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
 
 ## F1 — Product foundation and reliability
 
@@ -49,9 +49,20 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ## F2 — Professional UI/UX
 
+### F2.1 — Representative compact column menu (current package)
+
+- Compare Tauri/Muda native menus, direct Win32 menus, additional owned native controls, WebView popup windows, and the expanded-shell fallback. See [F2.1 native-menu spike](evidence/f2/F2_1_NATIVE_MENU.md).
+- Validate only the column overflow menu first. Use `Window::popup_menu_at` from the exact pinned Tauri release. Menu actions return through an allowlisted native event to the privileged shell only.
+- Keep the existing HTML menu and shell-height expansion as a fallback. Do not migrate workspace, profile, Add Column or settings menus until the owner accepts the representative menu.
+- Confirm overlay stacking, stable geometry, action handling, Escape/outside dismissal, focus return, window edges, DPI/monitor behavior, and startup/shutdown/profile regressions in the disposable fixture.
+
+### F2.2 — Remaining shell refinement (not started)
+
+- Once F2.1 is accepted, migrate the remaining menus and refine the toolbar, column controls, divider affordance, Light/Dark/System themes, toolbar recovery and any safe native scrollbar behavior.
+- No third-party site CSS or script injection; no global FluentOverlay configuration without isolated evidence.
+
 ### Work
 
-- Replace the expanded-shell menu panels with compact menus only after a focused native stacking/readiness design proves they render above sibling WebViews and initialize before display.
 - Keep the current application identity, workspace selector, add-column action, layout controls and settings compact. Refine column headers and frequently used controls without adding permanent address fields or sidebars.
 - Keep the restrained blue design-token system, Light/Dark/System themes, native Windows title bar, contrast and accessibility behavior consistent.
 - Revisit external website scrollbar appearance only through documented, stable WebView2 host support. Do not inject CSS or JavaScript into third-party sites or rely on unsupported runtime flags.

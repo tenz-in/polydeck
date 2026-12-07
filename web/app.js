@@ -310,6 +310,22 @@ async function closeColumnMenus(except = null) {
   await invoke("set_shell_panel", { open: false }).catch(error => announce(`Could not close column menu: ${String(error)}`));
 }
 
+async function performColumnAction(action, id, value = null) {
+  await closeColumnMenus();
+  if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
+  if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
+  if (action === "article-back") { await updateLayout("back_to_feed", { id }, "Returned to feed; the reader position is preserved."); return; }
+  if (action === "feed-refresh") { await invoke("refresh_feed", { id }).then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`)); return; }
+  if (action === "feed-interval") { await updateLayout("toggle_feed_refresh", { id }, "Updated feed refresh schedule."); return; }
+  if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
+  if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
+  if (action === "profile") { await updateLayout("set_profile", { id, profileId: value }, "Updated browser profile. This reloads only the selected column."); return; }
+  if (action === "focus") {
+    const next = layout.focusedId === id ? null : id;
+    await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");
+  }
+}
+
 columnBar.addEventListener("click", async event => {
   const refreshButton = event.target.closest("button[data-nav=reload]");
   if (refreshButton && layout.columns.find(column => column.id === refreshButton.dataset.id)?.kind === "rss") {
@@ -321,14 +337,23 @@ columnBar.addEventListener("click", async event => {
   if (menuSummary) {
     event.preventDefault();
     const menu = menuSummary.parentElement;
-    const opening = !menu.open;
-    await closeColumnMenus(menu);
-    if (opening) {
+    if (menu.open) {
+      await closeColumnMenus();
+      return;
+    }
+    await closeColumnMenus();
+    const columnId = menu.closest(".column-header")?.dataset.id;
+    const bounds = menuSummary.getBoundingClientRect();
+    try {
+      await invoke("open_column_menu", { columnId, anchorX: bounds.left, anchorBottom: bounds.bottom });
+      if (menuSummary.isConnected) menuSummary.focus();
+    } catch (error) {
+      announce(`Native column menu unavailable; using the expanded menu: ${String(error)}`);
       try {
         await invoke("set_shell_panel", { open: true });
         document.body.classList.add("panel-open");
         menu.open = true;
-      } catch (error) { announce(`Could not open column menu: ${String(error)}`); }
+      } catch (fallbackError) { announce(`Could not open column menu: ${String(fallbackError)}`); }
     }
     return;
   }
@@ -347,20 +372,7 @@ columnBar.addEventListener("click", async event => {
   }
   const actionButton = event.target.closest("button[data-action]");
   if (!actionButton || actionButton.disabled) return;
-  const { action, id } = actionButton.dataset;
-  await closeColumnMenus();
-  if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
-  if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
-  if (action === "article-back") { await updateLayout("back_to_feed", { id }, "Returned to feed; the reader position is preserved."); return; }
-  if (action === "feed-refresh") { await invoke("refresh_feed", { id }).then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`)); return; }
-  if (action === "feed-interval") { await updateLayout("toggle_feed_refresh", { id }, "Updated feed refresh schedule."); return; }
-  if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
-  if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
-  if (action === "profile") { await updateLayout("set_profile", { id, profileId: actionButton.dataset.profile }, "Updated browser profile. This reloads only the selected column."); return; }
-  if (action === "focus") {
-    const next = layout.focusedId === id ? null : id;
-    await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");
-  }
+  await performColumnAction(actionButton.dataset.action, actionButton.dataset.id, actionButton.dataset.profile ?? null);
 });
 
 columnBar.addEventListener("pointerdown", event => {
@@ -490,6 +502,10 @@ window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
     invoke("set_toolbar_visibility", { visible: true }).then(render)
       .catch(error => announce(`Could not restore controls: ${String(error)}`));
   }
+});
+window.__TAURI__.event.listen("native-column-menu-action", request => {
+  const { columnId, action, value } = request.payload;
+  performColumnAction(action, columnId, value ?? null);
 });
 window.__TAURI__.event.listen("rss-open-article", request => {
   invoke("open_article", { request: request.payload }).then(render).catch(error => announce(`Could not open article: ${String(error)}`));

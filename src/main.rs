@@ -14,6 +14,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     window::WindowBuilder,
 };
 use url::Url;
@@ -898,6 +899,146 @@ fn set_shell_panel(
         return Err(error.to_string());
     }
     Ok(())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ColumnMenuAction {
+    column_id: String,
+    action: String,
+    value: Option<String>,
+}
+
+fn parse_column_menu_action(id: &str) -> Option<ColumnMenuAction> {
+    let mut parts = id.split('|');
+    if parts.next()? != "polydeck-column-menu" {
+        return None;
+    }
+    let column_id = parts.next()?;
+    let action = parts.next()?;
+    let value = parts.next();
+    if parts.next().is_some()
+        || column_id.is_empty()
+        || !column_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return None;
+    }
+    let valid = match action {
+        "rename" | "url" | "external" | "article-back" | "feed-refresh" | "feed-interval"
+        | "focus" | "duplicate" | "close" => value.is_none(),
+        "profile" => matches!(value, Some("shared" | "isolated" | "generic")),
+        _ => false,
+    };
+    valid.then(|| ColumnMenuAction {
+        column_id: column_id.to_owned(),
+        action: action.to_owned(),
+        value: value.map(str::to_owned),
+    })
+}
+
+#[tauri::command]
+fn open_column_menu(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    column_id: String,
+    anchor_x: f64,
+    anchor_bottom: f64,
+) -> Result<(), String> {
+    if !anchor_x.is_finite() || !anchor_bottom.is_finite() || anchor_x < 0.0 || anchor_bottom < 0.0
+    {
+        return Err("The menu anchor is outside the workspace.".into());
+    }
+    let (focused, kind, article_active) = {
+        let state = state
+            .lock()
+            .map_err(|_| "Workspace state is unavailable.")?;
+        let column = state
+            .columns
+            .iter()
+            .find(|column| column.id == column_id)
+            .ok_or_else(|| "The selected column no longer exists.".to_string())?;
+        (
+            state.focused_id.as_deref() == Some(&column_id),
+            column.kind.clone(),
+            column.article_active,
+        )
+    };
+
+    let make_item = |action: &str, value: Option<&str>, label: &str| {
+        let value_part = value.map(|value| format!("|{value}")).unwrap_or_default();
+        MenuItem::with_id(
+            &window,
+            format!("polydeck-column-menu|{column_id}|{action}{value_part}"),
+            label,
+            true,
+            None::<&str>,
+        )
+    };
+    let rename = make_item("rename", None, "Rename column…").map_err(|e| e.to_string())?;
+    let change_url = make_item("url", None, "Change URL…").map_err(|e| e.to_string())?;
+    let external =
+        make_item("external", None, "Open in external browser").map_err(|e| e.to_string())?;
+    let focus = make_item(
+        "focus",
+        None,
+        if focused {
+            "Restore all columns"
+        } else {
+            "Focus column"
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let duplicate = make_item("duplicate", None, "Duplicate column").map_err(|e| e.to_string())?;
+    let profile_shared = make_item("profile", Some("shared"), "Use Bluesky shared profile")
+        .map_err(|e| e.to_string())?;
+    let profile_isolated = make_item("profile", Some("isolated"), "Use Reddit shared profile")
+        .map_err(|e| e.to_string())?;
+    let profile_generic =
+        make_item("profile", Some("generic"), "Use generic profile").map_err(|e| e.to_string())?;
+    let close = make_item("close", None, "Close column").map_err(|e| e.to_string())?;
+    let separator = PredefinedMenuItem::separator(&window).map_err(|e| e.to_string())?;
+    let article_back = if article_active {
+        Some(make_item("article-back", None, "Back to feed").map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let feed_refresh = if kind == "rss" {
+        Some(make_item("feed-refresh", None, "Refresh feed now").map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let feed_interval = if kind == "rss" {
+        Some(
+            make_item("feed-interval", None, "Toggle automatic refresh")
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+        vec![&rename, &change_url, &external];
+    if let Some(item) = &article_back {
+        items.push(item);
+    }
+    if let Some(item) = &feed_refresh {
+        items.push(item);
+    }
+    if let Some(item) = &feed_interval {
+        items.push(item);
+    }
+    items.push(&separator);
+    items.push(&focus);
+    items.push(&duplicate);
+    items.push(&profile_shared);
+    items.push(&profile_isolated);
+    items.push(&profile_generic);
+    items.push(&close);
+    let menu = Menu::with_items(&window, &items).map_err(|e| e.to_string())?;
+    window
+        .popup_menu_at(&menu, LogicalPosition::new(anchor_x, anchor_bottom))
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Clone, Serialize)]
@@ -2127,6 +2268,7 @@ fn main() {
             shell_probe,
             get_layout,
             set_shell_panel,
+            open_column_menu,
             open_settings_popup,
             set_toolbar_visibility,
             select_column,
@@ -2157,6 +2299,28 @@ fn main() {
             select_workspace,
             delete_workspace,
         ])
+        .on_menu_event(|app, event| {
+            let Some(action) = parse_column_menu_action(event.id().0.as_str()) else {
+                return;
+            };
+            let state = app.state::<Arc<Mutex<LayoutState>>>();
+            let exists = state
+                .lock()
+                .map(|state| {
+                    state
+                        .columns
+                        .iter()
+                        .any(|column| column.id == action.column_id)
+                })
+                .unwrap_or(false);
+            if exists {
+                let _ = app.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "native-column-menu-action",
+                    action,
+                );
+            }
+        })
         .setup(move |app| {
             let root = profile_root.clone();
             let window_started = Instant::now();
@@ -2260,6 +2424,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_column_menu_events_accept_only_allowlisted_actions_and_profiles() {
+        let action = parse_column_menu_action("polydeck-column-menu|column-7|profile|isolated")
+            .expect("valid profile action");
+        assert_eq!(action.column_id, "column-7");
+        assert_eq!(action.action, "profile");
+        assert_eq!(action.value.as_deref(), Some("isolated"));
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|close").is_some());
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|close|extra").is_none());
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|profile|other").is_none());
+        assert!(parse_column_menu_action("polydeck-column-menu|column|remote-shell").is_none());
+        assert!(parse_column_menu_action("polydeck-column-menu|../config|close").is_none());
+    }
     fn fixture_column(id: &str) -> Column {
         Column {
             id: id.into(),
