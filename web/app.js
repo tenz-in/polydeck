@@ -1,33 +1,29 @@
 const status = document.querySelector("#status");
+const uiNotice = document.querySelector("#ui-notice");
 const columnBar = document.querySelector("#column-bar");
 const columnTemplate = document.querySelector("#column-template");
-const columnForm = document.querySelector("#column-form");
-const columnValue = document.querySelector("#column-value");
-const addColumnPanel = document.querySelector("#add-column-panel");
-const addColumnUrl = document.querySelector("#add-column-url");
-const addColumnTitle = document.querySelector("#add-column-title");
-const addColumnProfile = document.querySelector("#add-column-profile");
 let layout = null;
-let activePanel = null;
-let panelReturnFocus = null;
-let editColumnId = null;
-let editMode = "rename";
 let pointerResize = null;
 let pointerReorder = null;
 let suppressSelectClick = false;
 let resizeTimer = 0;
 let resizeQueue = Promise.resolve();
 let themeMigrationStarted = false;
-let dialogFailureRecovery = null;
+let uiNoticeTimer = 0;
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
-async function openAppDialog(kind, recovery = null) {
-  dialogFailureRecovery = recovery;
-  try { await clearLegacyShellUi(); }
-  catch (error) { dialogFailureRecovery = null; announce(`Could not clear the expanded shell panel: ${String(error)}`); return; }
+function notifyUiFailure(message, surface) {
+  announce(message);
+  uiNotice.textContent = message;
+  uiNotice.hidden = false;
+  clearTimeout(uiNoticeTimer);
+  uiNoticeTimer = setTimeout(() => { uiNotice.hidden = true; }, 6000);
+  invoke("record_ui_failure", { surface }).catch(() => {});
+}
+async function openAppDialog(kind) {
   try { await invoke("open_app_dialog", { kind }); }
-  catch (error) { dialogFailureRecovery = null; if (recovery) await recovery(error); else announce(`Could not open ${kind}: ${String(error)}`); }
+  catch (_) { notifyUiFailure("That dialog could not open. Try again.", "dialog-open"); }
 }
 function selectedColumn() { return layout?.columns.find(column => column.id === layout.selectedId); }
 function buttonBySelector(selector) { return columnBar.querySelector(selector); }
@@ -47,65 +43,6 @@ function migrateLegacyTheme(snapshot) {
 }
 
 setTheme("system");
-const columnPanel = document.querySelector("#column-form");
-
-async function loadColumnDefaults() {
-  try {
-    const kind = document.querySelector("#column-kind").value;
-    const defaults = await invoke("get_column_defaults", { kind });
-    addColumnUrl.value = defaults.url;
-    addColumnTitle.value = defaults.title;
-    addColumnProfile.value = defaults.profileId;
-    document.querySelector("#add-column-profile-controls").hidden = kind === "rss";
-    addColumnUrl.type = "text";
-    addColumnUrl.placeholder = kind === "rss" ? "https://example.com/feed.xml" : "https://example.com";
-    document.querySelector("#add-column-note").textContent = kind === "rss"
-      ? "HTTPS RSS 2.0 or Atom feeds only. HTML summaries and images are omitted."
-      : "Presets open original websites in native WebViews; no social API is used.";
-  } catch (error) {
-    document.querySelector("#add-column-note").textContent = `Could not load this starting option: ${String(error)}`;
-  }
-}
-
-async function openPanel(panel, focusTarget) {
-  if (activePanel) await closePanel();
-  panelReturnFocus = document.activeElement;
-  try {
-    await invoke("set_shell_panel", { open: true });
-    document.body.classList.add("panel-open");
-    panel.hidden = false;
-    activePanel = panel;
-    focusTarget?.focus();
-  } catch (error) { announce(`Could not open panel: ${String(error)}`); }
-}
-
-async function closePanel() {
-  if (!activePanel) return;
-  activePanel.hidden = true;
-  activePanel = null;
-  document.body.classList.remove("panel-open");
-  try { await invoke("set_shell_panel", { open: false }); }
-  catch (error) { announce(`Could not restore content area: ${String(error)}`); }
-  if (panelReturnFocus?.isConnected) panelReturnFocus.focus();
-  panelReturnFocus = null;
-}
-
-async function clearLegacyShellUi() {
-  const previousFocus = panelReturnFocus;
-  const cleared = await window.PolydeckShellOverlay.clearBeforeNativeUi({
-    panels: [...document.querySelectorAll(".panel")],
-    menus: [...columnBar.querySelectorAll(".column-menu")],
-    body: document.body,
-    force: Boolean(activePanel || panelReturnFocus),
-    resetNative: () => invoke("set_shell_panel", { open: false }),
-  });
-  if (cleared) {
-    activePanel = null;
-    panelReturnFocus = null;
-    if (previousFocus?.isConnected) previousFocus.focus();
-  }
-  return cleared;
-}
 
 function syncWidths() {
   if (!layout) return;
@@ -136,7 +73,6 @@ function render(nextLayout) {
   workspacePicker.textContent = activeWorkspace?.name || "Workspace";
   workspacePicker.title = `Choose workspace · ${workspacePicker.textContent}`;
   workspacePicker.setAttribute("aria-label", `Choose workspace, current: ${workspacePicker.textContent}`);
-  document.querySelector("#workspace-delete").disabled = layout.workspaces.length <= 1;
   if (layout.recoveryNotice) announce(layout.recoveryNotice);
   const currentId = layout.focusedId || layout.selectedId;
   document.body.classList.toggle("focus-mode", Boolean(layout.focusedId));
@@ -154,14 +90,6 @@ function render(nextLayout) {
     select.setAttribute("aria-label", `Select column ${column.title}`);
     select.setAttribute("aria-current", String(column.id === currentId));
     header.querySelector(".column-title").textContent = column.title;
-    const redditWidthHint = header.querySelector(".reddit-width-hint");
-    let host = "";
-    try { host = new URL(column.url).hostname.toLowerCase(); } catch {}
-    const isReddit = host === "reddit.com" || host.endsWith(".reddit.com");
-    const shellWidth = columnBar.clientWidth;
-    const effectiveWidth = (layout.focusedId === column.id || shellWidth < 900)
-      ? shellWidth : shellWidth * column.width;
-    redditWidthHint.hidden = !isReddit || effectiveWidth >= 520;
     const badge = header.querySelector(".column-profile");
     badge.hidden = column.kind === "rss";
     badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
@@ -173,21 +101,7 @@ function render(nextLayout) {
       button.setAttribute("aria-label", `${button.dataset.nav} in ${column.title}`);
       button.hidden = column.kind === "rss" && button.dataset.nav !== "reload";
     });
-    header.querySelectorAll("[data-action]").forEach(button => { button.dataset.id = column.id; });
-    const focusAction = header.querySelector('[data-action="focus"]');
-    if (layout.focusedId === column.id) focusAction.textContent = "Restore all columns";
-    const closeAction = header.querySelector('[data-action="close"]');
-    closeAction.disabled = layout.columns.length <= 1;
-    closeAction.title = closeAction.disabled ? "At least one column must remain open" : "Close column";
-    const duplicateAction = header.querySelector('[data-action="duplicate"]');
-    duplicateAction.disabled = layout.columns.length >= 4;
-    duplicateAction.title = duplicateAction.disabled ? "The PoC supports at most four columns" : "Duplicate column";
-    header.querySelector('[data-action="article-back"]').hidden = !column.articleActive;
-    header.querySelector('[data-action="feed-refresh"]').hidden = true;
-    const refreshToggle = header.querySelector('[data-action="feed-interval"]');
-    refreshToggle.hidden = true;
-    refreshToggle.textContent = column.refreshMinutes == null ? "Turn automatic refresh on (30 min)" : "Turn automatic refresh off";
-    header.querySelector(".profile-submenu").hidden = column.kind === "rss";
+    header.querySelector("[data-open-column-menu]").dataset.id = column.id;
     columnBar.append(header);
     if (index < layout.columns.length - 1) {
       const divider = fragment.querySelector(".column-divider");
@@ -231,145 +145,33 @@ async function updateLayout(command, args = {}, message = "Column layout updated
   }
 }
 
-document.querySelector("#settings-button").addEventListener("click", async event => {
-  await openAppDialog("settings", async error => {
-      announce(`Settings dialog unavailable; using the shell fallback: ${String(error)}`);
-      document.querySelector("#fallback-theme").value = layout?.theme || "system";
-      document.querySelector("#fallback-toolbar").checked = Boolean(layout?.toolbarVisible);
-      await openPanel(document.querySelector("#settings-panel"), document.querySelector("#fallback-theme"));
-    });
-});
-document.querySelector("#settings-panel").addEventListener("submit", async event => {
-  event.preventDefault();
-  const theme = document.querySelector("#fallback-theme").value;
-  let result = await updateLayout("set_theme", { theme }, "Saved appearance settings.");
-  if (result) result = await updateLayout("set_toolbar_visibility", { visible: document.querySelector("#fallback-toolbar").checked }, null);
-  if (result) await closePanel();
-});
+document.querySelector("#settings-button").addEventListener("click", () => openAppDialog("settings"));
 document.querySelector("#restore-toolbar").addEventListener("click", async () => {
   await updateLayout("set_toolbar_visibility", { visible: true }, "Workspace controls restored.");
 });
-const workspacePanel = document.querySelector("#workspace-panel");
 document.querySelector("#workspace-manager-button").addEventListener("click", async event => {
   const bounds = event.currentTarget.getBoundingClientRect();
-  try { await clearLegacyShellUi(); }
-  catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
   try {
     await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom });
     event.currentTarget.focus();
-  } catch (error) {
-    announce(`Native workspace menu unavailable; using the expanded manager: ${String(error)}`);
-    await openPanel(workspacePanel, document.querySelector("#workspace-name"));
-  }
+  } catch (_) { notifyUiFailure("The workspace menu could not open. Try again.", "workspace-menu"); }
 });
 document.querySelector("#workspace-select").addEventListener("click", async event => {
   const bounds = event.currentTarget.getBoundingClientRect();
-  try { await clearLegacyShellUi(); }
-  catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
-  try { await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom }); }
-  catch (error) { announce(`Workspace menu unavailable: ${String(error)}`); await openPanel(workspacePanel, document.querySelector("#workspace-name")); }
-});
-document.querySelector("#workspace-create").addEventListener("click", async () => {
-  const name = document.querySelector("#workspace-name").value.trim();
-  const result = await updateLayout("create_workspace", { name }, "Created workspace.");
-  if (result) {
-    const id = result.workspaces.at(-1).id;
-    await updateLayout("select_workspace", { id }, "Created and selected workspace.");
-    document.querySelector("#workspace-name").value = "";
-  }
-});
-document.querySelector("#workspace-rename").addEventListener("click", async () => {
-  const name = document.querySelector("#workspace-name").value.trim();
-  const result = await updateLayout("rename_workspace", { id: layout.activeWorkspaceId, name }, "Renamed workspace.");
-  if (result) document.querySelector("#workspace-name").value = "";
-});
-document.querySelector("#workspace-duplicate").addEventListener("click", async () => {
-  const result = await updateLayout("duplicate_workspace", { id: layout.activeWorkspaceId }, "Duplicated workspace.");
-  if (result) await updateLayout("select_workspace", { id: result.workspaces.at(-1).id }, "Duplicated and selected workspace.");
-});
-document.querySelector("#workspace-delete").addEventListener("click", async () => {
-  const active = layout.workspaces.find(item => item.id === layout.activeWorkspaceId);
-  if (!active || layout.workspaces.length <= 1) return;
-  if (!window.confirm("Delete workspace “" + active.name + "”? Its browser profiles and authenticated sessions will remain available.")) return;
-  await updateLayout("delete_workspace", { id: active.id }, "Deleted workspace; browser profiles were preserved.");
-});
-document.querySelector("#workspace-name").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); document.querySelector("#workspace-rename").click(); } });
-document.querySelectorAll("[data-close-panel]").forEach(button => button.addEventListener("click", closePanel));
-
-function openColumnPanel(mode, id) {
-  editMode = mode;
-  editColumnId = id;
-  const column = layout.columns.find(item => item.id === id);
-  const isUrl = mode === "url";
-  document.querySelector("#column-panel-title").textContent = isUrl ? "Change column URL" : "Rename column";
-  document.querySelector("#column-value-label").textContent = isUrl ? "Website URL" : "Column title";
-  columnValue.type = isUrl ? "url" : "text";
-  columnValue.placeholder = isUrl ? "https://example.com" : "Column title";
-  columnValue.value = isUrl ? column.url : column.title;
-  document.querySelector("#column-panel-note").textContent = "Changes apply only to this column.";
-  openPanel(columnPanel, columnValue);
-}
-
-columnForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const value = columnValue.value.trim();
-  if (!value || !editColumnId) return;
-  const column = layout.columns.find(item => item.id === editColumnId);
-  if (editMode === "rename") {
-    const result = await updateLayout("rename_column", { id: editColumnId, title: value }, `Renamed ${column?.title || "column"}.`);
-    if (result) await closePanel();
-    return;
-  }
-  const result = await updateLayout("navigate_column", { id: editColumnId, url: value }, `Navigating ${column?.title || "column"}.`);
-  if (result) {
-    if (column?.kind === "rss") invoke("refresh_feed", { id: column.id }).catch(error => announce(`Feed refresh failed: ${String(error)}`));
-    await closePanel();
-  }
-  else { document.querySelector("#column-panel-note").textContent = "That URL could not be opened. Use an external HTTP or HTTPS address."; columnValue.focus(); }
+  try { await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom }); event.currentTarget.focus(); }
+  catch (_) { notifyUiFailure("The workspace menu could not open. Try again.", "workspace-menu"); }
 });
 
-document.querySelector("#add-column").addEventListener("click", async () => {
-  await openAppDialog("add-column", async error => { announce(`Add Column dialog unavailable; using the shell form: ${String(error)}`); await loadColumnDefaults(); await openPanel(addColumnPanel, addColumnUrl); });
-});
-document.querySelector("#column-kind").addEventListener("change", loadColumnDefaults);
-addColumnPanel.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (!layout || layout.columns.length >= 4) return;
-  const kind = document.querySelector("#column-kind").value;
-  const result = await updateLayout("add_column", {
-    kind: kind === "rss" ? "rss" : "website",
-    url: addColumnUrl.value.trim(),
-    title: addColumnTitle.value.trim(),
-    profileId: kind === "rss" ? "generic" : addColumnProfile.value,
-  }, kind === "rss" ? "Added RSS/Atom column." : "Added website column.");
-  if (result) await closePanel();
-  else addColumnUrl.focus();
-});
+document.querySelector("#add-column").addEventListener("click", () => openAppDialog("add-column"));
 document.querySelector("#equalize-columns").addEventListener("click", () => updateLayout("equalize_columns", {}, "Column widths equalized."));
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
 document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
 
-async function closeColumnMenus(except = null) {
-  const menus = [...columnBar.querySelectorAll(".column-menu[open]")].filter(menu => menu !== except);
-  if (!menus.length) return;
-  menus.forEach(menu => { menu.open = false; });
-  document.body.classList.remove("panel-open");
-  await invoke("set_shell_panel", { open: false }).catch(error => announce(`Could not close column menu: ${String(error)}`));
-}
-
 async function performColumnAction(action, id, value = null) {
-  await closeColumnMenus();
   if (action === "rename" || action === "url") {
-    editMode = action;
-    editColumnId = id;
-    try { await clearLegacyShellUi(); }
-    catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
     try { await invoke("open_edit_column_dialog", { id }); }
-    catch (error) {
-      announce(`Edit dialog unavailable; using the expanded form: ${String(error)}`);
-      openColumnPanel(action, id);
-    }
+    catch (_) { notifyUiFailure("Edit Column could not open. Try again.", "edit-dialog-open"); }
     return;
   }
   if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
@@ -392,30 +194,14 @@ columnBar.addEventListener("click", async event => {
       .then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`));
     return;
   }
-  const menuSummary = event.target.closest(".column-menu > summary");
-  if (menuSummary) {
-    event.preventDefault();
-    const menu = menuSummary.parentElement;
-    if (menu.open) {
-      await closeColumnMenus();
-      return;
-    }
-    await closeColumnMenus();
-    try { await clearLegacyShellUi(); }
-    catch (error) { announce(`Could not close the expanded shell panel: ${String(error)}`); return; }
-    const columnId = menu.closest(".column-header")?.dataset.id;
-    const bounds = menuSummary.getBoundingClientRect();
+  const menuButton = event.target.closest("button[data-open-column-menu]");
+  if (menuButton) {
+    const columnId = menuButton.dataset.id;
+    const bounds = menuButton.getBoundingClientRect();
     try {
       await invoke("open_column_menu", { columnId, anchorX: bounds.left, anchorBottom: bounds.bottom });
-      if (menuSummary.isConnected) menuSummary.focus();
-    } catch (error) {
-      announce(`Native column menu unavailable; using the expanded menu: ${String(error)}`);
-      try {
-        await invoke("set_shell_panel", { open: true });
-        document.body.classList.add("panel-open");
-        menu.open = true;
-      } catch (fallbackError) { announce(`Could not open column menu: ${String(fallbackError)}`); }
-    }
+      if (menuButton.isConnected) menuButton.focus();
+    } catch (_) { notifyUiFailure("Column menu could not open. Try again.", "column-menu"); }
     return;
   }
   const navButton = event.target.closest("button[data-nav]");
@@ -431,9 +217,6 @@ columnBar.addEventListener("click", async event => {
     if (result) columnBar.querySelector(`.column-select[data-id="${CSS.escape(result.selectedId)}"]`)?.focus();
     return;
   }
-  const actionButton = event.target.closest("button[data-action]");
-  if (!actionButton || actionButton.disabled) return;
-  await performColumnAction(actionButton.dataset.action, actionButton.dataset.id, actionButton.dataset.profile ?? null);
 });
 
 columnBar.addEventListener("pointerdown", event => {
@@ -529,22 +312,11 @@ const narrowObserver = new ResizeObserver(([entry]) => {
 });
 narrowObserver.observe(document.documentElement);
 
-document.addEventListener("click", event => {
-  if (!event.target.closest(".column-menu")) closeColumnMenus();
-});
 document.addEventListener("keydown", event => {
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "b" && layout && !layout.toolbarVisible) {
     event.preventDefault();
     invoke("set_toolbar_visibility", { visible: true }).then(render)
       .catch(error => announce(`Could not restore controls: ${String(error)}`));
-  }
-  if (!activePanel) return;
-  if (event.key === "Escape") { event.preventDefault(); closePanel(); return; }
-  if (event.key === "Tab") {
-    const items = [...activePanel.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
-    const first = items[0]; const last = items.at(-1);
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 });
 
@@ -561,28 +333,27 @@ window.__TAURI__.event.listen("native-column-menu-action", request => {
 });
 window.__TAURI__.event.listen("native-workspace-menu-action", request => {
   const { action } = request.payload;
-  if (action === "manage") openAppDialog("workspaces", async error => { announce(`Workspace dialog unavailable; using the shell form: ${String(error)}`); await openPanel(workspacePanel, document.querySelector("#workspace-name")); });
+  if (action === "manage") openAppDialog("workspaces");
   else if (action === "add") document.querySelector("#add-column").click();
-  else if (action === "profiles") openAppDialog("profiles", error => announce(`Profile manager is unavailable; existing profiles remain selectable from a column menu: ${String(error)}`));
+  else if (action === "profiles") openAppDialog("profiles");
   else if (action === "equalize") document.querySelector("#equalize-columns").click();
   else if (action === "restore") document.querySelector("#restore-column").click();
 });
 window.__TAURI__.event.listen("native-workspace-select-action", request => {
-  updateLayout("select_workspace", { id: request.payload.workspaceId }, "Switched workspace; inactive native views were released.");
+  invoke("select_workspace", { id: request.payload.workspaceId })
+    .then(result => { render(result); announce("Switched workspace; inactive native views were released."); })
+    .catch(_ => notifyUiFailure("Workspace could not be switched. Try again.", "workspace-select"));
 });
 window.__TAURI__.event.listen("dialog-layout-updated", request => { render(request.payload); });
-window.__TAURI__.event.listen("app-dialog-error", async request => {
-  announce(request.payload);
-  const recovery = dialogFailureRecovery; dialogFailureRecovery = null;
-  if (recovery) await recovery(request.payload);
+window.__TAURI__.event.listen("app-dialog-error", () => {
+  notifyUiFailure("The dialog could not initialize. Close it and try again.", "dialog-initialize");
 });
 window.__TAURI__.event.listen("edit-column-saved", request => {
   render(request.payload);
   announce("Column saved. Website views were retained.");
 });
-window.__TAURI__.event.listen("edit-dialog-error", request => {
-  announce(request.payload);
-  if (editColumnId) openColumnPanel(editMode, editColumnId);
+window.__TAURI__.event.listen("edit-dialog-error", () => {
+  notifyUiFailure("Edit Column could not initialize. Close it and try again.", "edit-dialog-initialize");
 });
 window.__TAURI__.event.listen("rss-open-article", request => {
   invoke("open_article", { request: request.payload }).then(render).catch(error => announce(`Could not open article: ${String(error)}`));

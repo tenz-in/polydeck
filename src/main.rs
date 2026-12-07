@@ -25,7 +25,6 @@ const MAX_COLUMNS: usize = 4;
 // D5 remains conditionally accepted; D6 must clear helper/security/lifecycle gates first.
 const RSS_ORDINARY_USE_ENABLED: bool = false;
 const SHELL_HEIGHT: f64 = 68.0;
-const PANEL_SHELL_HEIGHT: f64 = 470.0;
 const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
@@ -82,7 +81,6 @@ struct LayoutState {
     closed_columns: Vec<Column>,
     selected_id: String,
     focused_id: Option<String>,
-    panel_open: bool,
     next_id: u64,
     next_view_id: u64,
     workspaces: Vec<workspace::Workspace>,
@@ -440,13 +438,7 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     let physical = window.inner_size()?;
     let scale = window.scale_factor()?;
     let client = physical.to_logical::<f64>(scale);
-    // Shell panels extend below the normal toolbar viewport. Native child
-    // WebViews are separate HWND-backed surfaces, so CSS z-index cannot raise
-    // the shell panel above them. Expand the shell's native rectangle and move
-    // the live website surfaces below it while a panel is open.
-    let shell_height = if state.panel_open {
-        PANEL_SHELL_HEIGHT.min(client.height)
-    } else if state.toolbar_visible {
+    let shell_height = if state.toolbar_visible {
         SHELL_HEIGHT
     } else {
         HIDDEN_SHELL_SIZE
@@ -888,21 +880,53 @@ fn get_layout(state: tauri::State<'_, Arc<Mutex<LayoutState>>>) -> Result<Layout
     Ok(snapshot(&state))
 }
 
-#[tauri::command]
-fn set_shell_panel(
-    window: Window,
-    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
-    open: bool,
-) -> Result<(), String> {
-    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-    let previous = state.panel_open;
-    state.panel_open = open;
-    if let Err(error) = apply_layout(&window, &state) {
-        state.panel_open = previous;
-        let _ = apply_layout(&window, &state);
-        return Err(error.to_string());
+fn append_ui_failure(surface: &str) {
+    if !ui_failure_surface_is_allowed(surface) {
+        return;
     }
-    Ok(())
+    let Some(root) = diagnostics_root() else {
+        return;
+    };
+    if fs::create_dir_all(&root).is_err() {
+        return;
+    }
+    let file = root.join("ui-failures.log");
+    if fs::metadata(&file).is_ok_and(|metadata| metadata.len() > 32 * 1024) {
+        let _ = fs::rename(&file, root.join("ui-failures.previous.log"));
+    }
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let line = format!("{timestamp} pid={} surface={surface}\n", std::process::id());
+    let _ = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+}
+
+fn ui_failure_surface_is_allowed(surface: &str) -> bool {
+    const ALLOWED: &[&str] = &[
+        "workspace-menu",
+        "column-menu",
+        "dialog-open",
+        "edit-dialog-open",
+        "dialog-initialize",
+        "edit-dialog-initialize",
+        "workspace-select",
+        "native-workspace-menu-dispatch",
+        "native-column-menu-dispatch",
+        "native-workspace-select-dispatch",
+        "app-dialog-watchdog",
+        "edit-dialog-watchdog",
+    ];
+    ALLOWED.contains(&surface)
+}
+
+#[tauri::command]
+fn record_ui_failure(_state: tauri::State<'_, Arc<Mutex<LayoutState>>>, surface: String) {
+    append_ui_failure(&surface);
 }
 
 #[derive(Clone, Serialize)]
@@ -1275,6 +1299,11 @@ fn build_owned_dialog(
                     let _ = owner.set_enabled(true);
                     let _ = owner.set_focus();
                 }
+                append_ui_failure(if watchdog_label == EDIT_DIALOG_LABEL {
+                    "edit-dialog-watchdog"
+                } else {
+                    "app-dialog-watchdog"
+                });
                 let _ = watchdog_app.emit_to(
                     tauri::EventTarget::webview("shell"),
                     timeout_event,
@@ -1323,7 +1352,7 @@ async fn open_edit_column_dialog(
             340.0,
             is_edit_column_document,
             "edit-dialog-error",
-            "Edit Column could not finish initializing. The existing form is available as fallback.",
+            "Edit Column could not finish initializing. Close this window and try again.",
             dialog_generation,
         )
     })();
@@ -1518,7 +1547,7 @@ async fn open_app_dialog(
             height,
             is_app_dialog_document,
             "app-dialog-error",
-            "The form could not finish loading. The existing shell panel remains available as a fallback.",
+            "This dialog could not finish loading. Close the window and try again.",
             dialog_generation,
         )
     })();
@@ -2066,64 +2095,6 @@ fn set_focus_mode(
     }
     state.focused_id = id;
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
-    persist_state(&mut state)?;
-    Ok(snapshot(&state))
-}
-
-#[tauri::command]
-fn rename_column(
-    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
-    id: String,
-    title: String,
-) -> Result<LayoutSnapshot, String> {
-    let title = title.trim();
-    if title.is_empty() || title.chars().count() > 48 {
-        return Err("Column titles must contain 1–48 characters.".into());
-    }
-    let mut state = state
-        .lock()
-        .map_err(|_| "Layout state unavailable.".to_owned())?;
-    let index = find_column(&state, &id)?;
-    state.columns[index].title = title.to_owned();
-    persist_state(&mut state)?;
-    Ok(snapshot(&state))
-}
-
-#[tauri::command]
-fn navigate_column(
-    window: Window,
-    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
-    rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
-    id: String,
-    url: String,
-) -> Result<LayoutSnapshot, String> {
-    let (kind, label) = {
-        let state = state
-            .lock()
-            .map_err(|_| "Layout state unavailable.".to_owned())?;
-        let column = &state.columns[find_column(&state, &id)?];
-        (column.kind.clone(), column.view_label.clone())
-    };
-    let url = if kind == "rss" {
-        validate_rss_url(&url)?
-    } else {
-        validate_url(&url)?.to_string()
-    };
-    let url = Url::parse(&url).map_err(|_| "Invalid URL.")?;
-    if kind == "rss" {
-        rss_runtime.reset_feed(&id, url.as_str())?;
-        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        let index = find_column(&state, &id)?;
-        state.columns[index].url = url.to_string();
-        persist_state(&mut state)?;
-        return Ok(snapshot(&state));
-    }
-    native_views::navigate(&window, &label, url.clone())?;
-    let mut state = state
-        .lock()
-        .map_err(|_| "Layout state unavailable.".to_owned())?;
-    let index = find_column(&state, &id)?;
-    state.columns[index].url = url.to_string();
     persist_state(&mut state)?;
     Ok(snapshot(&state))
 }
@@ -2734,7 +2705,6 @@ fn main() {
         closed_columns: Vec::new(),
         selected_id,
         focused_id: None,
-        panel_open: false,
         next_id: 100,
         next_view_id: initial_count as u64 + 1,
         workspaces,
@@ -2774,7 +2744,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             shell_probe,
             get_layout,
-            set_shell_panel,
+            record_ui_failure,
             open_column_menu,
             open_workspace_menu,
             open_edit_column_dialog,
@@ -2806,8 +2776,6 @@ fn main() {
             equalize_columns,
             equalize_boundary,
             set_focus_mode,
-            rename_column,
-            navigate_column,
             navigate_history,
             open_external,
             set_profile,
@@ -2831,18 +2799,28 @@ fn main() {
                     })
                     .unwrap_or(false);
                 if exists {
-                    let _ = app.emit_to(
-                        tauri::EventTarget::webview("shell"),
-                        "native-column-menu-action",
-                        action,
-                    );
+                    if app
+                        .emit_to(
+                            tauri::EventTarget::webview("shell"),
+                            "native-column-menu-action",
+                            action,
+                        )
+                        .is_err()
+                    {
+                        append_ui_failure("native-column-menu-dispatch");
+                    }
                 }
             } else if let Some(action) = parse_workspace_menu_action(event.id().0.as_str()) {
-                let _ = app.emit_to(
-                    tauri::EventTarget::webview("shell"),
-                    "native-workspace-menu-action",
-                    action,
-                );
+                if app
+                    .emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "native-workspace-menu-action",
+                        action,
+                    )
+                    .is_err()
+                {
+                    append_ui_failure("native-workspace-menu-dispatch");
+                }
             } else if let Some(action) = parse_workspace_select_action(event.id().0.as_str()) {
                 let state = app.state::<Arc<Mutex<LayoutState>>>();
                 let exists = state
@@ -2855,11 +2833,16 @@ fn main() {
                     })
                     .unwrap_or(false);
                 if exists {
-                    let _ = app.emit_to(
-                        tauri::EventTarget::webview("shell"),
-                        "native-workspace-select-action",
-                        action,
-                    );
+                    if app
+                        .emit_to(
+                            tauri::EventTarget::webview("shell"),
+                            "native-workspace-select-action",
+                            action,
+                        )
+                        .is_err()
+                    {
+                        append_ui_failure("native-workspace-select-dispatch");
+                    }
                 }
             }
         })
@@ -2966,6 +2949,30 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_diagnostics_accept_only_fixed_surface_codes() {
+        for allowed in [
+            "workspace-menu",
+            "column-menu",
+            "dialog-open",
+            "edit-dialog-open",
+            "dialog-initialize",
+            "edit-dialog-initialize",
+            "workspace-select",
+            "native-workspace-menu-dispatch",
+            "native-column-menu-dispatch",
+            "native-workspace-select-dispatch",
+            "app-dialog-watchdog",
+            "edit-dialog-watchdog",
+        ] {
+            assert!(ui_failure_surface_is_allowed(allowed));
+        }
+        assert!(!ui_failure_surface_is_allowed(
+            "https://example.com/private"
+        ));
+        assert!(!ui_failure_surface_is_allowed("workspace-name-personal"));
+    }
 
     #[test]
     fn native_column_menu_events_accept_only_allowlisted_actions_and_profiles() {

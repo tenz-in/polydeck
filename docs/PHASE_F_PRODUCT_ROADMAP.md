@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2 approved by owner 2026-12-07; F2.2B implementation complete pending owner review
+**Status:** F1 conditionally closed for progression; F2 approved by owner 2026-12-07; F2.2C source correction complete, native runtime review pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -21,7 +21,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.1's native column menu is owner accepted. F2.2A's Edit Column modal and toolbar menu are owner accepted; the owner also approved their visual direction. F2.2B migrates the remaining menus and forms to the approved native-menu and owned-modal patterns while retaining expanded-shell panels as a recoverable fallback. The current implementation is at the owner review gate; its full runtime matrix is not implied by the prior general F2.2A acceptance. F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.1's native column menu is owner accepted. F2.2A's Edit Column modal and toolbar menu are owner accepted. F2.2B failed owner review when the legacy workspace panel appeared behind a new modal, the workspace selector opened the old panel, and website content was displaced. F2.2C removes the expanded-shell implementation, including its fallback paths and geometry state. The precise native menu error from the failed build was not logged and remains inconclusive. Current native runtime checks are pending; F3 and F4 remain unstarted. F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
 
 ## F1 — Product foundation and reliability
 
@@ -63,17 +63,25 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Build the window only through an async command or separate thread, as the pinned Tauri API warns of a Windows deadlock when creation is called from synchronous commands or event handlers.
 - Create hidden/unfocused; wait for data, theme, control initialization and title-field focus readiness before disabling the owner and presenting the window. Center relative to the workspace HWND and clamp to the current work area.
 - Keep strict local navigation, denied permissions/popups, a dedicated capability restricted to the exact dialog WebView, server-side validation, standard close, Escape, Cancel, focus return and a readiness timeout.
-- Keep the current expanded Edit Column shell form as a recovery fallback. Owner confirmed the Edit Column modal renders correctly, its appearance is approved, its interaction works as expected, and the native main toolbar overflow works. This package is accepted; this general acceptance does not pass untested DPI, repeat-open, focus, failure recovery, geometry, or shutdown checks.
+- At F2.2A, an expanded-shell Edit Column form was retained temporarily as a recovery fallback. F2.2C retires all such shell fallbacks. Owner confirmed the Edit Column modal renders correctly, its appearance is approved, its interaction works as expected, and the native main toolbar overflow works; that general acceptance does not pass untested DPI, repeat-open, focus, failure recovery, geometry, or shutdown checks.
 - Owner-confirmed D6.2B–D6.2E blank popup and startup regressions remain an explicit caution. Combined window+WebView creation and hidden-until-ready presentation are design differences, not yet evidence of host reliability.
 
-### F2.2B — Complete native menu and modal migration (implementation complete; owner review pending)
+### F2.2B — Complete native menu and modal migration (owner review failed)
 
 - Simple actions and selections use Tauri native Windows context menus: column commands/profile assignment, workspace selection, workspace overflow commands, and toolbar actions.
 - Forms and management use bundled, owned modal WebView windows: Add Column, Manage Workspaces, Manage Profiles, Settings, and the previously accepted Edit Column form. Workspace create, rename, duplicate, select and confirmed delete are inside the workspace manager; profile create/rename is inside profile management.
 - Each modal uses a unique WebView label and a capability scoped to its specific actions. A common Rust builder handles ownership, asynchronous creation, hidden-until-ready presentation, theme, local navigation, denied popups/permissions, timeout, focus return and cleanup. External website views do not receive dialog capabilities.
-- Preserve expanded-shell Add Column, workspace, settings, and column menus/forms as a temporary fallback until each replacement is validated. Do not remove fallback code before owner acceptance.
+- Historical implementation retained expanded-shell fallbacks; owner review found they could appear alongside or instead of native UI. See F2.2C.
 - Runtime verification remains required for every dialog/menu's rendering and action paths, focus/keyboard behavior, repeated opening, DPI/monitor placement, geometry stability, startup/shutdown, configuration persistence and profile isolation. F2.2A owner acceptance does not imply these individual checks passed.
-- Follow-up: clear any stale expanded-shell panel/menu and restore native shell geometry before entering a migrated native surface. Only a failed menu/dialog invocation activates the preserved fallback; a failed geometry reset stops without stacking UI. The owner-reported Add Column overlap is fixed in source and covered by the shell-state unit suite; native runtime verification remains part of the owner gate.
+
+### F2.2C — Legacy UI retirement and native interface stabilization (source correction complete; runtime pending)
+
+- Remove all expanded-shell panels/forms/column menus, fallback callbacks, associated styles/state/commands/permissions, and shell-height expansion logic.
+- Keep native context menus for simple selection/actions and existing owned local dialogs for forms. A failed invocation produces a compact notice and allowlisted, privacy-safe diagnostic; it never opens alternate UI.
+- Preserve fixed shell and website geometry. No menu/modal open/close path changes WebView bounds.
+- The exact Tauri/Windows native workspace-menu failure stage from `7798904` is inconclusive because that build swallowed errors. The regression evidence and source findings are recorded in [F2.2C report](evidence/d6/F2_2C_LEGACY_UI_RETIREMENT.md).
+- Release build and static regression tests are required; actual Windows menu/modal rendering, actions, focus, repeat behavior, geometry, startup, shutdown, profiles and security remain host runtime acceptance items. Stop at the F2.2C owner review gate.
+- The earlier follow-up attempted to clear stale shell UI before opening native surfaces but failed owner review. F2.2C removes the legacy UI and fallback paths instead; no cleanup shim or alternate UI remains. The source-level correction and remaining runtime checks are documented in the F2.2C report.
 - Do not inject CSS/scripts into websites or reintroduce global FluentOverlay configuration. RSS remains disabled; F3 has not started.
 
 ### Work
