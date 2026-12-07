@@ -170,4 +170,30 @@ mod tests {
         let next = InstanceGuard::acquire(&config_a, &profile_a).unwrap();
         drop(next);
     }
+
+    #[test]
+    fn independent_config_and_profile_roots_can_be_used_concurrently() {
+        let (config_a, config_b, profile_a, profile_b) = roots();
+        let first = InstanceGuard::acquire(&config_a, &profile_a).unwrap();
+        let second = InstanceGuard::acquire(&config_b, &profile_b).unwrap();
+        drop(second);
+        drop(first);
+    }
+
+    #[test]
+    fn config_and_profile_paths_hash_identically_across_case_aliases() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("PolydeckPathAliasTest-{unique}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("workspace.json");
+        let alias = PathBuf::from(path.to_string_lossy().to_uppercase());
+        assert_eq!(
+            super::stable_path_hash(&path),
+            super::stable_path_hash(&alias)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

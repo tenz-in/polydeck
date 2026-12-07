@@ -549,11 +549,12 @@ mod windows_metrics {
     }
 
     fn wait_for_normal_close(
-        root: u32,
+        child: &mut Child,
         root_start: u64,
         diagnostics: &Path,
         timeout: Duration,
     ) -> io::Result<u128> {
+        let root = child.id();
         const CLEANUP_DEADLINE: Duration = Duration::from_secs(30);
         const NATURAL_EXIT_OBSERVATION_LIMIT: Duration = Duration::from_secs(300);
         let ids = family(root, root_start)?;
@@ -583,6 +584,7 @@ mod windows_metrics {
         )];
         let mut cleanup_deadline_recorded = false;
         loop {
+            let root_exit_status = child.try_wait()?;
             for pid in family(root, root_start)? {
                 if let Ok(started) = process_start(pid) {
                     tracked.insert(pid, started);
@@ -591,6 +593,37 @@ mod windows_metrics {
             let rows = process_rows()?;
             let (close_logged, exit_logged, close_unix_ms) =
                 lifecycle_trace_events(diagnostics, root);
+            let original_root_active = rows.iter().any(|row| {
+                row.pid == root && process_start(row.pid).is_ok_and(|created| created == root_start)
+            });
+            if !original_root_active && root_exit_status.is_some() && !(close_logged && exit_logged)
+            {
+                let trace = fs::read_to_string(lifecycle_trace_path(diagnostics))
+                    .unwrap_or_else(|_| "<unavailable>".to_owned());
+                let active = tracked_rows(&tracked, &rows)
+                    .into_iter()
+                    .filter_map(|row| {
+                        let expected = tracked.get(&row.pid)?;
+                        let actual = process_start(row.pid).ok()?;
+                        (actual == *expected).then(|| {
+                            format!(
+                                "pid={}:created={}:parent={}:image={}",
+                                row.pid, expected, row.parent, row.image
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                fs::write(
+                    diagnostics.join("shutdown-without-close-trace.json"),
+                    format!(
+                        "{{\n  \"original_root_pid\": {root},\n  \"original_root_creation_time_100ns\": {root_start},\n  \"root_absent_from_active_snapshot\": true,\n  \"root_exit_status\": {:?},\n  \"close_trace_observed\": {close_logged},\n  \"exit_trace_observed\": {exit_logged},\n  \"active_original_family_at_observation\": {:?},\n  \"lifecycle_trace\": {:?},\n  \"classification\": \"INCONCLUSIVE — process exited before the full lifecycle trace was verified; no cleanup was attempted\"\n}}\n",
+                        root_exit_status, active, trace
+                    ),
+                )?;
+                return Err(io::Error::other(
+                    "original app process exited before the full lifecycle trace was verified; preserved disposable roots and classified shutdown as inconclusive",
+                ));
+            }
             if close_observed_at.is_none() && close_logged {
                 close_observed_at = Some(Instant::now());
                 close_trace_unix_ms = close_unix_ms;
@@ -812,7 +845,7 @@ mod windows_metrics {
             "before-close",
         )?;
         let shutdown_ms = wait_for_normal_close(
-            child.id(),
+            &mut child,
             start,
             &roots.diagnostics,
             Duration::from_secs(30),
@@ -998,7 +1031,7 @@ mod windows_metrics {
         ) {
             if root_window(child.id(), "Polydeck+").is_some() {
                 let shutdown_ms = wait_for_normal_close(
-                    child.id(),
+                    &mut child,
                     start,
                     &roots.diagnostics,
                     Duration::from_secs(30),
@@ -1152,7 +1185,7 @@ mod windows_metrics {
         };
         fs::write(summary, body)?;
         let shutdown_ms = wait_for_normal_close(
-            child.id(),
+            &mut child,
             start,
             &roots.diagnostics,
             Duration::from_secs(30),
@@ -1191,7 +1224,7 @@ mod windows_metrics {
             "Review all four EXTERNAL HTTPS PROFILE PROBE overlays: A/B must share the marker; C/D must show isolation from A/B and share only their isolated marker. Then close this Polydeck window with Alt+F4."
         );
         let shutdown_ms = wait_for_normal_close(
-            child.id(),
+            &mut child,
             start,
             &roots.diagnostics,
             Duration::from_secs(30),
@@ -1236,7 +1269,7 @@ mod windows_metrics {
             "Controlled four-view fixture is ready. Use CUA to check resize, focus, keyboard input, independent scrolling, and narrow transition. Close with Alt+F4 when finished."
         );
         let shutdown_ms = wait_for_normal_close(
-            child.id(),
+            &mut child,
             start,
             &roots.diagnostics,
             Duration::from_secs(900),
@@ -1259,11 +1292,73 @@ mod windows_metrics {
         Ok(())
     }
 
+    pub fn profile_initialization_pair(app: &Path, output: &Path) -> io::Result<()> {
+        let roots = TestRunRoots::create(4, false)?;
+        let mut results = Vec::new();
+        for label in ["fresh-disposable-profile", "reused-disposable-profile"] {
+            let mut child = spawn_app(app, &roots, 4, false)?;
+            let launched_at = Instant::now();
+            let start = loop {
+                if let Ok(started) = process_start(child.id()) {
+                    break started;
+                }
+                if child.try_wait()?.is_some() {
+                    return Err(io::Error::other(
+                        "profile comparison app exited before process verification",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(20));
+            };
+            let (ready, _) = wait_ready(
+                &mut child,
+                start,
+                app,
+                &roots,
+                4,
+                launched_at,
+                Duration::from_secs(30),
+            )?;
+            println!(
+                "{label} four-view profile is ready in {:.1} ms. Close only this fixture with Alt+F4 to continue.",
+                ready.as_secs_f64() * 1000.0
+            );
+            let shutdown_ms = wait_for_normal_close(
+                &mut child,
+                start,
+                &roots.diagnostics,
+                Duration::from_secs(900),
+            )?;
+            let status = child.wait()?;
+            if !status.success() {
+                return Err(io::Error::other(format!(
+                    "{label} fixture exited with status {status}"
+                )));
+            }
+            let startup_source = roots.diagnostics.join("startup-stage-timings.csv");
+            if startup_source.exists() {
+                fs::copy(
+                    startup_source,
+                    output.with_extension(format!("{label}-startup-stage.csv")),
+                )?;
+            }
+            results.push((label, ready.as_secs_f64() * 1000.0, shutdown_ms));
+        }
+        fs::write(
+            output.with_extension("f1-profile-pair.json"),
+            format!(
+                "{{\n  \"view_count\": 4,\n  \"workload\": \"same four local fixture URLs, same config root, same profile root, same build\",\n  \"first_run\": {{\"profile_state\": \"fresh-disposable-profile\", \"ready_ms\": {:.1}, \"shutdown_absent_ms\": {}}},\n  \"second_run\": {{\"profile_state\": \"reused-disposable-profile\", \"ready_ms\": {:.1}, \"shutdown_absent_ms\": {}}},\n  \"both_normal_close_and_exit_traces\": true,\n  \"both_disposable_roots_cleaned\": true,\n  \"cold_start_acceptance_sample\": false\n}}\n",
+                results[0].1, results[0].2, results[1].1, results[1].2
+            ),
+        )?;
+        roots.cleanup()?;
+        Ok(())
+    }
+
     pub fn run() -> io::Result<()> {
         let args: Vec<String> = env::args().collect();
         if args.len() < 4 {
             return Err(io::Error::other(
-                "usage: phase-c-metrics <cold-start|warm-start|idle1|idle2|idle4|active4|external-profile-probe|fixture> <app.exe> <evidence-file>",
+                "usage: phase-c-metrics <cold-start|warm-start|idle1|idle2|idle4|active4|external-profile-probe|fixture|profile-pair> <app.exe> <evidence-file>",
             ));
         }
         let mode = &args[1];
@@ -1289,6 +1384,7 @@ mod windows_metrics {
             }
             "external-profile-probe" => external_profile_probe(&app, &output),
             "fixture" => interactive_fixture(&app, &output),
+            "profile-pair" => profile_initialization_pair(&app, &output),
             _ => Err(io::Error::other(
                 "unknown mode; choose cold-start, idle4, or active4",
             )),

@@ -21,11 +21,11 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-F1 is a prerequisite for widening the application scope. F2 can be developed after F1 stabilizes the shell and native ownership. F3 and F4 should remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+Full F1 acceptance remains a prerequisite for release, and its startup, duplicate-instance and persistent-session criteria are not waived. F1.2 recommends that the owner conditionally allow F2 product development to proceed because source review found no safe, bounded first-WebView optimization and the core application remains owner-usable. That recommendation does not authorize implementation; explicit owner approval is required. If approved, unresolved F1 criteria stay assigned to F6/release gates. F3 and F4 should remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
 
 ## F1 — Product foundation and reliability
 
-**Current review state:** instrumentation identifies first website WebView initialization as the dominant startup stage (5.74 s in one four-view fixture); historical cold-start median remains 8.619 s and misses the unchanged 4-second target. Two disposable normal-close runs observed process-family exit at 1.664/1.666 s, but a historical long-tail observation remains unresolved. A same-config/profile named-mutex guard is implemented and unit-tested; its competing-process host test is pending. See [F1 reliability report](evidence/f1/F1_RELIABILITY_REPORT.md).
+**Current review state:** the first website WebView2 environment/profile initialization is the dominant stage (5.50–5.74 s in two four-view traces); source review confirms compatible environment reuse can benefit later website views but cannot remove this first initialization cost. The historical cold-start median remains 8.619 s and misses the unchanged 4-second target; no safe measured correction is identified. Two fresh disposable launches reached readiness in 6.64–6.65 s, but neither captured a complete close/exit trace; no reused-profile comparison is claimed. Two earlier disposable normal-close runs observed process-family exit at 1.664/1.666 s, but the historical long-tail observation remains unresolved. The same-config/profile named-mutex guard passes Windows unit tests for collisions, case aliases, independent roots and release; the competing-process host notice test remains pending. See [F1 reliability report](evidence/f1/F1_RELIABILITY_REPORT.md).
 
 ### Work
 
@@ -45,7 +45,7 @@ F1 is a prerequisite for widening the application scope. F2 can be developed aft
 - Workspace compatibility, persistence and recovery regression tests pass with existing user configuration preserved.
 - Four-view idle private working set remains ≤1.2 GB; retain the already-passed 212,938,752-byte baseline as regression evidence.
 
-F1 is not complete until startup optimization is measured against the unchanged target, relevant lifecycle and profile-conflict checks are resolved, and remaining owner-dependent profile verification is recorded. No F2 work is authorized by a partial F1 pass.
+F1 acceptance is not complete until startup meets the unchanged target, relevant lifecycle and profile-conflict checks are resolved, and remaining owner-dependent profile verification is recorded. See the F1.2 reliability report for its conditional progression recommendation; a transition still requires explicit owner approval.
 
 ## F2 — Professional UI/UX
 
