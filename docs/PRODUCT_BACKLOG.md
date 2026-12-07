@@ -1,6 +1,6 @@
 # Polydeck+ Prioritized Product Backlog
 
-**Status:** Proposed ordering for Phase E review; requires owner approval  
+**Status:** Owner-approved Phase F order; Feed Rewind added as F6 future exploration
 **Principles:** Desktop-first, reading-first, local-first, minimal dependencies, native website rendering, no unnecessary recreation of social features.
 
 | Priority | Item | Phase/package | Status | Completion signal |
@@ -14,10 +14,11 @@
 | P1 | Refined toolbar and column controls, scale/theme/accessibility validation | F2 | Partly implemented; runtime checks pending | Owner accepts consistent blue design across Light/Dark/System and 100%/125% scaling; recovery and keyboard paths work. |
 | P1 | Safe native overlay scrollbar feasibility | F2 | Deferred | Implement only if a documented host-level mechanism is stable, accessible, and does not alter external site content; otherwise retain current behavior. |
 | P2 | Persistent Reading Position — GitHub Issue #2 | F3 | Backlog; not implemented | Per-column reading position behaves reliably across navigation, restart and workspace switch without violating security/site boundaries. |
-| P3 | More than four columns and horizontal workspace overflow | F4 | Backlog; not implemented | Approved count works with persistent unequal widths, bounded view lifecycle and resource acceptance; `Alt`+wheel scrolls horizontally when overflow exists. |
+| P3 | More than four columns and horizontal workspace overflow | F4 | In implementation review; production cap remains four | Runtime geometry/state, DPI, resize, persistence, bounded lifecycle, resource gates and safe horizontal input meet acceptance before raising the cap. |
 | P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | Backlog; not implemented | Separate security-reviewed proposal and opt-in behavior approved; reliable rollback and compatibility demonstrated. |
-| P5 | Installer/portable packaging, metadata and update strategy | F6 | Not selected | Owner selects packaging after clean-install/upgrade/rollback tests and release gates pass. |
-| P6 | Full Windows release acceptance and independent GO decisions | F6 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. |
+| P5 | Feed Rewind: explicit per-column bounded downward-scroll action with four intensities | F6 | Owner-approved future exploration; implementation not authorized | Separate technical/provider review; cancelable bounded action; no post identity/extraction, stored read state, or exact historic-position promise. |
+| P6 | Installer/portable packaging, metadata and update strategy | F7 | Not selected | Owner selects packaging after clean-install/upgrade/rollback tests and release gates pass. |
+| P7 | Full Windows release acceptance and independent GO decisions | F7 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. |
 
 ## Core product acceptance still required
 

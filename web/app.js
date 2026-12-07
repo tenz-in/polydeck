@@ -10,6 +10,7 @@ let resizeTimer = 0;
 let resizeQueue = Promise.resolve();
 let themeMigrationStarted = false;
 let uiNoticeTimer = 0;
+let viewportQueue = Promise.resolve();
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
@@ -46,19 +47,43 @@ setTheme("system");
 
 function syncWidths() {
   if (!layout) return;
-  let left = 0;
+  const geometryById = new Map((layout.columnGeometry || []).map(item => [item.id, item]));
   for (const [index, column] of layout.columns.entries()) {
     const header = buttonBySelector(`.column-header[data-id="${CSS.escape(column.id)}"]`);
-    if (header) header.style.flexBasis = `${column.width * 100}%`;
-    left += column.width;
+    const geometry = geometryById.get(column.id);
+    if (header && geometry) {
+      header.style.left = `${geometry.x}px`;
+      header.style.width = `${geometry.width}px`;
+    }
     const divider = buttonBySelector(`.column-divider[data-boundary="${index}"]`);
     if (divider) {
       divider.hidden = index >= layout.columns.length - 1;
-      divider.style.left = `${left * 100}%`;
-      divider.setAttribute("aria-valuenow", String(Math.round(left * 100)));
-      divider.setAttribute("aria-valuetext", `${Math.round(left * 100)} percent of workspace`);
+      const edge = geometry ? geometry.x + geometry.width : 0;
+      divider.style.left = `${edge}px`;
+      const percent = Math.round((edge + (layout.horizontalViewport?.offset || 0)) / Math.max(1, layout.horizontalViewport?.contentWidth || 1) * 100);
+      divider.setAttribute("aria-valuenow", String(percent));
+      divider.setAttribute("aria-valuetext", `${percent} percent of workspace`);
     }
   }
+  syncHorizontalControls();
+}
+
+function syncHorizontalControls() {
+  const viewport = layout?.horizontalViewport;
+  const bar = document.querySelector("#workspace-horizontal-scroll");
+  const range = document.querySelector("#horizontal-position");
+  const active = Boolean(viewport?.overflow && !layout.focusedId && viewport.viewportWidth >= 900 && layout.toolbarVisible);
+  document.body.classList.toggle("has-horizontal-overflow", active);
+  bar.hidden = !active;
+  if (range && viewport) {
+    range.max = String(Math.round(viewport.maxOffset));
+    range.value = String(Math.round(viewport.offset));
+    const trackWidth = Math.max(1, range.clientWidth);
+    range.style.setProperty("--thumb-size", `${Math.min(trackWidth, Math.max(32, trackWidth * viewport.viewportWidth / Math.max(viewport.contentWidth, viewport.viewportWidth)))}px`);
+    range.setAttribute("aria-valuetext", `${Math.round(viewport.offset)} of ${Math.round(viewport.maxOffset)} logical pixels`);
+  }
+  document.querySelector("#horizontal-previous").disabled = !viewport || viewport.offset <= 0.5;
+  document.querySelector("#horizontal-next").disabled = !viewport || viewport.offset >= viewport.maxOffset - 0.5;
 }
 
 function render(nextLayout) {
@@ -76,6 +101,7 @@ function render(nextLayout) {
   if (layout.recoveryNotice) announce(layout.recoveryNotice);
   const currentId = layout.focusedId || layout.selectedId;
   document.body.classList.toggle("focus-mode", Boolean(layout.focusedId));
+  document.body.classList.toggle("is-narrow", layout.horizontalViewport?.viewportWidth < 900);
   columnBar.replaceChildren();
   layout.columns.forEach((column, index) => {
     const fragment = columnTemplate.content.cloneNode(true);
@@ -84,7 +110,8 @@ function render(nextLayout) {
     header.dataset.kind = column.kind || "website";
     header.setAttribute("aria-label", `Column ${column.title}`);
     header.classList.toggle("is-current", column.id === currentId);
-    header.style.flexBasis = `${column.width * 100}%`;
+    const geometry = layout.columnGeometry?.find(item => item.id === column.id);
+    if (geometry) { header.style.left = `${geometry.x}px`; header.style.width = `${geometry.width}px`; }
     const select = header.querySelector(".column-select");
     select.dataset.id = column.id;
     select.setAttribute("aria-label", `Select column ${column.title}`);
@@ -167,6 +194,29 @@ document.querySelector("#equalize-columns").addEventListener("click", () => upda
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
 document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
+
+function moveWorkspaceViewport(offset, persist = true) {
+  viewportQueue = viewportQueue.then(async () => {
+    const next = await invoke("set_horizontal_viewport", { offset, persist });
+    layout = next;
+    syncWidths();
+  }).catch(error => announce(`Workspace scrolling failed: ${String(error)}`));
+  return viewportQueue;
+}
+document.querySelector("#horizontal-position").addEventListener("input", event => {
+  moveWorkspaceViewport(Number(event.currentTarget.value), false);
+});
+document.querySelector("#horizontal-position").addEventListener("change", event => {
+  moveWorkspaceViewport(Number(event.currentTarget.value), true);
+});
+document.querySelector("#horizontal-previous").addEventListener("click", () => {
+  const viewport = layout.horizontalViewport;
+  moveWorkspaceViewport(Math.max(0, viewport.offset - Math.max(160, viewport.viewportWidth * .8)));
+});
+document.querySelector("#horizontal-next").addEventListener("click", () => {
+  const viewport = layout.horizontalViewport;
+  moveWorkspaceViewport(Math.min(viewport.maxOffset, viewport.offset + Math.max(160, viewport.viewportWidth * .8)));
+});
 
 async function performColumnAction(action, id, value = null) {
   if (action === "rename" || action === "url") {
@@ -255,9 +305,12 @@ columnBar.addEventListener("pointercancel", () => {
 function queueResize(boundary, x, width, persist = false) {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    const prefix = layout.columns.slice(0, boundary).reduce((sum, column) => sum + column.width, 0);
-    const pair = layout.columns[boundary].width + layout.columns[boundary + 1].width;
-    const leftShare = ((x / width) - prefix) / pair;
+    const leftGeometry = layout.columnGeometry?.[boundary];
+    const rightGeometry = layout.columnGeometry?.[boundary + 1];
+    const offset = layout.horizontalViewport?.offset || 0;
+    const pair = (leftGeometry?.width || 0) + (rightGeometry?.width || 0);
+    const leftEdge = (leftGeometry?.x || 0) + offset;
+    const leftShare = pair > 0 ? ((x + offset - leftEdge) / pair) : .5;
     resizeQueue = resizeQueue.then(async () => {
       const next = await invoke("resize_boundary", { boundary, leftShare, persist });
       // Keep the divider DOM node alive while it owns pointer capture. Replacing
@@ -345,6 +398,7 @@ window.__TAURI__.event.listen("native-workspace-select-action", request => {
     .catch(_ => notifyUiFailure("Workspace could not be switched. Try again.", "workspace-select"));
 });
 window.__TAURI__.event.listen("dialog-layout-updated", request => { render(request.payload); });
+window.__TAURI__.event.listen("workspace-size-changed", request => render(request.payload));
 window.__TAURI__.event.listen("app-dialog-error", () => {
   notifyUiFailure("The dialog could not initialize. Close it and try again.", "dialog-initialize");
 });

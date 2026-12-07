@@ -42,6 +42,11 @@
         <output id="status" class="status" aria-live="polite"></output>
       </header>
       <nav class="column-bar" id="column-bar" aria-label="Columns"></nav>
+      <nav class="workspace-horizontal-scroll" id="workspace-horizontal-scroll" aria-label="Horizontal workspace position" hidden>
+        <button class="horizontal-step" id="horizontal-previous" type="button" aria-label="Scroll workspace left" title="Scroll left">‹</button>
+        <input id="horizontal-position" type="range" min="0" max="0" step="1" value="0" aria-label="Horizontal workspace position">
+        <button class="horizontal-step" id="horizontal-next" type="button" aria-label="Scroll workspace right" title="Scroll right">›</button>
+      </nav>
       <button id="restore-toolbar" class="restore-toolbar" type="button" aria-label="Restore workspace controls (Ctrl+Shift+B)" title="Restore workspace controls · Ctrl+Shift+B" hidden>Show controls</button>
     </main>
     <template id="column-template">

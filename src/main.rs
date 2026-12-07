@@ -25,6 +25,7 @@ const MAX_COLUMNS: usize = 4;
 // D5 remains conditionally accepted; D6 must clear helper/security/lifecycle gates first.
 const RSS_ORDINARY_USE_ENABLED: bool = false;
 const SHELL_HEIGHT: f64 = 68.0;
+const OVERFLOW_SHELL_HEIGHT: f64 = 82.0;
 const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
@@ -65,6 +66,27 @@ struct LayoutSnapshot {
     toolbar_visible: bool,
     theme_migration_pending: bool,
     recovery_notice: Option<String>,
+    column_geometry: Vec<ColumnGeometry>,
+    horizontal_viewport: HorizontalViewportSnapshot,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ColumnGeometry {
+    id: String,
+    x: f64,
+    width: f64,
+    visible: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HorizontalViewportSnapshot {
+    viewport_width: f64,
+    content_width: f64,
+    offset: f64,
+    max_offset: f64,
+    overflow: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -92,9 +114,14 @@ struct LayoutState {
     profile_catalog_path: PathBuf,
     profiles: profile_catalog::ProfileCatalog,
     recovery_notice: Option<String>,
+    horizontal_viewport: workspace::HorizontalViewport,
+    viewport_width: f64,
+    scale_factor: f64,
+    evaluation_mode: bool,
 }
 
 fn snapshot(state: &LayoutState) -> LayoutSnapshot {
+    let (column_geometry, horizontal_viewport) = calculate_geometry(state);
     LayoutSnapshot {
         columns: state.columns.clone(),
         closed_columns: state.closed_columns.clone(),
@@ -106,7 +133,171 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         toolbar_visible: state.toolbar_visible,
         theme_migration_pending: state.theme_migration_pending,
         recovery_notice: state.recovery_notice.clone(),
+        column_geometry,
+        horizontal_viewport,
     }
+}
+
+fn calculate_geometry(state: &LayoutState) -> (Vec<ColumnGeometry>, HorizontalViewportSnapshot) {
+    let viewport_width = state.viewport_width.max(1.0);
+    let scale = state.scale_factor.max(0.25);
+    let narrow = viewport_width < NARROW_WIDTH;
+    if state.focused_id.is_some() || narrow {
+        let visible_id = state.focused_id.as_deref().unwrap_or(&state.selected_id);
+        return (
+            state
+                .columns
+                .iter()
+                .map(|column| ColumnGeometry {
+                    id: column.id.clone(),
+                    x: 0.0,
+                    width: viewport_width,
+                    visible: column.id == visible_id,
+                })
+                .collect(),
+            HorizontalViewportSnapshot {
+                viewport_width,
+                content_width: viewport_width,
+                offset: 0.0,
+                max_offset: 0.0,
+                overflow: false,
+            },
+        );
+    }
+
+    let total: f64 = state.columns.iter().map(|column| column.width).sum();
+    let virtual_base =
+        viewport_width * (state.columns.len().max(MAX_COLUMNS) as f64 / MAX_COLUMNS as f64);
+    let desired = state
+        .columns
+        .iter()
+        .map(|column| virtual_base * column.width / total.max(f64::EPSILON))
+        .collect::<Vec<_>>();
+    let enforce_minimum =
+        state.columns.len() > MAX_COLUMNS || desired.iter().any(|width| *width < MIN_COLUMN_WIDTH);
+    let widths = desired
+        .iter()
+        .map(|width| {
+            if enforce_minimum {
+                width.max(MIN_COLUMN_WIDTH)
+            } else {
+                *width
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut edges_px = Vec::with_capacity(widths.len() + 1);
+    edges_px.push(0i64);
+    let mut cumulative = 0.0;
+    for (index, width) in widths.iter().enumerate() {
+        cumulative += *width;
+        let edge = if !enforce_minimum && index + 1 == widths.len() {
+            viewport_width
+        } else {
+            cumulative
+        };
+        edges_px.push((edge * scale).round() as i64);
+    }
+    let content_width_px = *edges_px.last().unwrap_or(&0);
+    let content_width = content_width_px as f64 / scale;
+    let max_offset = (content_width - viewport_width).max(0.0);
+    let anchor_index = state
+        .horizontal_viewport
+        .anchor_column_id
+        .as_ref()
+        .and_then(|id| state.columns.iter().position(|column| &column.id == id));
+    let raw_offset = anchor_index
+        .map(|index| {
+            let start = edges_px[index] as f64 / scale;
+            let width = (edges_px[index + 1] - edges_px[index]) as f64 / scale;
+            start
+                + width
+                    * state
+                        .horizontal_viewport
+                        .intra_column_fraction
+                        .clamp(0.0, 1.0)
+        })
+        .unwrap_or(0.0);
+    let offset = (raw_offset.clamp(0.0, max_offset) * scale).round() / scale;
+    let offset_px = (offset * scale).round() as i64;
+    let geometries = state
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(index, column)| {
+            let start = edges_px[index];
+            let end = edges_px[index + 1];
+            ColumnGeometry {
+                id: column.id.clone(),
+                x: (start - offset_px) as f64 / scale,
+                width: (end - start).max(1) as f64 / scale,
+                visible: true,
+            }
+        })
+        .collect();
+    (
+        geometries,
+        HorizontalViewportSnapshot {
+            viewport_width,
+            content_width,
+            offset,
+            max_offset,
+            overflow: max_offset > 0.5 / scale,
+        },
+    )
+}
+
+fn set_viewport_offset(state: &mut LayoutState, requested: f64) {
+    let (geometries, viewport) = calculate_geometry(state);
+    let offset = requested.clamp(0.0, viewport.max_offset);
+    let scale = state.scale_factor.max(0.25);
+    let rounded = (offset * scale).round() / scale;
+    if rounded <= 0.5 / scale {
+        state.horizontal_viewport = workspace::HorizontalViewport::default();
+        return;
+    }
+    let anchor = geometries
+        .iter()
+        .zip(&state.columns)
+        .find(|(geometry, _)| {
+            let start = geometry.x + viewport.offset;
+            start <= rounded && rounded < start + geometry.width
+        })
+        .or_else(|| {
+            geometries
+                .iter()
+                .zip(&state.columns)
+                .find(|(geometry, _)| geometry.x + viewport.offset >= rounded)
+        });
+    if let Some((geometry, column)) = anchor {
+        let original_x = geometry.x + viewport.offset;
+        state.horizontal_viewport.anchor_column_id = Some(column.id.clone());
+        state.horizontal_viewport.intra_column_fraction =
+            ((rounded - original_x) / geometry.width.max(1.0)).clamp(0.0, 1.0);
+    } else {
+        state.horizontal_viewport = workspace::HorizontalViewport::default();
+    }
+}
+
+#[tauri::command]
+fn set_horizontal_viewport(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    offset: f64,
+    persist: Option<bool>,
+) -> Result<LayoutSnapshot, String> {
+    if !offset.is_finite() {
+        return Err("Horizontal position must be finite.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if state.focused_id.is_some() || state.viewport_width < NARROW_WIDTH {
+        return Err("Horizontal scrolling is unavailable in focus or narrow mode.".into());
+    }
+    set_viewport_offset(&mut state, offset);
+    if persist.unwrap_or(true) {
+        persist_state(&mut state)?;
+    }
+    apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    Ok(snapshot(&state))
 }
 
 fn profile_root() -> Result<PathBuf, String> {
@@ -346,6 +537,7 @@ fn workspace_from_layout(
     name: String,
     columns: &[Column],
     selected_id: &str,
+    horizontal_viewport: &workspace::HorizontalViewport,
 ) -> workspace::Workspace {
     workspace::Workspace {
         id,
@@ -363,6 +555,7 @@ fn workspace_from_layout(
             })
             .collect(),
         selected_id: selected_id.to_owned(),
+        horizontal_viewport: horizontal_viewport.clone(),
     }
 }
 
@@ -378,12 +571,16 @@ fn sync_active_workspace(state: &mut LayoutState) {
             name,
             &state.columns,
             &state.selected_id,
+            &state.horizontal_viewport,
         );
     }
 }
 
 fn persist_state(state: &mut LayoutState) -> Result<(), String> {
     sync_active_workspace(state);
+    if state.evaluation_mode {
+        return Ok(());
+    }
     workspace::save(
         &state.config_path,
         &workspace::Config {
@@ -438,10 +635,16 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     let physical = window.inner_size()?;
     let scale = window.scale_factor()?;
     let client = physical.to_logical::<f64>(scale);
-    let shell_height = if state.toolbar_visible {
-        SHELL_HEIGHT
-    } else {
+    let mut geometry_state = state.clone();
+    geometry_state.viewport_width = client.width.max(1.0);
+    geometry_state.scale_factor = scale;
+    let (geometries, viewport) = calculate_geometry(&geometry_state);
+    let shell_height = if !state.toolbar_visible {
         HIDDEN_SHELL_SIZE
+    } else if viewport.overflow {
+        OVERFLOW_SHELL_HEIGHT
+    } else {
+        SHELL_HEIGHT
     };
     native_views::set_bounds(
         window,
@@ -453,20 +656,8 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     )?;
     window.set_title("Polydeck+")?;
     let area_height = (client.height - shell_height).max(1.0);
-    let area_width = client.width.max(1.0);
-    let narrow = client.width < NARROW_WIDTH;
-    let focused_id = state.focused_id.as_deref();
-    let total_width: f64 = state.columns.iter().map(|column| column.width).sum();
-    let mut x = 0.0;
-    for column in &state.columns {
-        let focus_only = focused_id.is_some();
-        let visible = if let Some(focused_id) = focused_id {
-            column.id == focused_id
-        } else if narrow {
-            column.id == state.selected_id
-        } else {
-            true
-        };
+    for (column, geometry) in state.columns.iter().zip(geometries) {
+        let visible = geometry.visible;
         if !visible {
             native_views::set_visible(window, &column.view_label, false)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
@@ -476,11 +667,6 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
             }
             continue;
         }
-        let width = if focus_only || narrow {
-            area_width
-        } else {
-            area_width * column.width / total_width
-        };
         let active_label = if column.kind == "rss" && column.article_active {
             &column.article_view_label
         } else {
@@ -496,19 +682,12 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
             window,
             active_label,
             Rect {
-                position: LogicalPosition::new(
-                    if focus_only || narrow { 0.0 } else { x },
-                    shell_height,
-                )
-                .into(),
-                size: LogicalSize::new(width.max(1.0), area_height).into(),
+                position: LogicalPosition::new(geometry.x, shell_height).into(),
+                size: LogicalSize::new(geometry.width.max(1.0), area_height).into(),
             },
         )?;
         native_views::set_visible(window, active_label, true)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        if !focus_only && !narrow {
-            x += width;
-        }
     }
     Ok(())
 }
@@ -635,6 +814,11 @@ fn rss_cache_root() -> Result<PathBuf, String> {
         .find(|pair| pair[0] == "--phase-d-test-rss-cache-root")
         .map(|pair| PathBuf::from(pair[1].clone()))
     {
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        return Ok(root);
+    }
+    if std::env::args().any(|arg| arg == "--phase-f4-eval-eight-columns") {
+        let root = std::env::temp_dir().join("PolydeckPlus-F4-eight-view-evaluation-rss-cache");
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
     }
@@ -1691,6 +1875,7 @@ fn select_column(
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
         let index = find_column(&state, &id)?;
         state.selected_id = id.clone();
+        reveal_column(&mut state, &id);
         if state.focused_id.is_some() {
             state.focused_id = Some(id.clone());
         }
@@ -1709,6 +1894,28 @@ fn select_column(
     native_views::focus(&window, active_view)?;
     let state = state.lock().map_err(|_| "Layout state unavailable.")?;
     Ok(snapshot(&state))
+}
+
+fn reveal_column(state: &mut LayoutState, id: &str) {
+    if state.focused_id.is_some() || state.viewport_width < NARROW_WIDTH {
+        return;
+    }
+    let (geometry, viewport) = calculate_geometry(state);
+    let Some(item) = geometry.iter().find(|item| item.id == id) else {
+        return;
+    };
+    let left = item.x;
+    let right = left + item.width;
+    let next = if left < 0.0 {
+        viewport.offset + left
+    } else if right > viewport.viewport_width {
+        viewport.offset + right - viewport.viewport_width
+    } else {
+        viewport.offset
+    };
+    if (next - viewport.offset).abs() > f64::EPSILON {
+        set_viewport_offset(state, next);
+    }
 }
 
 #[tauri::command]
@@ -1822,6 +2029,8 @@ async fn add_column(
     state.selected_id = new_column.id;
     state.focused_id = None;
     normalize_widths(&mut state.columns);
+    let selected = state.selected_id.clone();
+    reveal_column(&mut state, &selected);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
     persist_state(&mut state)?;
     Ok(snapshot(&state))
@@ -1889,6 +2098,8 @@ async fn duplicate_column(
     state.selected_id = duplicate.id;
     state.focused_id = None;
     normalize_widths(&mut state.columns);
+    let selected = state.selected_id.clone();
+    reveal_column(&mut state, &selected);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
     persist_state(&mut state)?;
     Ok(snapshot(&state))
@@ -1928,6 +2139,11 @@ async fn close_column(
     if state.focused_id.as_deref() == Some(&id) {
         state.focused_id = None;
     }
+    if state.horizontal_viewport.anchor_column_id.as_deref() == Some(&id) {
+        state.horizontal_viewport = workspace::HorizontalViewport::default();
+    }
+    let selected = state.selected_id.clone();
+    reveal_column(&mut state, &selected);
     normalize_widths(&mut state.columns);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
     persist_state(&mut state)?;
@@ -1989,6 +2205,8 @@ async fn restore_last_column(
     state.selected_id = column.id;
     state.focused_id = None;
     normalize_widths(&mut state.columns);
+    let selected = state.selected_id.clone();
+    reveal_column(&mut state, &selected);
     apply_layout(&window, &state).map_err(|error| error.to_string())?;
     persist_state(&mut state)?;
     Ok(snapshot(&state))
@@ -2025,13 +2243,9 @@ fn resize_boundary(
     if !left_share.is_finite() || boundary + 1 >= state.columns.len() {
         return Err("Resize boundary is invalid.".into());
     }
-    let client = window
-        .inner_size()
-        .map_err(|error| error.to_string())?
-        .to_logical::<f64>(window.scale_factor().map_err(|error| error.to_string())?)
-        .width;
+    let (geometry, _) = calculate_geometry(&state);
     let pair = state.columns[boundary].width + state.columns[boundary + 1].width;
-    let pair_pixels = (client * pair).max(1.0);
+    let pair_pixels = (geometry[boundary].width + geometry[boundary + 1].width).max(1.0);
     let min_share = (MIN_COLUMN_WIDTH / pair_pixels).min(0.49);
     let left = left_share.clamp(min_share, 1.0 - min_share);
     state.columns[boundary].width = pair * left;
@@ -2287,6 +2501,12 @@ fn switch_workspace_views(
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     state.columns = target;
     state.active_workspace_id = id.to_owned();
+    state.horizontal_viewport = state
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .map(|workspace| workspace.horizontal_viewport.clone())
+        .unwrap_or_default();
     state.selected_id = state
         .workspaces
         .iter()
@@ -2376,6 +2596,7 @@ fn create_workspace(
             refresh_minutes: selected.refresh_minutes,
         }],
         selected_id: column_id,
+        horizontal_viewport: workspace::HorizontalViewport::default(),
     };
     state.workspaces.push(item);
     persist_state(&mut state)?;
@@ -2422,6 +2643,7 @@ fn duplicate_workspace(
     copy.id = new_stable_id("workspace", state.next_id);
     state.next_id += 1;
     copy.name = copy_name(&copy.name);
+    copy.horizontal_viewport = workspace::HorizontalViewport::default();
     for column in &mut copy.columns {
         column.id = new_stable_id("column", state.next_id);
         state.next_id += 1;
@@ -2512,6 +2734,13 @@ fn diagnostics_root() -> Option<PathBuf> {
         .find(|pair| pair[0] == "--phase-d-test-diagnostics-root")
         .map(|pair| PathBuf::from(pair[1].clone()))
         .or_else(|| {
+            args.iter()
+                .any(|arg| arg == "--phase-f4-eval-eight-columns")
+                .then(|| {
+                    std::env::temp_dir().join("PolydeckPlus-F4-eight-view-evaluation-diagnostics")
+                })
+        })
+        .or_else(|| {
             std::env::var_os("LOCALAPPDATA").map(|local| {
                 PathBuf::from(local)
                     .join("PolydeckPlus")
@@ -2573,11 +2802,23 @@ fn main() {
         startup_diagnostics::StartupDiagnostics::record_marker("process-start");
     }
     let args = std::env::args().collect::<Vec<_>>();
+    let evaluation_mode = args
+        .iter()
+        .any(|arg| arg == "--phase-f4-eval-eight-columns");
+    if evaluation_mode
+        && !(args.iter().any(|arg| arg == "--phase-d-test-config-root")
+            && args.iter().any(|arg| arg == "--phase-d-test-profile-root"))
+    {
+        eprintln!(
+            "The eight-column evaluation mode requires explicit disposable config and profile roots."
+        );
+        return;
+    }
     let initial_count = args
         .windows(2)
         .find(|pair| pair[0] == "--phase-c-native-views")
         .and_then(|pair| pair[1].parse::<usize>().ok())
-        .filter(|count| matches!(count, 1 | 2 | 4))
+        .filter(|count| matches!(count, 1 | 2 | 4) || (evaluation_mode && *count == 8))
         .unwrap_or(MAX_COLUMNS);
     let window_width = args
         .windows(2)
@@ -2651,6 +2892,7 @@ fn main() {
         "Personal".into(),
         &default_columns,
         "column-1",
+        &workspace::HorizontalViewport::default(),
     );
     let config_load_started = Instant::now();
     let mut workspaces = vec![default_workspace];
@@ -2661,7 +2903,11 @@ fn main() {
     let mut columns = default_columns;
     let mut selected_id = "column-1".to_owned();
     let mut recovery_notice = None;
-    match workspace::load(&config_path) {
+    match if evaluation_mode {
+        Err("No workspace configuration exists yet.".to_owned())
+    } else {
+        workspace::load(&config_path)
+    } {
         Ok(config) => {
             theme = config.theme;
             toolbar_visible = config.toolbar_visible;
@@ -2700,6 +2946,11 @@ fn main() {
         config_load_started.elapsed(),
         None,
     );
+    let horizontal_viewport = workspaces
+        .iter()
+        .find(|workspace| workspace.id == active_workspace_id)
+        .map(|workspace| workspace.horizontal_viewport.clone())
+        .unwrap_or_default();
     let state = Arc::new(Mutex::new(LayoutState {
         columns,
         closed_columns: Vec::new(),
@@ -2716,6 +2967,10 @@ fn main() {
         profile_catalog_path,
         profiles,
         recovery_notice,
+        horizontal_viewport,
+        viewport_width: window_width,
+        scale_factor: 1.0,
+        evaluation_mode,
     }));
     let rss_runtime = Arc::new(rss::RssRuntime::new(
         rss_cache_root().expect("RSS cache path"),
@@ -2773,6 +3028,7 @@ fn main() {
             restore_last_column,
             move_column,
             resize_boundary,
+            set_horizontal_viewport,
             equalize_columns,
             equalize_boundary,
             set_focus_mode,
@@ -2859,6 +3115,15 @@ fn main() {
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;
+            {
+                let physical = window.inner_size()?;
+                let scale = window.scale_factor()?;
+                let mut layout = state
+                    .lock()
+                    .map_err(|_| std::io::Error::other("layout state unavailable"))?;
+                layout.viewport_width = physical.to_logical::<f64>(scale).width.max(1.0);
+                layout.scale_factor = scale;
+            }
             startup_diagnostics::StartupDiagnostics::record_stage(
                 "native-window-created",
                 window_started.elapsed(),
@@ -2904,14 +3169,28 @@ fn main() {
             }
             let resize_window = window.clone();
             let resize_state = Arc::clone(&state);
+            let resize_app = app.handle().clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                     shutdown_trace("window-close-requested");
                 }
                 if matches!(event, tauri::WindowEvent::Resized(_)) {
-                    if let Ok(snapshot) = resize_state.lock().map(|state| state.clone()) {
-                        if let Err(error) = apply_layout(&resize_window, &snapshot) {
+                    if let Ok(mut layout_state) = resize_state.lock() {
+                        if let (Ok(physical), Ok(scale)) =
+                            (resize_window.inner_size(), resize_window.scale_factor())
+                        {
+                            layout_state.viewport_width =
+                                physical.to_logical::<f64>(scale).width.max(1.0);
+                            layout_state.scale_factor = scale;
+                        }
+                        if let Err(error) = apply_layout(&resize_window, &layout_state) {
                             eprintln!("resize layout failed: {error}");
+                        } else {
+                            let _ = resize_app.emit_to(
+                                tauri::EventTarget::webview("shell"),
+                                "workspace-size-changed",
+                                snapshot(&layout_state),
+                            );
                         }
                     }
                 }
@@ -3060,6 +3339,140 @@ mod tests {
             article_view_label: format!("article-{id}"),
             rss_generation: 0,
         }
+    }
+
+    fn geometry_fixture(count: usize, viewport_width: f64, scale_factor: f64) -> LayoutState {
+        let columns = (0..count)
+            .map(|index| {
+                let mut column = fixture_column(&format!("column-{}", index + 1));
+                column.width = 1.0 / count as f64;
+                column
+            })
+            .collect::<Vec<_>>();
+        let saved = columns
+            .iter()
+            .map(|column| workspace::SavedColumn {
+                id: column.id.clone(),
+                title: column.title.clone(),
+                url: column.url.clone(),
+                width: column.width,
+                profile_id: column.profile_id.clone(),
+                kind: column.kind.clone(),
+                refresh_minutes: None,
+            })
+            .collect::<Vec<_>>();
+        let selected_id = columns[0].id.clone();
+        LayoutState {
+            columns,
+            closed_columns: Vec::new(),
+            selected_id: selected_id.clone(),
+            focused_id: None,
+            next_id: 1,
+            next_view_id: 1,
+            workspaces: vec![workspace::Workspace {
+                id: "ws-1".into(),
+                name: "Test".into(),
+                columns: saved,
+                selected_id,
+                horizontal_viewport: workspace::HorizontalViewport::default(),
+            }],
+            active_workspace_id: "ws-1".into(),
+            theme: "system".into(),
+            toolbar_visible: true,
+            theme_migration_pending: false,
+            config_path: PathBuf::new(),
+            profile_catalog_path: PathBuf::new(),
+            profiles: profile_catalog::ProfileCatalog::default(),
+            recovery_notice: None,
+            horizontal_viewport: workspace::HorizontalViewport::default(),
+            viewport_width,
+            scale_factor,
+            evaluation_mode: false,
+        }
+    }
+
+    #[test]
+    fn four_columns_keep_existing_no_overflow_geometry_with_shared_physical_edges() {
+        let state = geometry_fixture(4, 1200.0, 1.25);
+        let (geometry, viewport) = calculate_geometry(&state);
+        assert!(!viewport.overflow);
+        assert_eq!(viewport.content_width, 1200.0);
+        assert_eq!(geometry.len(), 4);
+        assert_eq!(geometry[0].x, 0.0);
+        assert_eq!(geometry[0].width, geometry[1].x);
+        assert_eq!(geometry[1].x + geometry[1].width, geometry[2].x);
+        assert_eq!(geometry[2].x + geometry[2].width, geometry[3].x);
+        assert!(geometry.iter().all(|item| item.visible));
+    }
+
+    #[test]
+    fn eight_view_evaluation_has_bounded_virtual_extent_and_scroll_does_not_select() {
+        let mut state = geometry_fixture(8, 1200.0, 1.5);
+        state.evaluation_mode = true;
+        let (geometry, viewport) = calculate_geometry(&state);
+        assert!(viewport.overflow);
+        assert_eq!(geometry.len(), 8);
+        assert!(
+            geometry
+                .iter()
+                .all(|item| item.visible && item.width >= MIN_COLUMN_WIDTH)
+        );
+        for adjacent in geometry.windows(2) {
+            assert_eq!(adjacent[0].x + adjacent[0].width, adjacent[1].x);
+        }
+        let selected = state.selected_id.clone();
+        set_viewport_offset(&mut state, viewport.max_offset * 0.6);
+        let (_, moved) = calculate_geometry(&state);
+        assert!(moved.offset > 0.0);
+        assert_eq!(state.selected_id, selected);
+        assert!(state.horizontal_viewport.anchor_column_id.is_some());
+        set_viewport_offset(&mut state, 0.0);
+        assert_eq!(calculate_geometry(&state).1.offset, 0.0);
+    }
+
+    #[test]
+    fn four_unequal_columns_scroll_only_when_the_minimum_width_requires_it() {
+        let mut state = geometry_fixture(4, 1200.0, 1.5);
+        state.columns[0].width = 0.7;
+        for column in &mut state.columns[1..] {
+            column.width = 0.1;
+        }
+        let (geometry, viewport) = calculate_geometry(&state);
+        assert!(viewport.overflow);
+        assert_eq!(viewport.content_width, 1500.0);
+        assert!(geometry.iter().all(|item| item.width >= MIN_COLUMN_WIDTH));
+        let target = state.columns[3].id.clone();
+        state.selected_id = target.clone();
+        reveal_column(&mut state, &target);
+        let (revealed, _) = calculate_geometry(&state);
+        let last = revealed.iter().find(|item| item.id == target).unwrap();
+        assert!(last.x >= -0.5);
+        assert!(last.x + last.width <= viewport.viewport_width + 0.5);
+    }
+
+    #[test]
+    fn narrow_mode_keeps_selected_column_and_preserves_saved_anchor_for_restoration() {
+        let mut state = geometry_fixture(4, 1200.0, 1.0);
+        state.columns[0].width = 0.7;
+        for column in &mut state.columns[1..] {
+            column.width = 0.1;
+        }
+        state.horizontal_viewport.anchor_column_id = Some("column-3".into());
+        state.horizontal_viewport.intra_column_fraction = 0.4;
+        state.viewport_width = 800.0;
+        state.selected_id = "column-2".into();
+        let (narrow, viewport) = calculate_geometry(&state);
+        assert!(!viewport.overflow);
+        assert_eq!(narrow.iter().filter(|item| item.visible).count(), 1);
+        assert!(narrow[1].visible);
+        assert_eq!(
+            state.horizontal_viewport.anchor_column_id.as_deref(),
+            Some("column-3")
+        );
+        state.viewport_width = 1200.0;
+        let restored = calculate_geometry(&state).1;
+        assert!(restored.overflow);
+        assert!(restored.offset > 0.0);
     }
     #[test]
     fn external_urls_are_http_or_https_without_credentials_or_shell_origin() {

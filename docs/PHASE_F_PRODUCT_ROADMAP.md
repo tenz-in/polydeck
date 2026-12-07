@@ -1,12 +1,12 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.2A isolated runtime prototype review gate active 2026-12-07
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.2B source implementation review gate active 2026-12-07
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
 ## Objectives and boundaries
 
-Phase F turns the accepted PoC into a dependable Windows desktop product through six reviewable packages. Keep the current architecture and the shell-only privileged boundary. Use measured evidence before changing performance-sensitive code.
+Phase F turns the accepted PoC into a dependable Windows desktop product through seven reviewable packages. Keep the current architecture and the shell-only privileged boundary. Use measured evidence before changing performance-sensitive code.
 
 Do not introduce a backend, database, social platform APIs, scraping, dedicated publishing features, synchronization, Android dependencies, browser-extension infrastructure, or speculative cross-platform abstractions. RSS remains disabled and deferred unless the owner explicitly reprioritizes it. Android may be considered only after Windows completion and stabilization.
 
@@ -19,9 +19,10 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 3 | F4 — Extended multi-column workspace | More than four columns, overflow and horizontal navigation | Geometry, reorder, persistence, memory, CPU and lifecycle tests pass at the approved maximum |
 | Deferred | F3 — Persistent Reading Position | GitHub Issue #2; semantic continuity remains the goal | Resume only after separate owner reprioritization; all existing F3 evidence remains preserved |
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
-| 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
+| 6 | F6 — Feed Rewind (approved future exploration) | Explicit per-column bounded downward browsing aid | Separate technical/provider review and opt-in UX approval; no post harvesting or reading-state tracking |
+| 7 | F7 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. The owner approved conditional progression to F2 on 2026-12-07; this is development authorization, not a waiver or Full Technical GO. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3.1C's historical agent Edge/Chrome launch failures remain documented. The owner later executed all 11 synthetic Chromium scenarios successfully; F3.1D passed the core semantic restore scenario through WebView2 host-side CDP using a bundled fixture. F3.1E observed a Tauri callback/CDP origin disagreement before DOM access. F3.1F added sanitized origin comparison diagnostics, but its host run stopped before WebView window creation; the mismatch remains unexplained and the public-page test did not run. Official Bluesky source review found internal post identity, virtualized rows and cursor-paged feeds, but no stable public rendered-DOM contract. Provider permission for one local DOM-derived anchor remains uncertain; seek scoped clarification from Bluesky Support before an authenticated Following test or product integration. Reddit is deferred pending a clearly permitted approach. The owner explicitly deferred F3 on 2026-12-07 rather than rejecting it; all F3 feasibility evidence is retained, Issue #2 remains open, and no further F3 research is authorized at this time. F4 is now the active core product package; F5 remains separately scoped and F6 consumes prior-package results.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4.2B adds production horizontal geometry while keeping the production cap at four; eight columns are available only in an isolated evaluation mode. Physical interaction, restart persistence, resource and lifecycle gates remain pending. Alt+wheel remains unresolved. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7. Neither F6 nor F7 is implementation authorization in this F4.2B package.
 
 ## F1 — Product foundation and reliability
 
@@ -135,29 +136,29 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - No loss of workspace configuration on malformed state, migration or rapid navigation.
 - Clear documented behavior for unsupported sites and redirects.
 
-## F4 — Extended multi-column workspace (F4.1 architecture review gate)
+## F4 — Extended multi-column workspace (F4.2B functional review gate)
 
-**Current status:** F4 owner authorization is recorded. F4.1 documented edge clipping and failure of a parent-window wheel subclass to receive WebView2-consumed wheel input. F4.2A was authorized from `8c2de2a` and built an isolated four/eight-view native geometry prototype. Its runtime evidence supports a focused F4.2B proposal only; it does not change the production maximum, satisfy Alt+wheel, or pass settled resource/CPU/lifecycle criteria. See [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md), [F4.2A runtime prototype](evidence/f4/F4_2A_RUNTIME_PROTOTYPE.md), and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+**Current status:** F4.2B implementation is ready for review. Rust owns horizontal geometry and the shell controls the horizontal viewport. Four columns remain the production maximum; eight is a controlled evaluation mode requiring disposable roots. Unit tests and release build pass. Native UI visibility, physical scrollbar drag, DPI, persisted restart behavior, document-state retention, settled resource and process-family checks remain pending. See [F4.2B implementation report](evidence/f4/F4_2B_PRODUCTION_IMPLEMENTATION.md), [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md), [F4.2A runtime prototype](evidence/f4/F4_2A_RUNTIME_PROTOTYPE.md), and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
 
 ### F4.1 — Architecture and resource budget (review package complete)
 
-- Existing Rust-authoritative geometry supports relative widths, selection, focus, and the 900-logical-pixel narrow transition, but has no horizontal virtual extent or offset. Column capacity is four in runtime and schema validation.
+- Existing Rust-authoritative geometry supports relative widths, selection, focus, and the 900-logical-pixel narrow transition. F4.2B now adds a horizontal virtual extent and stable-column viewport anchor. Column capacity remains four in production runtime and schema validation.
 - Pinned Wry uses native child windows. A three-view local fixture confirmed native clipping at the outer left/right client edges and independent vertical scrolling. Host bounds must avoid overlap; CSS clipping cannot clip these native child surfaces.
 - The isolated F4.2A prototype used a Rust-owned horizontal offset and common rounded native geometry edges. Four and eight fixture views rendered and updated native bounds under aligned shell headers. Scroll and selection routes are distinct. Production code and schema remain unchanged.
 - Eight was the F4.2A evaluation ceiling, not an accepted product limit. Early family private-working-set samples are exploratory, not settled idle measurements; CPU deltas were unavailable. Alt+wheel remains pending because the pinned Tauri/Wry stack does not expose the documented WebView2 host input-processing option.
 - Direct release launch and one later debug launcher attempt did not expose a window or metrics; earlier interactive debug sessions did. This remains a launch reproducibility issue, not proof of a WebView geometry failure.
-- F4.2A is complete for owner review. F4.2B production implementation is not authorized until a separate approval.
+- The F4.2B release trace reached initial geometry and all eight local fixture content-ready markers, but the UI bridge did not expose a Polydeck window. Native visual alignment/drag and full process-family lifecycle are not verified. No settled resource conclusion is drawn.
 
 ### Work
 
 - Keep the current four-column production limit. Raising it requires settled four/eight resource and CPU comparison, the scoped Edge viewing-arrangement comparison, actual input/resize/DPI verification, persistent layout behavior and bounded shutdown evidence.
-- Add horizontal workspace overflow and the approved `Alt` + mouse-wheel horizontal navigation when overflow exists.
+- Add horizontal workspace overflow and keep the future `Alt` + mouse-wheel interaction pending until a safe, supported host route is demonstrated.
 - Preserve individual relative widths, reordering identity, independent navigation, profile assignment, focus mode, selected-column state and automatic narrow mode.
 - Use a bounded active/inactive WebView lifecycle. Avoid retaining an unbounded number of live WebViews.
 
 ### Exit criteria
 
-- The owner-approved maximum column count passes geometry, focus, input, reorder, resize, narrow-layout and workspace persistence tests.
+- The owner-approved maximum column count passes geometry, focus, input, reorder, resize, narrow-layout and workspace persistence tests. Until then, four remains the production cap.
 - Resource use remains within thresholds defined by the release criteria at the approved maximum; no extrapolation from four columns alone.
 - Shutdown and profile cleanup remain bounded after switching and closing large workspaces.
 
@@ -175,7 +176,21 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Security review covers URL matching, redirects, DNS/network behavior, local-file access, update integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 
-## F6 — Windows distribution and release readiness
+## F6 — Feed Rewind (approved future exploration; not authorized in F4.2B)
+
+The owner approved Feed Rewind as a future product package. This package is separate from GitHub Issue #2 and must not be conflated with persistent semantic reading-position restoration.
+
+### Product concept
+
+- Provide an explicit per-column trigger, with four selectable intensities: Soft, Medium, Strong and Extreme.
+- Use a bounded rapid downward-scroll action to let the website reveal older feed content when its own dynamic loading permits it.
+- Keep a clear cancel/stop action and prefer native user-input mechanisms.
+- Do not identify posts, inspect/extract feed content, store reading state, or claim exact recovery to a historic post. Do not add read/unread tracking.
+- Conduct a separate technical and provider-policy review before implementation. Any input-routing mechanism must preserve normal website scrolling and must not use page script injection, scraping, APIs, or security bypasses.
+
+**Status:** approved as roadmap scope only; no implementation authorized here.
+
+## F7 — Windows distribution and release readiness
 
 ### Work
 

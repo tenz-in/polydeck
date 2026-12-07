@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const CONFIG_VERSION: u32 = 3;
+pub const CONFIG_VERSION: u32 = 4;
 pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_COLUMNS: usize = 4;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -40,6 +40,24 @@ pub struct Workspace {
     pub name: String,
     pub columns: Vec<SavedColumn>,
     pub selected_id: String,
+    #[serde(default)]
+    pub horizontal_viewport: HorizontalViewport,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HorizontalViewport {
+    pub anchor_column_id: Option<String>,
+    pub intra_column_fraction: f64,
+}
+
+impl Default for HorizontalViewport {
+    fn default() -> Self {
+        Self {
+            anchor_column_id: None,
+            intra_column_fraction: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -140,6 +158,21 @@ impl Config {
             if !selected_found {
                 return Err("Selected column must belong to its workspace.".into());
             }
+            if workspace
+                .horizontal_viewport
+                .anchor_column_id
+                .as_ref()
+                .is_some_and(|id| !column_ids.contains(id))
+                || !workspace
+                    .horizontal_viewport
+                    .intra_column_fraction
+                    .is_finite()
+                || !(0.0..=1.0).contains(&workspace.horizontal_viewport.intra_column_fraction)
+            {
+                return Err(
+                    "Horizontal viewport anchor is outside its workspace or invalid.".into(),
+                );
+            }
             if (width_sum - 1.0).abs() > 0.01 {
                 return Err("Column widths must sum to one.".into());
             }
@@ -215,12 +248,26 @@ pub fn load(path: &Path) -> Result<Config, String> {
             }
         }
     }
-    if version == 1 || version == 2 {
-        value
-            .as_object_mut()
-            .expect("configuration object")
+    if version == 1 || version == 2 || version == 3 {
+        let object = value.as_object_mut().expect("configuration object");
+        object
             .entry("toolbarVisible")
             .or_insert(serde_json::Value::Bool(true));
+        if let Some(workspaces) = object
+            .get_mut("workspaces")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for workspace in workspaces {
+                if let Some(fields) = workspace.as_object_mut() {
+                    fields.entry("horizontalViewport").or_insert_with(|| {
+                        serde_json::json!({
+                            "anchorColumnId": null,
+                            "intraColumnFraction": 0.0
+                        })
+                    });
+                }
+            }
+        }
         value["formatVersion"] = serde_json::Value::from(CONFIG_VERSION);
     }
     let parsed = serde_json::from_value::<Config>(value)
@@ -317,6 +364,7 @@ mod tests {
                 name: "Personal".into(),
                 columns: vec![column],
                 selected_id: "col-1".into(),
+                horizontal_viewport: HorizontalViewport::default(),
             }],
             active_workspace_id: "ws-1".into(),
         }
@@ -346,6 +394,22 @@ mod tests {
         assert!(config.validate().is_err());
         let mut config = sample();
         config.workspaces[0].selected_id = "missing".into();
+        assert!(config.validate().is_err());
+    }
+    #[test]
+    fn validates_horizontal_viewport_anchor_against_workspace_columns() {
+        let mut config = sample();
+        config.workspaces[0].horizontal_viewport = HorizontalViewport {
+            anchor_column_id: Some("col-1".into()),
+            intra_column_fraction: 0.5,
+        };
+        assert!(config.validate().is_ok());
+        config.workspaces[0].horizontal_viewport.anchor_column_id = Some("missing".into());
+        assert!(config.validate().is_err());
+        config.workspaces[0].horizontal_viewport.anchor_column_id = Some("col-1".into());
+        config.workspaces[0]
+            .horizontal_viewport
+            .intra_column_fraction = f64::NAN;
         assert!(config.validate().is_err());
     }
     #[test]
@@ -381,6 +445,20 @@ mod tests {
         let migrated = load(&path).unwrap();
         assert_eq!(migrated.format_version, CONFIG_VERSION);
         assert!(migrated.toolbar_visible);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn migrates_version_three_with_default_horizontal_viewport() {
+        let path =
+            std::env::temp_dir().join(format!("polydeck-config-v3-{}.json", std::process::id()));
+        let json = r#"{"formatVersion":3,"theme":"dark","toolbarVisible":true,"activeWorkspaceId":"ws-1","workspaces":[{"id":"ws-1","name":"Personal","selectedId":"col-1","columns":[{"id":"col-1","title":"Home","url":"https://example.com/","width":1.0,"profileId":"generic","kind":"website","refreshMinutes":null}]}]}"#;
+        fs::write(&path, json).unwrap();
+        let migrated = load(&path).unwrap();
+        assert_eq!(migrated.format_version, CONFIG_VERSION);
+        assert_eq!(
+            migrated.workspaces[0].horizontal_viewport,
+            HorizontalViewport::default()
+        );
         let _ = fs::remove_file(path);
     }
     #[test]
