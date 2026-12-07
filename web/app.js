@@ -218,7 +218,16 @@ document.querySelector("#restore-toolbar").addEventListener("click", async () =>
   await updateLayout("set_toolbar_visibility", { visible: true }, "Workspace controls restored.");
 });
 const workspacePanel = document.querySelector("#workspace-panel");
-document.querySelector("#workspace-manager-button").addEventListener("click", () => openPanel(workspacePanel, document.querySelector("#workspace-name")));
+document.querySelector("#workspace-manager-button").addEventListener("click", async event => {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  try {
+    await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom });
+    event.currentTarget.focus();
+  } catch (error) {
+    announce(`Native workspace menu unavailable; using the expanded manager: ${String(error)}`);
+    await openPanel(workspacePanel, document.querySelector("#workspace-name"));
+  }
+});
 document.querySelector("#workspace-select").addEventListener("change", event => updateLayout("select_workspace", { id: event.target.value }, "Switched workspace; inactive native views were released."));
 document.querySelector("#workspace-create").addEventListener("click", async () => {
   const name = document.querySelector("#workspace-name").value.trim();
@@ -312,7 +321,16 @@ async function closeColumnMenus(except = null) {
 
 async function performColumnAction(action, id, value = null) {
   await closeColumnMenus();
-  if (action === "rename" || action === "url") { openColumnPanel(action, id); return; }
+  if (action === "rename" || action === "url") {
+    editMode = action;
+    editColumnId = id;
+    try { await invoke("open_edit_column_dialog", { id }); }
+    catch (error) {
+      announce(`Edit dialog unavailable; using the expanded form: ${String(error)}`);
+      openColumnPanel(action, id);
+    }
+    return;
+  }
   if (action === "external") { await invoke("open_external", { id }).then(() => announce("Opened in the default browser."), error => announce(`Could not open browser: ${String(error)}`)); return; }
   if (action === "article-back") { await updateLayout("back_to_feed", { id }, "Returned to feed; the reader position is preserved."); return; }
   if (action === "feed-refresh") { await invoke("refresh_feed", { id }).then(() => announce("Feed refreshed."), error => announce(`Feed refresh failed: ${String(error)}`)); return; }
@@ -506,6 +524,21 @@ window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
 window.__TAURI__.event.listen("native-column-menu-action", request => {
   const { columnId, action, value } = request.payload;
   performColumnAction(action, columnId, value ?? null);
+});
+window.__TAURI__.event.listen("native-workspace-menu-action", request => {
+  const { action } = request.payload;
+  if (action === "manage") openPanel(workspacePanel, document.querySelector("#workspace-name"));
+  else if (action === "add") document.querySelector("#add-column").click();
+  else if (action === "equalize") document.querySelector("#equalize-columns").click();
+  else if (action === "restore") document.querySelector("#restore-column").click();
+});
+window.__TAURI__.event.listen("edit-column-saved", request => {
+  render(request.payload);
+  announce("Column saved. Website views were retained.");
+});
+window.__TAURI__.event.listen("edit-dialog-error", request => {
+  announce(request.payload);
+  if (editColumnId) openColumnPanel(editMode, editColumnId);
 });
 window.__TAURI__.event.listen("rss-open-article", request => {
   invoke("open_article", { request: request.payload }).then(render).catch(error => announce(`Could not open article: ${String(error)}`));

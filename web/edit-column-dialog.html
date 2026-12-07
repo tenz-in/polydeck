@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Edit column — Polydeck+</title>
+    <link rel="stylesheet" href="./edit-column-dialog.css">
+    <script src="./edit-column-dialog.js" defer></script>
+  </head>
+  <body data-theme="system">
+    <main class="dialog" aria-labelledby="dialog-title">
+      <p class="eyebrow">COLUMN SETTINGS</p>
+      <h1 id="dialog-title">Edit column</h1>
+      <p class="intro">Changes apply to this column only. The website view stays in place until you save.</p>
+      <form id="edit-form">
+        <label for="column-title">Column title</label>
+        <input id="column-title" name="title" maxlength="48" autocomplete="off" required>
+        <label for="column-url">Website URL</label>
+        <input id="column-url" name="url" maxlength="2048" inputmode="url" autocomplete="url" required spellcheck="false">
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="cancel" class="button secondary" type="button">Cancel</button>
+          <button id="save" class="button primary" type="submit">Save changes</button>
+        </div>
+      </form>
+      <section id="initialization-error" class="initialization-error" role="alert" hidden>
+        <p>The column details could not be loaded. Your website view has not been changed.</p>
+        <button id="error-close" class="button secondary" type="button">Close</button>
+      </section>
+    </main>
+  </body>
+</html>

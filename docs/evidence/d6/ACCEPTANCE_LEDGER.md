@@ -106,7 +106,24 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F2.1-RUNTIME-03 | Correct anchor placement at window/monitor edges and display scaling | PASS — limited case; otherwise PENDING | At current 150% display scaling, right-edge menu flipped left and was fully visible. Other scales and multi-monitor movement remain pending. |
 | F2.1-REG-01 | Startup, shutdown, profile lock and existing column interaction smoke checks | PASS — disposable runtime; broader matrix PENDING | Final review build opened the four-view local fixture to native-ready in 7,698.9 ms; Alt+F4 normal shutdown released the family in 1,469 ms and temporary roots were cleaned. This is one diagnostic, not an F1 startup acceptance sample; the original 4,000 ms median remains unmet/outstanding. No owner profiles were opened. |
 | F2.1-FALLBACK-01 | Recoverable expanded-shell menu remains available if native menu invocation fails | PASS — source review | Existing `<details>` content and `set_shell_panel` expansion are retained as error fallback; it is not removed in this package. |
-| F2.1-GATE-01 | F2.1 representative menu owner review | PENDING OWNER REVIEW | Representative native menu is implemented and agent-runtime checked; other shell menus are not migrated. Do not begin F2.2 or F3 until owner review. |
+| F2.1-GATE-01 | F2.1 representative menu owner review | PASS — owner accepted | Owner confirmed the representative native column overflow menu works. Other menus were not thereby accepted or migrated. |
+
+## F2.2A — Native workspace overflow and representative Edit Column modal
+
+| ID | Acceptance criterion | Status | Evidence / notes |
+|---|---|---|---|
+| F2.2A-ARCH-01 | Compare Win32 dialogs, Tauri owned WebviewWindow and alternative supported menu primitives | PASS — documented | Combined Tauri `WebviewWindowBuilder` selected for one form; native Tauri/Muda menu retained for simple commands. See [F2.2A design and evidence](../f2/F2_2A_MODAL_DESIGN.md). |
+| F2.2A-DEADLOCK-01 | Window creation avoids pinned Tauri's synchronous-command/event-handler deadlock restriction | PASS — source/API design | Dialog is created only in an `async` command. Exact runtime behavior remains subject to repeated host test. |
+| F2.2A-SEC-01 | Bundled local route, separate exact-label capability, no remote-site capability expansion | PASS — source/config and tests | The dialog can read its title/URL DTO, signal readiness, save and close. External WebViews retain no dialog permissions. |
+| F2.2A-BUILD-01 | Current Windows release build includes dialog resources and capabilities | PASS — build | `target/f2_2a_build/release/polydeck-plus.exe`; bundled resource loading remains PENDING runtime. |
+| F2.2A-TOOLBAR-01 | Main toolbar overflow uses native menu without expanded shell geometry | PASS — implementation/source; runtime PENDING | Allowlisted actions: workspaces, add column, equalize, restore last closed column. Disposable launch ended before a window was exposed; no interaction attempted. |
+| F2.2A-DIALOG-01 | Edit Column dialog renders actual content and handles initialization failure | PENDING runtime | Hidden until the bundled page has data, theme, focus and successful readiness; 10-second timeout emits fallback notice and opens old shell form. No window appeared in the disposable agent-side launch. |
+| F2.2A-DIALOG-02 | Repeated open/close; Save, Cancel, Escape, native close, keyboard/mouse, focus return | PENDING runtime | Use disposable fixture only. Cancel does not call navigation; unchanged URL does not reload the site view. No dialog interaction occurred. |
+| F2.2A-GEOM-01 | Owner-centered dialog preserves workspace and native child-WebView geometry | PENDING runtime | Physical owner geometry and current monitor work-area bounds determine centered placement; geometry and reading-position behavior require host verification. |
+| F2.2A-DPI-01 | Correct position on current DPI/monitor and across supported scaling/multiple monitors | PENDING | Current display is 150%; alternate-DPI and multi-monitor movement remain open. |
+| F2.2A-LATENCY-01 | Record first and subsequent dialog-open latency | PENDING | Measure after each open trigger to first visible initialized dialog. |
+| F2.2A-REG-01 | Startup, shutdown, profiles, website columns, and shell-only security remain stable | INCONCLUSIVE runtime; source/test PASS | Disposable launch process exited before a window appeared, with no stdout/stderr; no cause established. Automated regression suite passes. See the one-shot owner check in [F2.2A evidence](../f2/F2_2A_MODAL_DESIGN.md). RSS remains disabled. |
+| F2.2A-GATE-01 | Owner review of representative modal and toolbar menu | PENDING OWNER REVIEW | Do not migrate other forms/menus or begin F3 until accepted. |
 
 ## F1 — Product foundation and reliability addendum
 
