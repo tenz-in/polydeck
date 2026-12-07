@@ -71,14 +71,14 @@ async function showAddColumn() {
   const selector = el("select", { id: "column-kind" });
   for (const [value, label] of [["bluesky", "Bluesky"], ["reddit", "Reddit"], ["website", "Website"]]) selector.append(el("option", { value }, label));
   const kindLabel = el("label", { for: "column-kind" }, "Starting point");
+  form.append(kindLabel, selector);
   const url = field(form, "column-url", "Website URL", defaults.url, "url", 2048); url.required = true; url.spellcheck = false;
   const title = field(form, "column-title", "Column title", defaults.title, "text", 48); title.required = true;
-  form.insertBefore(kindLabel, form.firstChild); form.insertBefore(selector, url.previousSibling);
   const profileLabel = el("label", { for: "profile-id" }, "Browser profile");
   const profile = el("select", { id: "profile-id" });
   profiles.forEach(item => profile.append(el("option", { value: item.id }, item.name)));
   profile.value = defaults.profileId;
-  form.insertBefore(profileLabel, url); form.insertBefore(profile, url);
+  form.append(profileLabel, profile);
   const note = el("p", { class: "intro compact-note" }, "Original website rendering; no platform API is used."); form.append(note);
   selector.addEventListener("change", async () => {
     try {
@@ -111,7 +111,7 @@ async function showWorkspaces() {
   const create = el("button", { class: "button primary", type: "button" }, "Create");
   const rename = el("button", { class: "button secondary", type: "button" }, "Rename");
   const duplicate = el("button", { class: "button secondary", type: "button" }, "Duplicate");
-  const remove = el("button", { class: "button danger", type: "button" }, "Delete…");
+  const remove = el("button", { id: "delete-workspace-trigger", class: "button danger", type: "button" }, "Delete…");
   row.append(selectButton, create, rename, duplicate, remove); form.append(row);
   const confirm = el("section", { class: "confirm-panel", role: "alertdialog", "aria-labelledby": "delete-title", hidden: "" });
   confirm.append(el("h2", { id: "delete-title" }, "Delete this workspace?"), el("p", {}, "Its local layout will be removed. Browser profiles and signed-in sessions are preserved."));
@@ -171,18 +171,18 @@ function showSettings() {
 async function showProfiles() {
   document.title = "Manage browser profiles — Polydeck+";
   const form = shellForm("Manage browser profiles", "Profiles keep separate website sessions. Renaming a profile preserves its ID and stored session. Profiles are never removed from this screen.", "BROWSER PROFILES");
-  const list = el("div", { class: "profile-list", role: "listbox", "aria-label": "Browser profiles" });
+  const list = el("div", { class: "profile-list", role: "group", "aria-label": "Browser profiles" });
   const selectedName = field(form, "profile-name", "Profile name", "", "text", 40);
   const createName = field(form, "new-profile-name", "Create a separate session", "", "text", 40);
   const add = el("button", { class: "button primary", type: "button" }, "Create profile");
   const rename = el("button", { class: "button secondary", type: "button" }, "Rename selected");
   const rows = [];
   profiles.forEach(item => {
-    const button = el("button", { type: "button", class: "profile-row", role: "option", "aria-selected": "false" });
+    const button = el("button", { type: "button", class: "profile-row", "aria-pressed": "false" });
     button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session"));
     button.addEventListener("click", () => {
       selectedProfile = item; selectedName.value = item.name;
-      rows.forEach(row => row.setAttribute("aria-selected", String(row === button)));
+      rows.forEach(row => row.setAttribute("aria-pressed", String(row === button)));
       rename.disabled = !item.id.startsWith("custom-");
     });
     rows.push(button); list.append(button);
@@ -193,9 +193,9 @@ async function showProfiles() {
   rename.disabled = true;
   async function reloadProfiles(next, keepId = null) {
     profiles = next; selectedProfile = null; list.replaceChildren();
-    const choose = (item, button) => { selectedProfile = item; selectedName.value = item.name; rows.forEach(row => row.setAttribute("aria-selected", String(row === button))); rename.disabled = !item.id.startsWith("custom-"); };
+    const choose = (item, button) => { selectedProfile = item; selectedName.value = item.name; rows.forEach(row => row.setAttribute("aria-pressed", String(row === button))); rename.disabled = !item.id.startsWith("custom-"); };
     rows.splice(0);
-    profiles.forEach(item => { const button = el("button", { type: "button", class: "profile-row", role: "option", "aria-selected": "false" }); button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session")); button.addEventListener("click", () => choose(item, button)); rows.push(button); list.append(button); if (item.id === keepId) choose(item, button); });
+    profiles.forEach(item => { const button = el("button", { type: "button", class: "profile-row", "aria-pressed": "false" }); button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session")); button.addEventListener("click", () => choose(item, button)); rows.push(button); list.append(button); if (item.id === keepId) choose(item, button); });
   }
   add.addEventListener("click", async () => { error.hidden = true; add.disabled = true; try { const next = await invoke("create_app_dialog_profile", { name: createName.value.trim() }); createName.value = ""; await reloadProfiles(next, next.at(-1)?.id); } catch (failure) { showError(failure); } finally { add.disabled = false; } });
   rename.addEventListener("click", async () => { if (!selectedProfile) return; error.hidden = true; try { const next = await invoke("rename_app_dialog_profile", { id: selectedProfile.id, name: selectedName.value.trim() }); await reloadProfiles(next, selectedProfile.id); } catch (failure) { showError(failure); } });
@@ -203,7 +203,18 @@ async function showProfiles() {
   createName.focus();
 }
 
-document.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); closeDialog(); } });
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  const confirmation = document.querySelector(".confirm-panel:not([hidden])");
+  if (confirmation) {
+    event.preventDefault();
+    confirmation.hidden = true;
+    document.querySelector("#delete-workspace-trigger")?.focus();
+    return;
+  }
+  event.preventDefault();
+  closeDialog();
+});
 document.querySelector("#error-close").addEventListener("click", closeDialog);
 
 async function initialize() {

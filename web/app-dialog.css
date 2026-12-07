@@ -1,8 +1,8 @@
 html, body { overflow: auto; }
 body { background: var(--canvas); }
 .app-dialog { min-height: 100%; padding: 25px 28px 22px; background: var(--surface); }
-.app-dialog .intro { margin-bottom: 16px; }
-.app-dialog form { gap: 6px; }
+.app-dialog .intro { margin-bottom: 20px; }
+.app-dialog form { gap: 7px; }
 .app-dialog select { width: 100%; min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); }
 .app-dialog select:focus-visible { outline: var(--focus); outline-offset: 1px; }
 .app-dialog .compact-note { margin: 6px 0 0; font-size: 12px; }
@@ -20,7 +20,8 @@ body[data-theme="dark"] .app-dialog .danger { color: #ffaaa3; border-color: #874
 .app-dialog .confirm-panel p { margin: 0; color: var(--muted); line-height: 1.45; }
 .app-dialog .profile-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; margin: 8px 0 10px; }
 .app-dialog .profile-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); text-align: left; }
-.app-dialog .profile-row:hover, .app-dialog .profile-row[aria-selected="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.app-dialog .profile-row:hover, .app-dialog .profile-row[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.app-dialog .profile-row[aria-pressed="true"] { box-shadow: inset 3px 0 var(--accent); }
 .app-dialog .profile-name { font-weight: 650; }
 .app-dialog .profile-detail { color: var(--muted); font-size: 11px; }
 .app-dialog #form-error:not([hidden]) { display: block; margin: 10px 0 0; }

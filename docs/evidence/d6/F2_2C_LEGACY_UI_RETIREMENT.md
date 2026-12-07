@@ -1,6 +1,6 @@
 # F2.2C — Legacy UI Retirement and Native Interface Stabilization
 
-**Status: source correction and automated checks complete; native Windows runtime acceptance pending.**
+**Owner decision:** The owner tested the F2.2C release build and confirmed the reported regressions are resolved. F2.2C is **OWNER-ACCEPTED**. This does not change individually unverified native runtime criteria below.
 
 ## Runtime report and exact tested revision
 
@@ -66,4 +66,4 @@ In the disposable window: (1) open and dismiss workspace selection, then select 
 
 ## Gate
 
-The implementation removes the source-level dual UI paths and the code that displaces website columns. This is a **source-level correction**, not proof of native runtime acceptance. F2.2C remains at the owner review gate until the new build demonstrates working native menus/modals and stable geometry on an ordinary Windows host. No F2.3 or F3 work has started. Full Technical GO and Product GO remain outstanding.
+The implementation removes the source-level dual UI paths and the code that displaces website columns. The owner has accepted the corrected F2.2C release and confirms the reported regressions are resolved. Individual interaction, geometry, focus, startup/shutdown, profile and security rows remain pending unless separately verified; owner acceptance is not a blanket technical PASS. F2.3 is now authorized. F3 has not started. Full Technical GO and Product GO remain outstanding.

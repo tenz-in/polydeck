@@ -1530,10 +1530,10 @@ async fn open_app_dialog(
             .theme
             .clone();
         let (width, height, title) = match kind.as_str() {
-            "add-column" => (520.0, 560.0, "Add column — Polydeck+"),
-            "workspaces" => (560.0, 540.0, "Manage workspaces — Polydeck+"),
-            "profiles" => (560.0, 560.0, "Manage profiles — Polydeck+"),
-            _ => (480.0, 420.0, "Settings — Polydeck+"),
+            "add-column" => (520.0, 520.0, "Add column — Polydeck+"),
+            "workspaces" => (560.0, 460.0, "Manage workspaces — Polydeck+"),
+            "profiles" => (560.0, 520.0, "Manage profiles — Polydeck+"),
+            _ => (480.0, 390.0, "Settings — Polydeck+"),
         };
         let label = app_dialog_label(&kind).ok_or("Unknown dialog type.")?;
         let route = format!("app-dialog.html?kind={kind}&theme={theme}");

@@ -6,7 +6,9 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
 const script = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
+const dialogScript = fs.readFileSync(path.join(root, 'web/app-dialog.js'), 'utf8');
 const stylesheet = fs.readFileSync(path.join(root, 'web/style.css'), 'utf8');
+const dialogStylesheet = fs.readFileSync(path.join(root, 'web/app-dialog.css'), 'utf8');
 
 test('shell has no expanded legacy forms, panels, or custom column menus', () => {
   for (const legacyId of [
@@ -39,4 +41,17 @@ test('native menu entry points dispatch once to their approved UI primitive', ()
   assert.equal((script.match(/addEventListener\("click", async event => \{[\s\S]*?invoke\("open_workspace_menu"/g) || []).length, 2);
   assert.equal((script.match(/invoke\("open_app_dialog", \{ kind \}\)/g) || []).length, 1);
   assert.equal((script.match(/invoke\("open_column_menu"/g) || []).length, 1);
+});
+
+test('Add Column keeps Website URL label adjacent to its input', () => {
+  const addColumn = dialogScript.slice(dialogScript.indexOf('async function showAddColumn()'), dialogScript.indexOf('async function showWorkspaces()'));
+  assert.ok(addColumn.indexOf('field(form, "column-url", "Website URL"') < addColumn.indexOf('form.append(profileLabel, profile)'));
+  assert.doesNotMatch(addColumn, /insertBefore/);
+});
+
+test('profile choices remain native keyboard buttons and selection is announced', () => {
+  assert.match(dialogScript, /role: "group", "aria-label": "Browser profiles"/);
+  assert.match(dialogScript, /class: "profile-row", "aria-pressed": "false"/);
+  assert.match(dialogStylesheet, /\.profile-row\[aria-pressed="true"\]/);
+  assert.match(dialogScript, /if \(confirmation\)[\s\S]*?confirmation\.hidden = true;[\s\S]*?#delete-workspace-trigger/);
 });

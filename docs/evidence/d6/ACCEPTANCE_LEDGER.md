@@ -163,7 +163,23 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F2.2C-BUILD-01 | Current Windows release executable | PASS — build | `target/f2_2c_review_build/release/polydeck-plus.exe`; 14,291,968 bytes; SHA-256 `D1AB1D9247E3FA167D3C6A209C14D0545849B24B52FA0C04AF08D32C0DE896AE`. This is a release build, not runtime acceptance. |
 | F2.2C-RUNTIME-01 | All menus/modals render, act, dismiss, restore focus and can be reopened | PENDING — host runtime | Agent disposable launcher previously exited before native-ready and exposed no targetable fixture. Screenshots supplied by the owner are not stored because they contain personal feed content. |
 | F2.2C-RUNTIME-02 | Stable geometry, no legacy activation, no reload/reading-position loss, normal startup/shutdown | PENDING — host runtime | Source guarantees fixed shell geometry, but native runtime has not been verified on the current build. |
-| F2.2C-GATE-01 | F2.2C owner review | PENDING | Stop here. No F2.3 or F3 work started. |
+| F2.2C-GATE-01 | F2.2C owner review | OWNER-ACCEPTED | Owner tested the F2.2C release and confirmed the reported regressions are resolved. This acceptance does not convert individual pending runtime rows into PASS. |
+
+## F2.3 — Final UI/UX refinement
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F2.3-OWNER-01 | Record F2.2C owner acceptance | PASS — owner decision | Owner confirmed the workspace/modal overlap, native workspace selector fallback, and displaced geometry regressions are resolved on the F2.2C release. Individual technical runtime criteria remain as tracked above. |
+| F2.3-AUDIT-01 | Review five owned dialogs for hierarchy, spacing, associations, controls, themes, focus and errors | PASS — source review | Shared Edit Column design tokens and control styles retained. Concrete issues and fixes are listed in [F2.3 report](F2_3_UI_UX_REFINEMENT.md). Other individual runtime appearance/contrast cases remain pending. |
+| F2.3-ADD-01 | Website URL label is immediately above its URL input in Add Column | PASS — source / automated | Add Column fields now render in a simple sequential order: Starting point, Website URL+input, Column title+input, Browser profile+select. Node regression asserts the order. |
+| F2.3-ACCESS-01 | Profile selection and nested workspace deletion confirmation support predictable keyboard use | PASS — source / automated | Profile options use ordinary buttons with `aria-pressed`, not a custom listbox role without arrow-key behavior. Escape cancels the nested delete confirmation and returns focus to its trigger; otherwise Escape closes the owned dialog. Runtime remains pending. |
+| F2.3-SIZE-01 | Use content-appropriate initial dialog dimensions without removing access at display scaling | PASS — source / PENDING — runtime | Initial sizes adjusted: Add Column 520×520, Workspaces 560×460, Profiles 560×520, Settings 480×390 logical px; Edit Column remains 520×340. Web content remains scrollable for higher text scaling. Actual host fit/DPI checks remain pending. |
+| F2.3-CHROME-01 | Refine compact toolbar and column control hierarchy without changing approved design | PASS — review; no visual redesign | Existing compact dimensions, blue palette, hover/focus/disabled states and title tooltips are retained because source review found no concrete defect requiring change. Native menu rendering remains OS-controlled and runtime-pending. |
+| F2.3-REG-01 | Rust, web, syntax, formatting and diff regression checks | PASS — automated | `cargo test --locked --offline`: 30 application tests + 1 metrics test; focused Node suite: 6 passed; JS syntax and formatting checks pass. |
+| F2.3-RUNTIME-01 | Disposable Windows UI validation and screenshots | PENDING — agent runtime unavailable | One disposable launch via `d6_1_runtime_launcher` created isolated config/profile/cache/diagnostic roots and started PID 34204, but no Polydeck window appeared in `sky.list_apps`; the shutdown lifecycle trace contained only startup, stdout/stderr was empty, and the process was already gone when checked. No second speculative launch was attempted. No personal-profile UI was touched. |
+| F2.3-IMAGE-01 | Privacy-safe before/after screenshots of dialogs/toolbars in Light and Dark themes | PENDING | No targetable disposable UI was available to capture. Owner-provided screenshots are not reused because they show personal site content. |
+| F2.3-BUILD-01 | Current Windows release build | PASS — build | `target/f2_3_review_build/release/polydeck-plus.exe`; 14,291,968 bytes; SHA-256 `14186353F7BB3989893712B62E36A6FD8B91A0F5B31CF4CDEC0980D3B71909B3`. Runtime UI acceptance is separate and remains pending. |
+| F2.3-GATE-01 | F2.3 owner review | PENDING | Stop here. F3 remains unauthorized until explicit approval. |
 
 ## F1 — Product foundation and reliability addendum
 
