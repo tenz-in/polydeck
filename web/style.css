@@ -106,6 +106,10 @@ body.has-horizontal-overflow .shell { height: 82px; }
 #horizontal-position::-webkit-slider-thumb { width: var(--thumb-size, 34px); height: 8px; margin-top: -2.5px; appearance: none; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent-strong); }
 #horizontal-position::-moz-range-track { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 28%, transparent); }
 #horizontal-position::-moz-range-thumb { width: var(--thumb-size, 34px); height: 6px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent-strong); }
+.review-viewport-shortcuts { display: flex; align-items: center; gap: 2px; padding: 0 3px; }
+.review-viewport-shortcuts[hidden] { display: none; }
+.review-viewport-shortcuts button { min-width: 20px; height: 14px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; color: var(--muted); background: var(--surface); font: 10px/12px "Segoe UI", sans-serif; cursor: pointer; }
+.review-viewport-shortcuts button:hover, .review-viewport-shortcuts button:focus-visible { color: var(--text); border-color: var(--accent); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 body.toolbar-hidden .shell { height: 36px; background: transparent; }
 body.toolbar-hidden .workspace-bar, body.toolbar-hidden .column-bar, body.toolbar-hidden .workspace-horizontal-scroll { display: none; }

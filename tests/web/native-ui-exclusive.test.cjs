@@ -43,19 +43,25 @@ test('native menu entry points dispatch once to their approved UI primitive', ()
   assert.equal((script.match(/invoke\("open_column_menu"/g) || []).length, 1);
 });
 
-test('horizontal range keeps the dragged thumb and coalesces stale queued offsets', () => {
+test('horizontal range keeps the dragged thumb, traces input and coalesces stale queued offsets', () => {
   assert.doesNotMatch(script, /viewportQueue\s*=\s*Promise\.resolve/);
   assert.match(script, /let pendingViewportRequest = null/);
   assert.match(script, /pendingViewportRequest = \{[\s\S]*?persist: Boolean\(persist \|\| pendingViewportRequest\?\.persist\)/);
   assert.match(script, /if \(!viewportInteractionActive\) range\.value = String\(Math\.round\(viewport\.offset\)\)/);
-  assert.match(script, /invoke\("set_horizontal_viewport", request\)/);
+  assert.match(script, /invoke\("set_horizontal_viewport", \{[\s\S]*?offset: request\.offset,[\s\S]*?commandId: request\.commandId,[\s\S]*?source: request\.source,[\s\S]*?\}\)/);
+  assert.match(script, /traceReviewViewport\("pointerdown", event\)/);
+  assert.match(script, /traceReviewViewport\("command-error"/);
+  assert.match(script, /jumpWorkspaceViewport\(where\)/);
+  assert.match(html, /id="review-first"[\s\S]*?id="review-middle"[\s\S]*?id="review-last"/);
+  assert.match(script, /hasScrollableRange = Boolean\(viewport && viewport\.maxOffset > 0\.5 && viewport\.contentWidth > viewport\.viewportWidth\)/);
   assert.match(script, /native-workspace-menu-action[\s\S]*?action === "add"\) requestAddColumn\(\)/);
 });
 
-test('column capacity comes from Rust snapshot and evaluation cannot add remote pages', () => {
+test('review capacity comes from the Rust snapshot and allows the same Add Column path', () => {
   assert.match(script, /layout\.columnLimit/);
-  assert.match(script, /layout\.evaluationMode/);
-  assert.match(script, /The eight-view synthetic evaluation is fixed/);
+  assert.match(script, /layout\.reviewMode/);
+  assert.doesNotMatch(script, /layout\.evaluationMode|fixed synthetic evaluation/);
+  assert.match(dialogScript, /layout\.reviewMode[\s\S]*?https:\/\/tauri\.localhost\/site-probe\.html/);
   assert.doesNotMatch(script, /columns\.length\s*>=\s*4/);
 });
 

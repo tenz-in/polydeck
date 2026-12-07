@@ -67,11 +67,16 @@ async function showAddColumn() {
   document.querySelector("#dialog-intro").textContent = "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.";
   document.querySelector("#dialog-eyebrow").textContent = "NEW COLUMN";
   const form = shellForm("Add a column", "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.");
-  const defaults = await invoke("get_column_defaults", { kind: "bluesky" });
+  const nextReviewNumber = Math.max(0, ...layout.columns.map(column => Number(/^review-column-(\d+)$/.exec(column.id)?.[1] || 0))) + 1;
+  const defaults = layout.reviewMode
+    ? { url: "https://tauri.localhost/site-probe.html", title: `Synthetic fixture ${nextReviewNumber}/8`, profileId: "generic" }
+    : await invoke("get_column_defaults", { kind: "bluesky" });
   const selector = el("select", { id: "column-kind" });
   for (const [value, label] of [["bluesky", "Bluesky"], ["reddit", "Reddit"], ["website", "Website"]]) selector.append(el("option", { value }, label));
-  const kindLabel = el("label", { for: "column-kind" }, "Starting point");
-  form.append(kindLabel, selector);
+  if (!layout.reviewMode) {
+    const kindLabel = el("label", { for: "column-kind" }, "Starting point");
+    form.append(kindLabel, selector);
+  }
   const url = field(form, "column-url", "Website URL", defaults.url, "url", 2048); url.required = true; url.spellcheck = false;
   const title = field(form, "column-title", "Column title", defaults.title, "text", 48); title.required = true;
   const profileLabel = el("label", { for: "profile-id" }, "Browser profile");

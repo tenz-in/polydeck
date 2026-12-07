@@ -1,5 +1,5 @@
 const slot = window.__POLYDECK_SLOT__ || "site-a";
-const evaluationMatch = /^evaluation-column-(\d+)$/.exec(slot);
+const evaluationMatch = /^(?:evaluation|review)-column-(\d+)$/.exec(slot);
 const bootId = window.__POLYDECK_BOOT_ID__ || "unknown";
 const profile = window.__POLYDECK_PROFILE__ || (["site-a", "site-b"].includes(slot) ? "shared" : "isolated");
 const ownKey = `polydeck-d2-profile:${profile}:${slot}`;

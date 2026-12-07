@@ -14,9 +14,42 @@ let pendingViewportRequest = null;
 let viewportWorkerRunning = false;
 let viewportInteractionActive = false;
 let viewportReleaseRequested = false;
+let reviewTraceSequence = 0;
+let viewportCommandSequence = 0;
+let lastPointerTraceAt = 0;
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
+function traceReviewViewport(stage, event = null, source = "scrollbar", requestedOffset = null, errorCategory = null, commandId = null) {
+  if (!layout?.reviewMode) return;
+  const range = document.querySelector("#horizontal-position");
+  const bounds = range.getBoundingClientRect();
+  const count = layout.columns.length;
+  const headerIndices = [...new Set([0, Math.floor(count / 2), Math.max(0, count - 1)])];
+  const shellHeaders = headerIndices.flatMap(index => {
+    const column = layout.columns[index];
+    const header = column && columnBar.querySelector(`.column-header[data-id="${CSS.escape(column.id)}"]`);
+    if (!header) return [];
+    const rect = header.getBoundingClientRect();
+    return [{ index, x: rect.left, width: rect.width }];
+  });
+  invoke("record_review_horizontal_trace", { record: {
+    stage,
+    sequence: ++reviewTraceSequence,
+    commandId,
+    source,
+    pointerX: event && Number.isFinite(event.clientX) ? event.clientX : null,
+    pointerY: event && Number.isFinite(event.clientY) ? event.clientY : null,
+    trackLeft: bounds.left,
+    trackWidth: bounds.width,
+    rangeValue: Number(range.value),
+    rangeMax: Number(range.max),
+    requestedOffset: Number.isFinite(requestedOffset) ? requestedOffset : null,
+    trusted: event ? event.isTrusted : null,
+    errorCategory,
+    shellHeaders,
+  } }).catch(() => {});
+}
 function notifyUiFailure(message, surface) {
   announce(message);
   uiNotice.textContent = message;
@@ -75,11 +108,13 @@ function syncHorizontalControls() {
   const viewport = layout?.horizontalViewport;
   const bar = document.querySelector("#workspace-horizontal-scroll");
   const range = document.querySelector("#horizontal-position");
-  const active = Boolean(viewport?.overflow && !layout.focusedId && viewport.viewportWidth >= 900 && layout.toolbarVisible);
+  const hasScrollableRange = Boolean(viewport && viewport.maxOffset > 0.5 && viewport.contentWidth > viewport.viewportWidth);
+  const active = Boolean(hasScrollableRange && !layout.focusedId && viewport.viewportWidth >= 900 && layout.toolbarVisible);
   document.body.classList.toggle("has-horizontal-overflow", active);
   bar.hidden = !active;
   if (range && viewport) {
     range.max = String(Math.round(viewport.maxOffset));
+    range.disabled = !active;
     if (!viewportInteractionActive) range.value = String(Math.round(viewport.offset));
     const trackWidth = Math.max(1, range.clientWidth);
     range.style.setProperty("--thumb-size", `${Math.min(trackWidth, Math.max(32, trackWidth * viewport.viewportWidth / Math.max(viewport.contentWidth, viewport.viewportWidth)))}px`);
@@ -87,6 +122,8 @@ function syncHorizontalControls() {
   }
   document.querySelector("#horizontal-previous").disabled = !viewport || viewport.offset <= 0.5;
   document.querySelector("#horizontal-next").disabled = !viewport || viewport.offset >= viewport.maxOffset - 0.5;
+  const reviewShortcuts = document.querySelector("#review-viewport-shortcuts");
+  if (reviewShortcuts) reviewShortcuts.hidden = !layout?.reviewMode || !active;
 }
 
 function render(nextLayout) {
@@ -157,10 +194,10 @@ function render(nextLayout) {
   restoreColumn.title = atLimit ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})` : "Restore recently closed column";
   const addColumn = document.querySelector("#add-column");
   addColumn.disabled = false;
-  addColumn.title = layout.evaluationMode
-    ? "Add Column is disabled in the fixed synthetic evaluation"
-    : atLimit ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})` : "Add column";
-  addColumn.setAttribute("aria-disabled", String(layout.evaluationMode || atLimit));
+  addColumn.title = atLimit
+    ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})`
+    : layout.reviewMode ? `Add review column (${layout.columns.length}/${layout.columnLimit})` : "Add column";
+  addColumn.setAttribute("aria-disabled", String(atLimit));
   const restoreFocus = document.querySelector("#restore-focus");
   restoreFocus.hidden = !layout.focusedId;
   syncWidths();
@@ -202,10 +239,6 @@ document.querySelector("#workspace-select").addEventListener("click", async even
 
 async function requestAddColumn() {
   if (!layout) return;
-  if (layout.evaluationMode) {
-    announce("The eight-view synthetic evaluation is fixed; it cannot add website content.");
-    return;
-  }
   if (layout.columns.length >= layout.columnLimit) {
     announce(`This workspace has reached its ${layout.columnLimit}-column limit.`);
     return;
@@ -225,8 +258,26 @@ async function drainWorkspaceViewport() {
     while (pendingViewportRequest) {
       const request = pendingViewportRequest;
       pendingViewportRequest = null;
-      layout = await invoke("set_horizontal_viewport", request);
-      syncWidths();
+      traceReviewViewport("command-start", null, request.source, request.offset, null, request.commandId);
+      try {
+        layout = await invoke("set_horizontal_viewport", {
+          offset: request.offset,
+          persist: request.persist,
+          commandId: request.commandId,
+          source: request.source,
+        });
+        syncWidths();
+        traceReviewViewport("command-response", null, request.source, request.offset, null, request.commandId);
+      } catch (error) {
+        const message = String(error).toLowerCase();
+        const category = message.includes("permission") || message.includes("not allowed") ? "permission-denied"
+          : message.includes("unknown command") || message.includes("not found") ? "command-registration"
+          : message.includes("horizontal scrolling is unavailable") ? "command-rejected"
+          : message.includes("persist") || message.includes("configuration") ? "persistence-error"
+          : "invoke-error";
+        traceReviewViewport("command-error", null, request.source, request.offset, category, request.commandId);
+        throw error;
+      }
     }
   } catch (error) {
     pendingViewportRequest = null;
@@ -242,21 +293,33 @@ async function drainWorkspaceViewport() {
     }
   }
 }
-function moveWorkspaceViewport(offset, persist = true, finishInteraction = false) {
+function moveWorkspaceViewport(offset, persist = true, finishInteraction = false, source = "scrollbar") {
   if (!Number.isFinite(offset)) return;
+  traceReviewViewport(source === "direct" ? "direct-navigation" : "input", null, source, offset);
   pendingViewportRequest = {
     offset,
     persist: Boolean(persist || pendingViewportRequest?.persist),
+    source,
+    commandId: ++viewportCommandSequence,
   };
   if (finishInteraction) viewportReleaseRequested = true;
   void drainWorkspaceViewport();
 }
 const horizontalPosition = document.querySelector("#horizontal-position");
-horizontalPosition.addEventListener("pointerdown", () => { viewportInteractionActive = true; });
+horizontalPosition.addEventListener("pointerdown", event => { viewportInteractionActive = true; traceReviewViewport("pointerdown", event); });
+horizontalPosition.addEventListener("pointermove", event => {
+  const now = performance.now();
+  if (event.buttons && now - lastPointerTraceAt >= 60) {
+    lastPointerTraceAt = now;
+    traceReviewViewport("pointermove", event);
+  }
+});
 horizontalPosition.addEventListener("pointercancel", event => {
+  traceReviewViewport("pointercancel", event);
   moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
 });
 horizontalPosition.addEventListener("pointerup", event => {
+  traceReviewViewport("pointerup", event);
   moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
 });
 horizontalPosition.addEventListener("keydown", event => {
@@ -270,11 +333,22 @@ horizontalPosition.addEventListener("keyup", event => {
   }
 });
 horizontalPosition.addEventListener("input", event => {
+  traceReviewViewport("input", event, "scrollbar", Number(event.currentTarget.value));
   moveWorkspaceViewport(Number(event.currentTarget.value), false);
 });
 horizontalPosition.addEventListener("change", event => {
+  traceReviewViewport("change", event, "scrollbar", Number(event.currentTarget.value));
   moveWorkspaceViewport(Number(event.currentTarget.value), true, true);
 });
+function jumpWorkspaceViewport(where) {
+  const viewport = layout?.horizontalViewport;
+  if (!viewport || viewport.maxOffset <= 0) return;
+  const offset = where === "first" ? 0 : where === "last" ? viewport.maxOffset : viewport.maxOffset / 2;
+  moveWorkspaceViewport(offset, true, true, "direct");
+}
+document.querySelector("#review-first").addEventListener("click", () => jumpWorkspaceViewport("first"));
+document.querySelector("#review-middle").addEventListener("click", () => jumpWorkspaceViewport("middle"));
+document.querySelector("#review-last").addEventListener("click", () => jumpWorkspaceViewport("last"));
 document.querySelector("#horizontal-previous").addEventListener("click", () => {
   const viewport = layout.horizontalViewport;
   moveWorkspaceViewport(Math.max(0, viewport.offset - Math.max(160, viewport.viewportWidth * .8)));

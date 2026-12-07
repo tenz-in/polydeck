@@ -353,6 +353,21 @@ fn view(window: &Window, label: &str) -> Result<Webview, String> {
         .ok_or_else(|| "Native view is unavailable.".into())
 }
 
+/// Read back physical child-WebView bounds after a geometry update. Kept at
+/// the compatibility boundary so diagnostics compare requested and applied
+/// native geometry without reaching into WebView2 internals.
+pub fn applied_bounds(
+    window: &Window,
+    label: &str,
+) -> Result<Option<(i32, i32, u32, u32)>, String> {
+    let Some(webview) = window.get_webview(label) else {
+        return Ok(None);
+    };
+    let position = webview.position().map_err(|error| error.to_string())?;
+    let size = webview.size().map_err(|error| error.to_string())?;
+    Ok(Some((position.x, position.y, size.width, size.height)))
+}
+
 pub fn set_bounds(window: &Window, label: &str, bounds: Rect) -> tauri::Result<()> {
     if let Some(webview) = window.get_webview(label) {
         webview.set_bounds(bounds)?;

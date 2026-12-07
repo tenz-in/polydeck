@@ -13,6 +13,14 @@ use url::Url;
 pub const CONFIG_VERSION: u32 = 4;
 pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_COLUMNS: usize = 4;
+pub const REVIEW_MAX_COLUMNS: usize = 8;
+pub const fn column_limit(review_mode: bool) -> usize {
+    if review_mode {
+        REVIEW_MAX_COLUMNS
+    } else {
+        MAX_COLUMNS
+    }
+}
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -77,6 +85,12 @@ fn default_toolbar_visible() -> bool {
 
 impl Config {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_with_column_limit(MAX_COLUMNS)
+    }
+
+    /// Validate a configuration against an explicitly selected runtime cap.
+    /// Ordinary product callers keep using `validate` and remain capped at four.
+    pub fn validate_with_column_limit(&self, column_limit: usize) -> Result<(), String> {
         if self.format_version != CONFIG_VERSION {
             return Err("Unsupported workspace configuration version.".into());
         }
@@ -95,8 +109,10 @@ impl Config {
             if workspace.name.trim().is_empty() || workspace.name.chars().count() > 48 {
                 return Err("Workspace names must contain 1–48 characters.".into());
             }
-            if workspace.columns.is_empty() || workspace.columns.len() > MAX_COLUMNS {
-                return Err("Each workspace must contain one to four columns.".into());
+            if workspace.columns.is_empty() || workspace.columns.len() > column_limit {
+                return Err(format!(
+                    "Each workspace must contain one to {column_limit} columns."
+                ));
             }
             let mut column_ids = HashSet::new();
             let mut width_sum = 0.0;
@@ -211,6 +227,10 @@ pub fn config_path() -> Result<PathBuf, String> {
 }
 
 pub fn load(path: &Path) -> Result<Config, String> {
+    load_with_column_limit(path, MAX_COLUMNS)
+}
+
+pub fn load_with_column_limit(path: &Path, column_limit: usize) -> Result<Config, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -272,7 +292,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
     }
     let parsed = serde_json::from_value::<Config>(value)
         .map_err(|error| format!("Workspace configuration is malformed: {error}"))?;
-    parsed.validate()?;
+    parsed.validate_with_column_limit(column_limit)?;
     Ok(parsed)
 }
 
@@ -291,7 +311,15 @@ pub fn preserve_corrupt(path: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
-    config.validate()?;
+    save_with_column_limit(path, config, MAX_COLUMNS)
+}
+
+pub fn save_with_column_limit(
+    path: &Path,
+    config: &Config,
+    column_limit: usize,
+) -> Result<(), String> {
+    config.validate_with_column_limit(column_limit)?;
     let parent = path
         .parent()
         .ok_or_else(|| "Workspace configuration path has no parent.".to_owned())?;
@@ -395,6 +423,31 @@ mod tests {
         let mut config = sample();
         config.workspaces[0].selected_id = "missing".into();
         assert!(config.validate().is_err());
+    }
+    #[test]
+    fn review_limit_persists_eight_columns_without_raising_product_limit() {
+        let mut config = sample();
+        let base = config.workspaces[0].columns[0].clone();
+        config.workspaces[0].columns = (0..8)
+            .map(|index| SavedColumn {
+                id: format!("col-{}", index + 1),
+                title: format!("Synthetic fixture {}", index + 1),
+                width: 0.125,
+                ..base.clone()
+            })
+            .collect();
+        config.workspaces[0].selected_id = "col-1".into();
+        assert!(config.validate().is_err());
+        assert!(config.validate_with_column_limit(8).is_ok());
+
+        let path = std::env::temp_dir().join(format!(
+            "polydeck-review-config-{}/workspaces.json",
+            std::process::id()
+        ));
+        save_with_column_limit(&path, &config, 8).unwrap();
+        assert_eq!(load_with_column_limit(&path, 8).unwrap(), config);
+        assert!(load(&path).is_err());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
     }
     #[test]
     fn validates_horizontal_viewport_anchor_against_workspace_columns() {

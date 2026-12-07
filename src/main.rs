@@ -21,7 +21,6 @@ use tauri::{
 };
 use url::Url;
 
-const MAX_COLUMNS: usize = 4;
 // D5 remains conditionally accepted; D6 must clear helper/security/lifecycle gates first.
 const RSS_ORDINARY_USE_ENABLED: bool = false;
 const SHELL_HEIGHT: f64 = 68.0;
@@ -69,7 +68,7 @@ struct LayoutSnapshot {
     recovery_notice: Option<String>,
     column_geometry: Vec<ColumnGeometry>,
     horizontal_viewport: HorizontalViewportSnapshot,
-    evaluation_mode: bool,
+    review_mode: bool,
     column_limit: usize,
     can_add_column: bool,
 }
@@ -121,7 +120,7 @@ struct LayoutState {
     horizontal_viewport: workspace::HorizontalViewport,
     viewport_width: f64,
     scale_factor: f64,
-    evaluation_mode: bool,
+    review_mode: bool,
 }
 
 fn snapshot(state: &LayoutState) -> LayoutSnapshot {
@@ -139,22 +138,22 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         recovery_notice: state.recovery_notice.clone(),
         column_geometry,
         horizontal_viewport,
-        evaluation_mode: state.evaluation_mode,
+        review_mode: state.review_mode,
         column_limit: column_limit(state),
         can_add_column: can_add_columns(state),
     }
 }
 
 fn column_limit(state: &LayoutState) -> usize {
-    if state.evaluation_mode {
-        8
-    } else {
-        MAX_COLUMNS
-    }
+    workspace::column_limit(state.review_mode)
+}
+
+fn column_limit_for_mode(review_mode: bool) -> usize {
+    workspace::column_limit(review_mode)
 }
 
 fn can_add_columns(state: &LayoutState) -> bool {
-    !state.evaluation_mode && state.columns.len() < column_limit(state)
+    state.columns.len() < column_limit(state)
 }
 
 fn calculate_geometry(state: &LayoutState) -> (Vec<ColumnGeometry>, HorizontalViewportSnapshot) {
@@ -185,15 +184,15 @@ fn calculate_geometry(state: &LayoutState) -> (Vec<ColumnGeometry>, HorizontalVi
     }
 
     let total: f64 = state.columns.iter().map(|column| column.width).sum();
-    let virtual_base =
-        viewport_width * (state.columns.len().max(MAX_COLUMNS) as f64 / MAX_COLUMNS as f64);
+    let virtual_base = viewport_width
+        * (state.columns.len().max(workspace::MAX_COLUMNS) as f64 / workspace::MAX_COLUMNS as f64);
     let desired = state
         .columns
         .iter()
         .map(|column| virtual_base * column.width / total.max(f64::EPSILON))
         .collect::<Vec<_>>();
-    let enforce_minimum =
-        state.columns.len() > MAX_COLUMNS || desired.iter().any(|width| *width < MIN_COLUMN_WIDTH);
+    let enforce_minimum = state.columns.len() > workspace::MAX_COLUMNS
+        || desired.iter().any(|width| *width < MIN_COLUMN_WIDTH);
     let widths = desired
         .iter()
         .map(|width| {
@@ -303,26 +302,290 @@ fn set_horizontal_viewport(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     offset: f64,
     persist: Option<bool>,
+    command_id: Option<u64>,
+    source: Option<String>,
 ) -> Result<LayoutSnapshot, String> {
     if !offset.is_finite() {
         return Err("Horizontal position must be finite.".into());
     }
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if !matches!(source.as_deref(), None | Some("scrollbar") | Some("direct")) {
+        return Err("Invalid horizontal navigation source.".into());
+    }
+    if let (Ok(physical), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+        state.viewport_width = physical.to_logical::<f64>(scale).width.max(1.0);
+        state.scale_factor = scale;
+    }
     if state.focused_id.is_some() || state.viewport_width < NARROW_WIDTH {
         return Err("Horizontal scrolling is unavailable in focus or narrow mode.".into());
     }
+    let requested = offset;
     set_viewport_offset(&mut state, offset);
+    let (geometry, viewport) = calculate_geometry(&state);
+    append_review_horizontal_native_trace(
+        &window,
+        &state,
+        "rust-command-accepted",
+        requested,
+        command_id.unwrap_or(0),
+        source.as_deref().unwrap_or("scrollbar"),
+        &geometry,
+        &viewport,
+    );
     if persist.unwrap_or(true) {
         persist_state(&mut state)?;
     }
-    apply_layout(&window, &state).map_err(|error| error.to_string())?;
+    if let Err(error) = apply_layout(&window, &state) {
+        append_review_horizontal_native_trace(
+            &window,
+            &state,
+            "native-apply-error",
+            requested,
+            command_id.unwrap_or(0),
+            source.as_deref().unwrap_or("scrollbar"),
+            &geometry,
+            &viewport,
+        );
+        return Err(error.to_string());
+    }
+    append_review_horizontal_native_trace(
+        &window,
+        &state,
+        "native-bounds-applied",
+        requested,
+        command_id.unwrap_or(0),
+        source.as_deref().unwrap_or("scrollbar"),
+        &geometry,
+        &viewport,
+    );
     Ok(snapshot(&state))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewHorizontalTrace {
+    stage: String,
+    sequence: u64,
+    command_id: Option<u64>,
+    pointer_x: Option<f64>,
+    pointer_y: Option<f64>,
+    track_left: Option<f64>,
+    track_width: Option<f64>,
+    range_value: Option<f64>,
+    range_max: Option<f64>,
+    requested_offset: Option<f64>,
+    trusted: Option<bool>,
+    error_category: Option<String>,
+    source: Option<String>,
+    #[serde(default)]
+    shell_headers: Vec<ReviewHeaderTrace>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewHeaderTrace {
+    index: usize,
+    x: f64,
+    width: f64,
+}
+
+#[tauri::command]
+fn record_review_horizontal_trace(
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    record: ReviewHorizontalTrace,
+) -> Result<(), String> {
+    let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if !state.review_mode {
+        return Err("Review diagnostics are available only in the isolated review build.".into());
+    }
+    const STAGES: &[&str] = &[
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+        "pointercancel",
+        "input",
+        "change",
+        "command-start",
+        "command-response",
+        "command-error",
+        "command-rejected",
+        "direct-navigation",
+    ];
+    if !STAGES.contains(&record.stage.as_str())
+        || !matches!(
+            record.source.as_deref(),
+            None | Some("scrollbar") | Some("direct")
+        )
+        || !matches!(
+            record.error_category.as_deref(),
+            None | Some("invoke-error")
+                | Some("permission-denied")
+                | Some("command-registration")
+                | Some("command-rejected")
+                | Some("native-apply-error")
+                | Some("persistence-error")
+        )
+        || record.shell_headers.len() > 3
+        || record.shell_headers.iter().any(|header| {
+            header.index >= 8
+                || !header.x.is_finite()
+                || !header.width.is_finite()
+                || header.x.abs() > 1_000_000.0
+                || !(0.0..=1_000_000.0).contains(&header.width)
+        })
+    {
+        return Err("Invalid review diagnostic event.".into());
+    }
+    for value in [
+        record.pointer_x,
+        record.pointer_y,
+        record.track_left,
+        record.track_width,
+        record.range_value,
+        record.range_max,
+        record.requested_offset,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !value.is_finite() || value.abs() > 1_000_000.0 {
+            return Err("Review diagnostic values must be finite and bounded.".into());
+        }
+    }
+    let (column_geometry, viewport) = calculate_geometry(&state);
+    let record = serde_json::json!({
+        "timeMs": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis(),
+        "stage": record.stage,
+        "sequence": record.sequence,
+        "commandId": record.command_id,
+        "source": record.source,
+        "pointerX": record.pointer_x,
+        "pointerY": record.pointer_y,
+        "trackLeft": record.track_left,
+        "trackWidth": record.track_width,
+        "rangeValue": record.range_value,
+        "rangeMax": record.range_max,
+        "requestedOffset": record.requested_offset,
+        "trustedPointerEvent": record.trusted,
+        "errorCategory": record.error_category,
+        "columnCount": state.columns.len(),
+        "selectedColumnIndex": state.columns.iter().position(|column| column.id == state.selected_id),
+        "viewportWidth": viewport.viewport_width,
+        "contentWidth": viewport.content_width,
+        "currentOffset": viewport.offset,
+        "maximumOffset": viewport.max_offset,
+        "scaleFactor": state.scale_factor,
+        "headers": edge_geometry(&column_geometry),
+        "shellHeaders": record.shell_headers.iter().map(|header| serde_json::json!({
+            "index": header.index, "x": header.x, "width": header.width
+        })).collect::<Vec<_>>(),
+    });
+    append_review_horizontal_record(&state, record)
+}
+
+fn edge_geometry(geometry: &[ColumnGeometry]) -> serde_json::Value {
+    let indices = [0, geometry.len() / 2, geometry.len().saturating_sub(1)];
+    serde_json::Value::Array(
+        indices
+            .into_iter()
+            .filter_map(|index| geometry.get(index))
+            .map(|item| serde_json::json!({"x": item.x, "width": item.width, "visible": item.visible}))
+            .collect(),
+    )
+}
+
+fn append_review_horizontal_native_trace(
+    window: &Window,
+    state: &LayoutState,
+    stage: &str,
+    requested: f64,
+    command_id: u64,
+    source: &str,
+    geometry: &[ColumnGeometry],
+    viewport: &HorizontalViewportSnapshot,
+) {
+    if !state.review_mode {
+        return;
+    }
+    let indices = [
+        0,
+        state.columns.len() / 2,
+        state.columns.len().saturating_sub(1),
+    ];
+    let native = indices
+        .into_iter()
+        .filter_map(|index| state.columns.get(index).map(|column| (index, column)))
+        .map(|(index, column)| {
+            let bounds = native_views::applied_bounds(window, &column.view_label)
+                .ok()
+                .flatten();
+            let scale = state.scale_factor.max(0.25);
+            let expected = geometry.get(index);
+            serde_json::json!({
+                "index": index,
+                "expectedX": expected.map(|item| item.x),
+                "expectedWidth": expected.map(|item| item.width),
+                "actualX": bounds.map(|value| value.0 as f64 / scale),
+                "actualY": bounds.map(|value| value.1 as f64 / scale),
+                "actualWidth": bounds.map(|value| value.2 as f64 / scale),
+                "actualHeight": bounds.map(|value| value.3 as f64 / scale),
+            })
+        })
+        .collect::<Vec<_>>();
+    let record = serde_json::json!({
+        "timeMs": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis(),
+        "stage": stage,
+        "sequence": command_id,
+        "commandId": command_id,
+        "source": source,
+        "requestedOffset": requested,
+        "columnCount": state.columns.len(),
+        "selectedColumnIndex": state.columns.iter().position(|column| column.id == state.selected_id),
+        "viewportWidth": viewport.viewport_width,
+        "contentWidth": viewport.content_width,
+        "currentOffset": viewport.offset,
+        "maximumOffset": viewport.max_offset,
+        "scaleFactor": state.scale_factor,
+        "headers": edge_geometry(geometry),
+        "nativeViews": native,
+    });
+    let _ = append_review_horizontal_record(state, record);
+}
+
+fn append_review_horizontal_record(
+    state: &LayoutState,
+    record: serde_json::Value,
+) -> Result<(), String> {
+    if !state.review_mode {
+        return Ok(());
+    }
+    let Some(root) = diagnostics_root() else {
+        return Err("Review diagnostics root is unavailable.".into());
+    };
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let path = root.join("horizontal-interaction.jsonl");
+    if fs::metadata(&path)
+        .map(|meta| meta.len() > 524_288)
+        .unwrap_or(false)
+    {
+        let previous = root.join("horizontal-interaction.previous.jsonl");
+        let _ = fs::remove_file(&previous);
+        fs::rename(&path, previous).map_err(|error| error.to_string())?;
+    }
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_writer(&mut file, &record).map_err(|error| error.to_string())?;
+    file.write_all(b"\n").map_err(|error| error.to_string())
+}
+
 fn profile_root() -> Result<PathBuf, String> {
-    if evaluation_mode_enabled() {
+    if review_mode_enabled() {
         let root = argument_path(PROFILE_ROOT_ARG)
-            .ok_or("Eight-view evaluation requires an explicit disposable profile root.")?;
+            .ok_or("F4.2D review requires an explicit disposable profile root.")?;
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
     }
@@ -355,8 +618,9 @@ fn argument_path(flag: &str) -> Option<PathBuf> {
         .map(|pair| PathBuf::from(pair[1].clone()))
 }
 
-fn evaluation_mode_enabled() -> bool {
-    std::env::args().any(|arg| arg == "--phase-f4-eval-eight-columns")
+fn review_mode_enabled() -> bool {
+    std::env::args()
+        .any(|arg| arg == "--phase-f4-review-mode" || arg == "--phase-f4-eval-eight-columns")
 }
 
 fn is_external_profile_probe_binary() -> bool {
@@ -374,7 +638,7 @@ fn external_security_probe_enabled() -> bool {
 }
 
 fn external_profile_probe_enabled() -> bool {
-    !evaluation_mode_enabled()
+    !review_mode_enabled()
         && (std::env::args().any(|arg| arg == "--phase-c-external-profile-probe")
             || is_external_profile_probe_binary())
 }
@@ -460,6 +724,22 @@ fn validate_url(value: &str) -> Result<Url, String> {
         return Err("Only external HTTP(S) URLs without embedded credentials are allowed.".into());
     }
     Ok(url)
+}
+
+fn validate_column_url(value: &str, allow_local_fixture: bool) -> Result<String, String> {
+    if allow_local_fixture {
+        let candidate = if value.trim().contains("://") {
+            value.trim().to_owned()
+        } else {
+            format!("https://{}", value.trim())
+        };
+        if let Ok(url) = Url::parse(&candidate) {
+            if is_local_fixture(&url) && url.query().is_none() && url.fragment().is_none() {
+                return Ok(url.to_string());
+            }
+        }
+    }
+    validate_url(value).map(|url| url.to_string())
 }
 
 fn validate_rss_url(value: &str) -> Result<String, String> {
@@ -613,19 +893,18 @@ fn sync_active_workspace(state: &mut LayoutState) {
 
 fn persist_state(state: &mut LayoutState) -> Result<(), String> {
     sync_active_workspace(state);
-    if state.evaluation_mode {
-        return Ok(());
+    let config = workspace::Config {
+        format_version: workspace::CONFIG_VERSION,
+        theme: state.theme.clone(),
+        toolbar_visible: state.toolbar_visible,
+        workspaces: state.workspaces.clone(),
+        active_workspace_id: state.active_workspace_id.clone(),
+    };
+    if state.review_mode {
+        workspace::save_with_column_limit(&state.config_path, &config, column_limit(state))
+    } else {
+        workspace::save(&state.config_path, &config)
     }
-    workspace::save(
-        &state.config_path,
-        &workspace::Config {
-            format_version: workspace::CONFIG_VERSION,
-            theme: state.theme.clone(),
-            toolbar_visible: state.toolbar_visible,
-            workspaces: state.workspaces.clone(),
-            active_workspace_id: state.active_workspace_id.clone(),
-        },
-    )
 }
 
 fn runtime_columns(saved: &[workspace::SavedColumn], next_view_id: &mut u64) -> Vec<Column> {
@@ -689,7 +968,11 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
             size: LogicalSize::new(client.width, shell_height.min(client.height)).into(),
         },
     )?;
-    window.set_title("Polydeck+")?;
+    window.set_title(if state.review_mode {
+        "Polydeck+ — F4.2D Review"
+    } else {
+        "Polydeck+"
+    })?;
     let area_height = (client.height - shell_height).max(1.0);
     for (column, geometry) in state.columns.iter().zip(geometries) {
         let visible = geometry.visible;
@@ -758,6 +1041,23 @@ fn new_column_state(
         rss_generation: 0,
         view_label,
     }
+}
+
+fn next_review_column_id(state: &LayoutState) -> String {
+    let highest = state
+        .columns
+        .iter()
+        .chain(state.closed_columns.iter())
+        .filter_map(|column| {
+            column
+                .id
+                .strip_prefix("review-column-")?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0);
+    format!("review-column-{}", highest.saturating_add(1))
 }
 
 fn new_rss_column_state(state: &mut LayoutState, url: String, title: String, width: f64) -> Column {
@@ -852,8 +1152,8 @@ fn rss_cache_root() -> Result<PathBuf, String> {
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         return Ok(root);
     }
-    if evaluation_mode_enabled() {
-        return Err("Eight-view evaluation requires an explicit disposable RSS cache root.".into());
+    if review_mode_enabled() {
+        return Err("F4.2D review requires an explicit disposable RSS cache root.".into());
     }
     let root = std::env::var_os("LOCALAPPDATA").ok_or("Windows LOCALAPPDATA is unavailable.")?;
     Ok(PathBuf::from(root)
@@ -862,7 +1162,7 @@ fn rss_cache_root() -> Result<PathBuf, String> {
         .join("rss"))
 }
 
-fn validate_fresh_evaluation_roots() -> Result<(), String> {
+fn validate_review_roots() -> Result<(), String> {
     let paths = [
         "--phase-d-test-config-root",
         PROFILE_ROOT_ARG,
@@ -872,12 +1172,41 @@ fn validate_fresh_evaluation_roots() -> Result<(), String> {
     .into_iter()
     .map(|flag| argument_path(flag).ok_or_else(|| format!("missing {flag}")))
     .collect::<Result<Vec<_>, _>>()?;
-    validate_evaluation_root_paths(&paths)
+    validate_review_root_paths(&paths)
 }
 
-fn validate_evaluation_root_paths(paths: &[PathBuf]) -> Result<(), String> {
+fn validate_review_root_paths(paths: &[PathBuf]) -> Result<(), String> {
     if paths.len() != 4 {
         return Err("exactly four independent disposable roots are required".into());
+    }
+    let expected_names = ["config", "profiles", "rss-cache", "diagnostics"];
+    let parents = paths
+        .iter()
+        .map(|path| path.parent().ok_or("review root has no parent".to_owned()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let normalized_parent = |path: &std::path::Path| {
+        let value = if path.exists() {
+            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        } else {
+            path.to_path_buf()
+        };
+        value
+            .to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    if paths.iter().zip(expected_names).any(|(path, expected)| {
+        path.file_name()
+            .is_none_or(|name| !name.to_string_lossy().eq_ignore_ascii_case(expected))
+    }) || parents
+        .iter()
+        .any(|path| normalized_parent(path) != normalized_parent(parents[0]))
+        || !parents[0]
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("run-"))
+    {
+        return Err("Review roots must be sibling config, profiles, rss-cache, and diagnostics folders inside a unique run-* directory.".into());
     }
     let normalized = paths
         .iter()
@@ -906,6 +1235,7 @@ fn validate_evaluation_root_paths(paths: &[PathBuf]) -> Result<(), String> {
             }
         }
     }
+    let mut has_existing_data = false;
     for (flag, path) in [
         "--phase-d-test-config-root",
         PROFILE_ROOT_ARG,
@@ -925,16 +1255,56 @@ fn validate_evaluation_root_paths(paths: &[PathBuf]) -> Result<(), String> {
             ));
         }
         if path.exists() {
-            let mut entries = fs::read_dir(&path).map_err(|error| format!("{flag}: {error}"))?;
-            if entries.next().is_some() {
-                return Err(format!("{flag} must be a fresh empty directory"));
+            let mut entries = fs::read_dir(path).map_err(|error| format!("{flag}: {error}"))?;
+            has_existing_data |= entries.next().is_some();
+        }
+    }
+    if has_existing_data {
+        let manifest_path = paths[3].join("review-run.json");
+        let bytes = fs::read(&manifest_path).map_err(|_| {
+            "Non-empty review roots are accepted only when they match a previous F4.2D review run. Use a fresh unique root set.".to_owned()
+        })?;
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| {
+            "The previous review-root binding is malformed. Use fresh roots.".to_owned()
+        })?;
+        if manifest.get("mode").and_then(serde_json::Value::as_str)
+            != Some("editable-eight-column-review")
+        {
+            return Err(
+                "Existing roots are not bound to an F4.2D review run. Use fresh roots.".into(),
+            );
+        }
+        let stored = manifest
+            .get("effectiveRoots")
+            .ok_or("The review-root binding is incomplete.")?;
+        let keys = ["configuration", "profiles", "rssCache", "diagnostics"];
+        for (path, key) in paths.iter().zip(keys) {
+            let stored_path = stored
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .ok_or("The review-root binding is incomplete.")?;
+            let stored_path = PathBuf::from(stored_path);
+            let normalize = |candidate: &PathBuf| {
+                let value = if candidate.exists() {
+                    fs::canonicalize(candidate).unwrap_or_else(|_| candidate.clone())
+                } else {
+                    candidate.clone()
+                };
+                value
+                    .to_string_lossy()
+                    .replace('/', "\\")
+                    .trim_end_matches('\\')
+                    .to_lowercase()
+            };
+            if normalize(path) != normalize(&stored_path) {
+                return Err("Existing review data does not match the supplied disposable root set. Use its original paths or create fresh roots.".into());
             }
         }
     }
     Ok(())
 }
 
-fn write_evaluation_manifest(
+fn write_review_manifest(
     config_root: &std::path::Path,
     profile_root: &std::path::Path,
     rss_cache_root: &std::path::Path,
@@ -945,10 +1315,11 @@ fn write_evaluation_manifest(
         "applicationVersion": env!("CARGO_PKG_VERSION"),
         "processId": std::process::id(),
         "executable": std::env::current_exe().map_err(|error| error.to_string())?,
-        "mode": "isolated-eight-synthetic-views",
+        "mode": "editable-eight-column-review",
         "requiredArguments": {
-            "evaluation": true,
-            "nativeViews": 8,
+            "reviewMode": true,
+            "initialViews": 2,
+            "maximumColumns": 8,
             "disposableRootCount": 4
         },
         "effectiveRoots": {
@@ -958,14 +1329,13 @@ fn write_evaluation_manifest(
             "diagnostics": diagnostics_root
         },
         "instanceGuard": "configuration-and-profile-locks-acquired",
-        "columns": columns.iter().map(|column| serde_json::json!({
-            "id": &column.id,
-            "title": &column.title,
+        "columns": columns.iter().enumerate().map(|(index, column)| serde_json::json!({
+            "index": index + 1,
             "profile": &column.profile_id,
             "route": "bundled-synthetic-site-probe"
         })).collect::<Vec<_>>()
     });
-    let path = diagnostics_root.join("evaluation-run.json");
+    let path = diagnostics_root.join("review-run.json");
     fs::create_dir_all(diagnostics_root).map_err(|error| error.to_string())?;
     fs::write(
         path,
@@ -1462,7 +1832,7 @@ fn open_workspace_menu(
         can_add,
         count,
         limit,
-        evaluation_mode,
+        review_mode,
         workspaces,
         active_workspace_id,
     ) = {
@@ -1473,7 +1843,7 @@ fn open_workspace_menu(
             can_add_columns(&state),
             state.columns.len(),
             column_limit(&state),
-            state.evaluation_mode,
+            state.review_mode,
             state.workspaces.clone(),
             state.active_workspace_id.clone(),
         )
@@ -1488,8 +1858,12 @@ fn open_workspace_menu(
         )
     };
     let manage = item("manage", "Manage workspaces…", true).map_err(|error| error.to_string())?;
-    let add_label = if evaluation_mode {
-        format!("Fixed synthetic evaluation ({count}/{limit})")
+    let add_label = if review_mode {
+        if can_add {
+            format!("Add a column… ({count}/{limit})")
+        } else {
+            format!("Review capacity reached ({count}/{limit})")
+        }
     } else if can_add {
         "Add a column…".to_owned()
     } else {
@@ -1797,10 +2171,14 @@ fn save_edit_column_dialog(
             column.view_label.clone(),
         )
     };
+    let review_mode = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .review_mode;
     let normalized_url = if current.1 == "rss" {
         validate_rss_url(&url)?
     } else {
-        validate_url(&url)?.to_string()
+        validate_column_url(&url, review_mode)?
     };
     if current.0 != normalized_url {
         if current.1 == "rss" {
@@ -2108,10 +2486,14 @@ async fn add_column(
     if !matches!(kind.as_str(), "website" | "rss") {
         return Err("Choose Website or RSS/Atom.".into());
     }
+    let review_mode = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .review_mode;
     let url = if is_rss {
         validate_rss_url(&url)?
     } else {
-        validate_url(&url)?.to_string()
+        validate_column_url(&url, review_mode)?
     };
     let title = validate_column_title(&title)?;
     if is_rss {
@@ -2138,11 +2520,6 @@ async fn add_column(
     let root = profile_root()?;
     let (new_column, previous_widths) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        if state.evaluation_mode {
-            return Err(
-                "The fixed eight-view evaluation does not allow adding non-fixture content.".into(),
-            );
-        }
         if state.columns.len() >= column_limit(&state) {
             return Err(format!(
                 "Column capacity reached ({}/{}).",
@@ -2165,6 +2542,9 @@ async fn add_column(
         } else {
             new_column_state(&mut state, url, title, profile_id, new_width)
         };
+        if state.review_mode && !is_rss {
+            column.id = next_review_column_id(&state);
+        }
         prepare_rss_generation(&mut column, rss_runtime.inner())?;
         (column, previous_widths)
     };
@@ -2256,6 +2636,9 @@ async fn duplicate_column(
                 width,
             )
         };
+        if state.review_mode && duplicate.kind == "website" {
+            duplicate.id = next_review_column_id(&state);
+        }
         if source.kind == "rss" {
             rss_runtime.copy_cache(&source.id, &duplicate.id, &source.url)?;
             prepare_rss_generation(&mut duplicate, rss_runtime.inner())?;
@@ -2973,8 +3356,8 @@ fn main() {
         return;
     }
     let args = std::env::args().collect::<Vec<_>>();
-    let evaluation_mode = evaluation_mode_enabled();
-    if evaluation_mode {
+    let review_mode = review_mode_enabled();
+    if review_mode {
         for flag in [
             "--phase-d-test-config-root",
             PROFILE_ROOT_ARG,
@@ -2983,7 +3366,7 @@ fn main() {
         ] {
             if argument_path(flag).is_none() {
                 eprintln!(
-                    "Eight-view evaluation requires explicit disposable roots for config, profiles, RSS cache, and diagnostics."
+                    "F4.2D review requires explicit disposable roots for config, profiles, RSS cache, and diagnostics."
                 );
                 return;
             }
@@ -2993,11 +3376,11 @@ fn main() {
             .any(|arg| arg == "--phase-c-external-profile-probe")
             || is_external_profile_probe_binary()
         {
-            eprintln!("Eight-view evaluation cannot run with an external-profile probe.");
+            eprintln!("F4.2D review cannot run with an external-profile probe.");
             return;
         }
-        if let Err(error) = validate_fresh_evaluation_roots() {
-            eprintln!("Eight-view evaluation roots were rejected: {error}");
+        if let Err(error) = validate_review_roots() {
+            eprintln!("F4.2D review roots were rejected: {error}");
             return;
         }
     }
@@ -3005,14 +3388,14 @@ fn main() {
         startup_diagnostics::StartupDiagnostics::install(root, startup_began);
         startup_diagnostics::StartupDiagnostics::record_marker("process-start");
     }
-    let initial_count = if evaluation_mode {
-        8
+    let initial_count = if review_mode {
+        2
     } else {
         args.windows(2)
             .find(|pair| pair[0] == "--phase-c-native-views")
             .and_then(|pair| pair[1].parse::<usize>().ok())
             .filter(|count| matches!(count, 1 | 2 | 4))
-            .unwrap_or(MAX_COLUMNS)
+            .unwrap_or(workspace::MAX_COLUMNS)
     };
     let window_width = args
         .windows(2)
@@ -3064,7 +3447,7 @@ fn main() {
     };
     let default_columns = (0..initial_count)
         .map(|index| {
-            let (title, profile) = if evaluation_mode {
+            let (title, profile) = if review_mode {
                 (format!("Synthetic fixture {}/8", index + 1), "generic")
             } else {
                 let (title, profile) = match index {
@@ -3083,18 +3466,33 @@ fn main() {
                 profile,
                 1.0 / initial_count as f64,
             );
-            if evaluation_mode {
-                column.id = format!("evaluation-column-{}", index + 1);
+            if review_mode {
+                column.id = format!("review-column-{}", index + 1);
             }
             column
         })
         .collect::<Vec<_>>();
-    let default_id = "workspace-personal".to_owned();
+    let default_id = if review_mode {
+        "workspace-f4-review"
+    } else {
+        "workspace-personal"
+    }
+    .to_owned();
+    let default_name = if review_mode {
+        "F4.2D Review"
+    } else {
+        "Personal"
+    };
+    let default_selected_id = if review_mode {
+        "review-column-1"
+    } else {
+        "column-1"
+    };
     let default_workspace = workspace_from_layout(
         default_id.clone(),
-        "Personal".into(),
+        default_name.into(),
         &default_columns,
-        "column-1",
+        default_selected_id,
         &workspace::HorizontalViewport::default(),
     );
     let config_load_started = Instant::now();
@@ -3104,13 +3502,9 @@ fn main() {
     let mut toolbar_visible = true;
     let mut theme_migration_pending = true;
     let mut columns = default_columns;
-    let mut selected_id = "column-1".to_owned();
+    let mut selected_id = default_selected_id.to_owned();
     let mut recovery_notice = None;
-    match if evaluation_mode {
-        Err("No workspace configuration exists yet.".to_owned())
-    } else {
-        workspace::load(&config_path)
-    } {
+    match workspace::load_with_column_limit(&config_path, column_limit_for_mode(review_mode)) {
         Ok(config) => {
             theme = config.theme;
             toolbar_visible = config.toolbar_visible;
@@ -3149,8 +3543,8 @@ fn main() {
         config_load_started.elapsed(),
         None,
     );
-    if evaluation_mode {
-        if let Err(error) = write_evaluation_manifest(
+    if review_mode {
+        if let Err(error) = write_review_manifest(
             config_path.parent().expect("configuration path has parent"),
             &profile_root,
             argument_path("--phase-d-test-rss-cache-root")
@@ -3161,7 +3555,7 @@ fn main() {
                 .expect("validated disposable diagnostics root"),
             &columns,
         ) {
-            eprintln!("Could not write isolated evaluation manifest: {error}");
+            eprintln!("Could not write isolated review manifest: {error}");
             return;
         }
     }
@@ -3189,7 +3583,7 @@ fn main() {
         horizontal_viewport,
         viewport_width: window_width,
         scale_factor: 1.0,
-        evaluation_mode,
+        review_mode,
     }));
     let rss_runtime = Arc::new(rss::RssRuntime::new(
         rss_cache_root().expect("RSS cache path"),
@@ -3219,6 +3613,7 @@ fn main() {
             shell_probe,
             get_layout,
             record_ui_failure,
+            record_review_horizontal_trace,
             open_column_menu,
             open_workspace_menu,
             open_edit_column_dialog,
@@ -3325,8 +3720,8 @@ fn main() {
             let root = profile_root.clone();
             let window_started = Instant::now();
             let window = WindowBuilder::new(app, "workspace")
-                .title(if evaluation_mode {
-                    "Polydeck+ — F4.2C Synthetic Evaluation"
+                .title(if review_mode {
+                    "Polydeck+ — F4.2D Review"
                 } else {
                     "Polydeck+"
                 })
@@ -3610,7 +4005,7 @@ mod tests {
             horizontal_viewport: workspace::HorizontalViewport::default(),
             viewport_width,
             scale_factor,
-            evaluation_mode: false,
+            review_mode: false,
         }
     }
 
@@ -3629,14 +4024,14 @@ mod tests {
     }
 
     #[test]
-    fn eight_view_evaluation_has_bounded_virtual_extent_and_scroll_does_not_select() {
-        let mut state = geometry_fixture(8, 1200.0, 1.5);
-        state.evaluation_mode = true;
+    fn editable_review_mode_uses_eight_column_cap_and_scroll_does_not_select() {
+        let mut state = geometry_fixture(7, 1200.0, 1.5);
+        state.review_mode = true;
         assert_eq!(column_limit(&state), 8);
-        assert!(!can_add_columns(&state));
+        assert!(can_add_columns(&state));
         let (geometry, viewport) = calculate_geometry(&state);
         assert!(viewport.overflow);
-        assert_eq!(geometry.len(), 8);
+        assert_eq!(geometry.len(), 7);
         assert!(
             geometry
                 .iter()
@@ -3653,12 +4048,17 @@ mod tests {
         assert!(state.horizontal_viewport.anchor_column_id.is_some());
         set_viewport_offset(&mut state, 0.0);
         assert_eq!(calculate_geometry(&state).1.offset, 0.0);
+        let full = geometry_fixture(8, 1200.0, 1.5);
+        assert!(!can_add_columns(&LayoutState {
+            review_mode: true,
+            ..full
+        }));
     }
 
     #[test]
-    fn eight_view_evaluation_scrolls_from_first_column_to_last_without_selecting() {
+    fn eight_column_review_scrolls_from_first_column_to_last_without_selecting() {
         let mut state = geometry_fixture(8, 1200.0, 1.5);
-        state.evaluation_mode = true;
+        state.review_mode = true;
         let stable_view_labels = state
             .columns
             .iter()
@@ -3699,16 +4099,16 @@ mod tests {
     #[test]
     fn ordinary_column_capacity_remains_four_and_add_is_allowed_below_limit() {
         let state = geometry_fixture(3, 1200.0, 1.0);
-        assert_eq!(column_limit(&state), MAX_COLUMNS);
+        assert_eq!(column_limit(&state), workspace::MAX_COLUMNS);
         assert!(can_add_columns(&state));
-        let full = geometry_fixture(MAX_COLUMNS, 1200.0, 1.0);
+        let full = geometry_fixture(workspace::MAX_COLUMNS, 1200.0, 1.0);
         assert!(!can_add_columns(&full));
     }
 
     #[test]
-    fn evaluation_requires_four_distinct_fresh_absolute_roots() {
+    fn review_requires_four_distinct_absolute_roots_and_allows_matching_resume() {
         let root = std::env::temp_dir().join(format!(
-            "polydeck-f4-eval-roots-{}",
+            "run-polydeck-f4-review-roots-{}",
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -3717,22 +4117,37 @@ mod tests {
         let roots = [
             root.join("config"),
             root.join("profiles"),
-            root.join("cache"),
+            root.join("rss-cache"),
             root.join("diagnostics"),
         ];
-        assert!(validate_evaluation_root_paths(&roots).is_ok());
+        assert!(validate_review_root_paths(&roots).is_ok());
 
         let mut overlapping = roots.clone();
         overlapping[1] = overlapping[0].join("profiles");
-        assert!(validate_evaluation_root_paths(&overlapping).is_err());
+        assert!(validate_review_root_paths(&overlapping).is_err());
 
         let mut relative = roots.clone();
         relative[0] = PathBuf::from("relative-config");
-        assert!(validate_evaluation_root_paths(&relative).is_err());
+        assert!(validate_review_root_paths(&relative).is_err());
 
-        fs::create_dir_all(&roots[0]).unwrap();
+        for path in &roots {
+            fs::create_dir_all(path).unwrap();
+        }
         fs::write(roots[0].join("owner-data.json"), "{}").unwrap();
-        assert!(validate_evaluation_root_paths(&roots).is_err());
+        assert!(validate_review_root_paths(&roots).is_err());
+        let effective_roots = serde_json::json!({
+            "configuration": roots[0], "profiles": roots[1],
+            "rssCache": roots[2], "diagnostics": roots[3]
+        });
+        fs::write(
+            roots[3].join("review-run.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "mode": "editable-eight-column-review", "effectiveRoots": effective_roots
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(validate_review_root_paths(&roots).is_ok());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -3833,6 +4248,15 @@ mod tests {
         assert!(is_local_fixture(
             &Url::parse("https://tauri.localhost:443/site-probe.html").unwrap()
         ));
+    }
+
+    #[test]
+    fn review_column_url_exception_is_exact_and_disabled_in_product_mode() {
+        let fixture = "https://tauri.localhost/site-probe.html";
+        assert!(validate_column_url(fixture, true).is_ok());
+        assert!(validate_column_url(fixture, false).is_err());
+        assert!(validate_column_url("https://tauri.localhost/site-probe.html?x=1", true).is_err());
+        assert!(validate_column_url("https://tauri.localhost/app-dialog.html", true).is_err());
     }
     #[test]
     fn column_reordering_moves_identity_without_rebuilding_records() {
