@@ -255,6 +255,21 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F3.1E-FIXTURE-REG-01 | Re-run the synthetic WebView2 scenario after external-mode changes | PASS | Fixture regression restored item-040 after document navigation and seven prepended items; item-041 visible; isolated globals and shared DOM retained; geometry error 0.00053 viewport heights. |
 | F3.1E-GATE-01 | F3.1E recommendation | NO-GO for F3.2; CONDITIONAL GO for reviewed Bluesky follow-up | Do not implement. A separate owner review is needed for an interactive dedicated test-profile mode. Do not probe Reddit absent prior written consent or another expressly permitted route. See `docs/evidence/f3/F3_1E_LIVE_SITE_FEASIBILITY.md`. |
 
+## F3.1F — Bluesky-first feasibility and origin diagnosis
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F3.1F-SCOPE-01 | Restrict semantic reading-position feasibility to Bluesky | PASS — scope decision | Reddit is deferred pending a clearly permitted approach. F3.2 remains unauthorized. |
+| F3.1F-SOURCE-01 | Review official Bluesky frontend source and record snapshot | PASS — source review | `social-app` commit `8e52eba582581756eab73c538db5b53deeda4f77`; internal post URI/key and virtualized, cursor-paged rendering found. No stable public DOM identifier contract found. See `F3_1F_BLUESKY_FIRST_FEASIBILITY.md`. |
+| F3.1F-ORIGIN-DIAG-01 | Compare Tauri callback, native `ICoreWebView2.Source`, and CDP main-frame origin using sanitized diagnostics | INCONCLUSIVE | Diagnostic build passed. One runtime launch entered Tauri setup but stopped before WebView window creation; no navigation or page-load callbacks, native Source or CDP frame were observed. See `F3_1F_ORIGIN_DIAGNOSTICS.json`. |
+| F3.1F-ORIGIN-ROOT-01 | Establish the cause of the F3.1E callback/CDP origin disagreement | PENDING | The disagreement was not reproduced because the host test stopped before WebView creation. Do not infer redirect, bootstrap, frame-selection, or controller-attribution cause. |
+| F3.1F-PUBLIC-01 | Reach public official Bluesky profile, create isolated world, and read one visible semantic anchor | PENDING — not reached | No DOM or post identifier accessed. The strict HTTPS `bsky.app` origin check remains in place. |
+| F3.1F-RESTORE-01 | Same-document/reload restoration on public profile | PENDING — prerequisite not met | No public-page experiment occurred. |
+| F3.1F-PROVIDER-01 | Confirm Bluesky provider compatibility for local DOM-derived anchor | PENDING clarification | Current Terms do not clearly address this narrowly scoped behavior. Clarify with Bluesky Support (`support@bsky.app`) before an authenticated Following-feed test or product integration. |
+| F3.1F-FOLLOW-01 | Validate semantic anchor and continuity in Following feed | PENDING — separate owner-side test | No interactive harness was created because the public-page prerequisite did not succeed. Do not use personal profiles. |
+| F3.1F-REDDIT-01 | Assess Reddit semantic reading position | DEFERRED | Await a clearly permitted approach; no Reddit page was accessed in F3.1F. |
+| F3.1F-GATE-01 | Recommend F3.2 scope | DEFER — Option C | Technical feasibility is not disproven, but origin diagnosis and provider compatibility remain unresolved. Stop additional research unless the owner chooses the bounded next gate. |
+
 ## F1 — Product foundation and reliability addendum
 
 | ID | Acceptance criterion | Status | Evidence / notes |

@@ -15,6 +15,7 @@ use tauri::{
     WebviewUrl, WebviewWindowBuilder,
     webview::{PageLoadEvent, Url},
 };
+use windows::core::PWSTR;
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, CoTaskMemPWSTR,
     Microsoft::Web::WebView2::Win32::ICoreWebView2,
@@ -44,6 +45,7 @@ struct State {
     initial_loader: Arc<Mutex<Option<String>>>,
     live_bsky: bool,
     live_anchor: Arc<Mutex<Option<Value>>>,
+    origin_diagnostics: Arc<Mutex<Vec<Value>>>,
 }
 
 fn main() {
@@ -73,11 +75,14 @@ fn main() {
         initial_loader: Arc::new(Mutex::new(None)),
         live_bsky,
         live_anchor: Arc::new(Mutex::new(None)),
+        origin_diagnostics: Arc::new(Mutex::new(Vec::new())),
     };
+    if live_bsky { record_origin_value(&state, "application-start", json!({"phase": "before-setup"}), None); }
 
     let builder_state = state.clone();
     let result = tauri::Builder::default()
         .setup(move |app| {
+            if builder_state.live_bsky { record_origin_value(&builder_state, "tauri-setup", json!({"entered": true}), None); }
             let app_handle = app.handle().clone();
             let initial_url = if builder_state.live_bsky {
                 WebviewUrl::External(PUBLIC_BSKY_URL.parse().expect("valid public URL"))
@@ -86,6 +91,9 @@ fn main() {
             };
             let timeout_state = builder_state.clone();
             let navigation_live_bsky = builder_state.live_bsky;
+            let diagnostics_enabled = builder_state.live_bsky;
+            let post_setup_state = builder_state.clone();
+            let navigation_state = builder_state.clone();
             let window = WebviewWindowBuilder::new(app, "fixture", initial_url)
                 .title(if builder_state.live_bsky { "F3.1E — Public Bluesky Feasibility" } else { "F3.1D — Local WebView2 Anchor Fixture" })
                 .inner_size(1000.0, 760.0)
@@ -95,11 +103,13 @@ fn main() {
                 .data_directory(profile_dir.clone())
                 .on_navigation(move |url| {
                     if navigation_live_bsky {
-                        return url.scheme() == "https"
+                        let allowed = url.scheme() == "https"
                             && url.host_str() == Some("bsky.app")
                             && url.username().is_empty()
                             && url.password().is_none()
                             && url.path().starts_with("/");
+                        record_origin(&navigation_state, "navigation-starting", Some(url), Some(allowed));
+                        return allowed;
                     }
                     url.scheme() == "https"
                         && url.host_str() == Some("tauri.localhost")
@@ -109,6 +119,9 @@ fn main() {
                         && matches!(url.query(), Some("case=initial" | "case=resume"))
                 })
                 .on_page_load(move |window, payload| {
+                    if builder_state.live_bsky {
+                        record_origin(&builder_state, match payload.event() { PageLoadEvent::Started => "tauri-page-load-started", PageLoadEvent::Finished => "tauri-page-load-finished" }, Some(payload.url()), None);
+                    }
                     if payload.event() != PageLoadEvent::Finished {
                         return;
                     }
@@ -136,7 +149,9 @@ fn main() {
                                         Ok(core) => core,
                                         Err(error) => return fail(&state, &app, format!("WebView2 controller unavailable: {error}")),
                                     };
-                                    start_live_capture(core, state, app);
+                                    let native_source = core_source_origin(&core);
+                                    record_origin_value(&state, "corewebview2-source", native_source.clone(), None);
+                                    start_live_capture(core, state, app, native_source);
                                 });
                                 return;
                             }
@@ -158,7 +173,9 @@ fn main() {
                                         Ok(core) => core,
                                         Err(error) => return fail(&state, &app, format!("WebView2 controller unavailable after reload: {error}")),
                                     };
-                                    start_live_restore(core, state, app);
+                                    let native_source = core_source_origin(&core);
+                                    record_origin_value(&state, "corewebview2-source-after-reload", native_source.clone(), None);
+                                    start_live_restore(core, state, app, native_source);
                                 });
                                 return;
                             }
@@ -175,6 +192,7 @@ fn main() {
                     }
                 })
                 .build()?;
+            if diagnostics_enabled { record_origin_value(&post_setup_state, "webview-window-built", json!({"built": true}), None); }
 
             let timeout_app = app.handle().clone();
             std::thread::spawn(move || {
@@ -184,9 +202,12 @@ fn main() {
                 }
             });
             window.show()?;
+            if diagnostics_enabled { record_origin_value(&post_setup_state, "window-show-requested", json!({"shown": true}), None); }
             Ok(())
         })
         .run(tauri::generate_context!());
+
+    if live_bsky { record_origin_value(&state, "tauri-run-returned", json!({"returned": true}), None); }
 
     if let Err(error) = result {
         write_json(
@@ -237,6 +258,45 @@ fn cdp(
         // The call itself failed before WebView2 accepted the asynchronous request.
         // The callback owns completion reporting for accepted requests.
         eprintln!("WebView2 CDP {method} call failed: {error}");
+    }
+}
+
+fn origin_summary(raw: &str) -> Value {
+    match Url::parse(raw) {
+        Ok(url) => {
+            let hostname = url.host_str();
+            let host_class = match hostname {
+                Some("bsky.app") => "approved-host",
+                Some("tauri.localhost") => "local-app-host",
+                Some(_) => "other-host",
+                None => "no-host",
+            };
+            json!({"scheme": url.scheme(), "hostClass": host_class,
+                "hostname": hostname.filter(|host| *host == "bsky.app" || *host == "tauri.localhost"),
+                "hasCredentials": !url.username().is_empty() || url.password().is_some()})
+        }
+        Err(_) => json!({"scheme": "unparseable", "hostClass": "unparseable", "hostname": null, "hasCredentials": false}),
+    }
+}
+
+fn record_origin(state: &State, stage: &str, url: Option<&Url>, allowed: Option<bool>) {
+    let summary = url.map(|url| origin_summary(url.as_str())).unwrap_or_else(|| json!({}));
+    record_origin_value(state, stage, summary, allowed);
+}
+
+fn record_origin_value(state: &State, stage: &str, summary: Value, allowed: Option<bool>) {
+    let mut events = state.origin_diagnostics.lock().unwrap();
+    let mut event = json!({"stage": stage, "origin": summary});
+    if let Some(allowed) = allowed { event["allowedByHarness"] = json!(allowed); }
+    events.push(event);
+    write_json(&state.output_dir.join("origin-diagnostics.json"), json!({"phase": "F3.1F", "events": *events}));
+}
+
+fn core_source_origin(core: &ICoreWebView2) -> Value {
+    let mut source = PWSTR::null();
+    match unsafe { core.Source(&mut source) } {
+        Ok(()) => origin_summary(&CoTaskMemPWSTR::from(source).to_string()),
+        Err(_) => json!({"scheme": "unavailable", "hostClass": "unavailable", "hostname": null, "hasCredentials": false}),
     }
 }
 
@@ -326,10 +386,12 @@ fn enable_cdp_domains(core: ICoreWebView2, callback: impl FnOnce(Result<(), Stri
 
 fn get_bsky_frame(
     core: ICoreWebView2,
+    native_source: Value,
+    state: State,
     callback: impl FnOnce(Result<(String, String, bool), String>) + 'static,
 ) {
     cdp(core, "Page.getFrameTree", json!({}), move |result| {
-        callback(result.and_then(|value| {
+        let parsed = result.and_then(|value| {
             let frame = &value["frameTree"]["frame"];
             let id = frame["id"]
                 .as_str()
@@ -339,8 +401,21 @@ fn get_bsky_frame(
                 .as_str()
                 .ok_or("missing document loader id")?
                 .to_string();
-            let url = Url::parse(frame["url"].as_str().ok_or("missing main frame URL")?)
+            let raw_url = frame["url"].as_str().ok_or("missing main frame URL")?;
+            let url = Url::parse(raw_url)
                 .map_err(|_| "invalid main frame URL")?;
+            let summary = origin_summary(raw_url);
+            record_origin_value(&state, "cdp-main-frame", summary.clone(),
+                Some(url.scheme() == "https" && url.host_str() == Some("bsky.app") && url.username().is_empty() && url.password().is_none()));
+            let callback_origin = state.origin_diagnostics.lock().unwrap().iter().rev()
+                .find(|item| item["stage"] == "tauri-page-load-finished")
+                .map(|item| item["origin"].clone()).unwrap_or(Value::Null);
+            record_origin_value(&state, "origin-consistency", json!({
+                "tauriCallbackMatchesNativeSource": callback_origin == native_source,
+                "nativeSourceMatchesCdpMainFrame": native_source == summary,
+                "callbackAndCdpMatch": callback_origin == summary,
+                "frameIdPresent": !id.is_empty(), "loaderIdPresent": !loader.is_empty()
+            }), None);
             if url.scheme() != "https"
                 || url.host_str() != Some("bsky.app")
                 || !url.username().is_empty()
@@ -349,7 +424,8 @@ fn get_bsky_frame(
                 return Err("main frame is outside the reviewed HTTPS Bluesky origin".into());
             }
             Ok((id, loader, url.path().starts_with("/profile/")))
-        }));
+        });
+        callback(parsed);
     });
 }
 
@@ -393,13 +469,13 @@ fn validate_bsky_anchor(value: &Value) -> Result<Value, String> {
     Ok(json!({"id": id, "viewportRatio": ratio}))
 }
 
-fn start_live_capture(core: ICoreWebView2, state: State, app: tauri::AppHandle) {
+fn start_live_capture(core: ICoreWebView2, state: State, app: tauri::AppHandle, native_source: Value) {
     let core_for_ops = core.clone();
     enable_cdp_domains(core, move |enabled| {
         if let Err(error) = enabled {
             return fail(&state, &app, error);
         }
-        get_bsky_frame(core_for_ops.clone(), move |frame| {
+        get_bsky_frame(core_for_ops.clone(), native_source, state.clone(), move |frame| {
             let (frame_id, loader, is_profile) = match frame {
                 Ok(value) => value,
                 Err(error) => return fail(&state, &app, error),
@@ -472,7 +548,7 @@ fn start_live_capture(core: ICoreWebView2, state: State, app: tauri::AppHandle) 
     });
 }
 
-fn start_live_restore(core: ICoreWebView2, state: State, app: tauri::AppHandle) {
+fn start_live_restore(core: ICoreWebView2, state: State, app: tauri::AppHandle, native_source: Value) {
     let anchor = match state.live_anchor.lock().unwrap().clone() {
         Some(value) => value,
         None => {
@@ -488,7 +564,7 @@ fn start_live_restore(core: ICoreWebView2, state: State, app: tauri::AppHandle) 
         if let Err(error) = enabled {
             return fail(&state, &app, error);
         }
-        get_bsky_frame(core_for_ops.clone(), move |frame| {
+        get_bsky_frame(core_for_ops.clone(), native_source, state.clone(), move |frame| {
             let (frame_id, loader, is_profile) = match frame {
                 Ok(value) => value,
                 Err(error) => return fail(&state, &app, error),

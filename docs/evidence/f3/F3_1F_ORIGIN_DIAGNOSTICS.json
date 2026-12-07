@@ -1,0 +1,20 @@
+{
+  "phase": "F3.1F",
+  "classification": "INCONCLUSIVE",
+  "runtimeObservation": {
+    "applicationStartMarker": true,
+    "tauriSetupEntered": true,
+    "webviewWindowBuilt": false,
+    "navigationEvents": 0,
+    "pageLoadEvents": 0,
+    "coreWebView2SourceObserved": false,
+    "cdpFrameObserved": false,
+    "domInspected": false,
+    "anchorCaptured": false
+  },
+  "privacy": {
+    "urlPathsQueriesFragmentsCredentialsAndPageContentLogged": false,
+    "personalProfilesUsed": false,
+    "authenticated": false
+  }
+}
