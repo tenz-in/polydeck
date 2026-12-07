@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2 approved by owner 2026-12-07; F2.2C owner-accepted; F2.3 refinement in progress
+**Status:** F1 conditionally closed for progression; F2 approved and F2.3 owner-accepted 2026-12-07; F3.1 architecture review gate
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -21,7 +21,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.1's native column menu is owner accepted. F2.2A's Edit Column modal and toolbar menu are owner accepted. F2.2B failed owner review when the legacy workspace panel appeared behind a new modal, the workspace selector opened the old panel, and website content was displaced. F2.2C removed the expanded-shell implementation, including its fallback paths and geometry state; the owner tested the release and accepted the fix. Individual runtime rows remain pending if they were not separately checked. The precise native menu error from the failed build was not logged and remains inconclusive. F2.3 is the current focused UI refinement. F3 and F4 remain unstarted. F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.1's native column menu and F2.2A's Edit Column modal and toolbar menu are owner accepted. F2.2B failed owner review when the legacy workspace panel appeared behind a new modal, the workspace selector opened the old panel, and website content was displaced. F2.2C removed the expanded-shell implementation, including its fallback paths and geometry state; the owner tested the release and accepted the fix. F2.3 is now owner-accepted at the product level, including refined dialogs, native menus, and column create/delete/reorder. Individually unverified runtime rows remain pending. F3.1 is at the architecture review gate: the owner has clarified that same-post semantic continuity across changing feeds is core, and pixel-only restore is not a substitute. The feasibility report finds no compliant generic semantic-anchor path in the pinned Tauri/Wry/WebView2 APIs; a UI Automation percentage path is only an unverified static-site fallback. F3.2 has not been authorized. F4 remains unstarted; F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
 
 ## F1 — Product foundation and reliability
 
@@ -83,7 +83,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Release build and static regression tests are required; actual Windows menu/modal rendering, actions, focus, repeat behavior, geometry, startup, shutdown, profiles and security remain host runtime acceptance items. Stop at the F2.2C owner review gate.
 - The earlier follow-up attempted to clear stale shell UI before opening native surfaces but failed owner review. F2.2C removes the legacy UI and fallback paths instead; no cleanup shim or alternate UI remains. The source-level correction and remaining runtime checks are documented in the F2.2C report.
 
-### F2.3 — Final UI/UX refinement (owner review gate)
+### F2.3 — Final UI/UX refinement (owner accepted; individual runtime criteria pending)
 
 - Keep the approved compact shell, blue palette, native context menus, owned local modal architecture, native title bar and stable website geometry. Do not redesign.
 - Align the Add Column form sequence so Website URL appears directly above its input. Keep all fields labelled and inputs associated.
@@ -91,8 +91,8 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Keep profile choices as normal keyboard-operable buttons with announced selection state. Escape cancels the nested workspace-delete confirmation before closing the full dialog and returns focus to its trigger.
 - Preserve compact 68 px shell chrome, current icon/control hierarchy, tooltips, visible state feedback, Light/Dark/System tokens, OS-native menu appearance, and no permanent sidebars/address fields.
 - A disposable Windows launch was attempted with isolated config, profile, cache and diagnostics roots, but no targetable Polydeck window appeared and no native-ready marker was recorded. Runtime rows and privacy-safe dialog screenshots remain pending; no personal-site window was manipulated.
-- See [F2.3 refinement report](evidence/d6/F2_3_UI_UX_REFINEMENT.md) and [acceptance ledger](evidence/d6/ACCEPTANCE_LEDGER.md). Do not begin F3 before the F2.3 owner review and explicit F3 authorization.
-- Do not inject CSS/scripts into websites or reintroduce global FluentOverlay configuration. RSS remains disabled; F3 has not started.
+- The owner accepted F2.3 at the product-owner level, including refined dialogs, native menus, and column create/delete/reorder behavior. Preserve unverified runtime rows as pending. See [F2.3 refinement report](evidence/d6/F2_3_UI_UX_REFINEMENT.md) and [acceptance ledger](evidence/d6/ACCEPTANCE_LEDGER.md).
+- Do not inject CSS/scripts into websites or reintroduce global FluentOverlay configuration. RSS remains disabled.
 
 ### Work
 
@@ -108,13 +108,22 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Divider dragging remains discoverable and reliable; owner-approved unequal-width resizing, layout persistence, focus mode, blue palette and external-link behavior do not regress.
 - Any scrollbar refinement is separately marked PASS only on surfaces Polydeck+ controls. External site scrollbars remain unchanged unless a safe native mechanism is verified.
 
-## F3 — Persistent Reading Position (GitHub Issue #2)
+## F3 — Persistent Reading Position (GitHub Issue #2; F3.1 architecture review gate)
+
+### F3.1 — Feasibility finding
+
+- The owner clarified that the product requirement is semantic continuity: resume at the same post/reading boundary after new posts appear above it. Exact pixel location is secondary. Automatic return to latest content must not interrupt reading; latest/top remains an explicit action.
+- Pinned Tauri 2.13.0 and Wry 0.58.2 expose WebView navigation and script-evaluation APIs, but no native scroll-position/session serialization API. WebView2 profile persistence concerns browser data; it does not document scroll/session restore across destroyed views or app restart. Browser history may restore scroll during history traversal as user-agent behavior, not as Polydeck-managed durable position.
+- Windows UI Automation `ScrollPattern` documents normalized geometric percentages and set-position, but has no associated scroll event. WebView2 exposes an accessibility projection, yet actual child-WebView scroll-container availability and stability are untested. Percentages cannot preserve post identity through inserted, deleted, reordered, or virtualized feed items.
+- Obtaining a stable feed-item anchor generically would require reading DOM/accessibility content or adding site-specific integration, contrary to the current no-scraping/content-inspection/social-API boundaries. Do not implement those approaches in F3.
+- See [F3.1 feasibility report](evidence/f3/F3_1_READING_POSITION_FEASIBILITY.md). F3.2 product implementation is not authorized at this gate. Any separately approved UI Automation prototype would be limited to local fixtures and a clearly labelled static-site fallback; it could not pass the core semantic feed criterion.
 
 ### Work
 
 - Define per-column position semantics for generic website columns and navigation history: when a position is captured, when it is restored, and how redirects or same-document navigation are handled.
 - Persist only the minimum local metadata needed, keyed by stable column and navigation identity. Integrate workspace switching and restart without storing page contents or authentication data.
 - Evaluate native/documented WebView2 capabilities first. Preserve the no-injection/no-scraping boundary for third-party websites. If accurate position capture requires page script injection or is incompatible with a site's application navigation, stop and seek separate owner review or explicitly narrow supported behavior.
+- Core acceptance for dynamic feeds is the same previously encountered post/reading boundary after new content is inserted above it. Pixel-only restoration is a static-site fallback, not a substitute. Keep an explicit latest/top action; never automatically move the reading boundary to newest content.
 - Debounce writes and use the existing versioned atomic JSON configuration path; avoid a database.
 
 ### Exit criteria

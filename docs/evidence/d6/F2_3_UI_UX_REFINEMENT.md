@@ -1,10 +1,12 @@
 # F2.3 — Final UI/UX Refinement
 
-**Status:** implementation and automated checks complete; native UI appearance/runtime review pending. F3 has not started.
+**Status:** F2.3 owner-accepted at product level; implementation and automated checks complete. Individually unverified native UI criteria remain pending. F3.1 feasibility findings are recorded separately.
 
 ## Owner decision
 
 The owner tested the F2.2C release and confirmed the three reported regressions are resolved. F2.2C is recorded as **OWNER-ACCEPTED** in the roadmap and acceptance ledger. This does not convert its individually unverified focus, DPI, repeated interaction, geometry, startup/shutdown, or security checks into PASS.
+
+The owner subsequently tested and accepted the F2.3 release at the product-owner level, including the refined dialogs, native menus, and column creation, deletion, and reordering. F2.3 is **OWNER-ACCEPTED**. This overall acceptance does not convert individual F2.3 technical runtime checks, screenshots, DPI/theme combinations, or focus cases into PASS; the ledger retains those as pending where they were not independently verified.
 
 ## Concise audit findings
 
@@ -49,4 +51,4 @@ This launcher creates test-only config and profile roots and does not override `
 
 ## Gate
 
-The concrete form-order and keyboard-semantic issues are corrected and automated coverage passes. The current build compiles, but UI rendering, theme appearance, modal sizing at display scales, focus, menu interaction and lifecycle were not verified in a targetable native window. F2.3 is at the **owner review gate**; no F3 implementation is authorized by this package. Full Technical GO and Product GO remain outstanding.
+The concrete form-order and keyboard-semantic issues are corrected and automated coverage passes. F2.3 is **OWNER-ACCEPTED** at the product-owner level. UI rendering, theme appearance, modal sizing at display scales, focus, menu interaction and lifecycle checks that were not individually observed remain pending. Full Technical GO and Product GO remain outstanding. The F3.1 feasibility findings and recommendation are in [F3.1 report](../f3/F3_1_READING_POSITION_FEASIBILITY.md); F3.2 has not been authorized.
