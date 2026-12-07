@@ -1,0 +1,1559 @@
+{
+  "description": "Sanitized numeric excerpt from an eight-fixture disposable F4.2E Windows runtime. No URLs, page content, profile paths, or authentication data.",
+  "records": [
+    {
+      "stage": "direct-navigation",
+      "source": "direct",
+      "requestedOffset": 1200.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 0.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "direct",
+      "requestedOffset": 1200.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 0.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "direct",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 2100.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "direct",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 900.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "command-response",
+      "source": "direct",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "direct-navigation",
+      "source": "direct",
+      "requestedOffset": 0.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "direct",
+      "requestedOffset": 0.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "direct",
+      "requestedOffset": 0.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 1200.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 900.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 2100.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "direct",
+      "requestedOffset": 0.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 1200.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 2100.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 2100.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "command-response",
+      "source": "direct",
+      "requestedOffset": 0.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 0.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "pointerdown",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 0.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 298.3999938964844,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "pointermove",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 0.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 823.2000122070312,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "pointerup",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 0.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 823.2000122070312,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 2100.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1180.8,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 19.2,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 2100.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 919.2,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1180.8,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1180.8,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 19.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 19.2,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 919.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 919.2,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "change",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-response",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1180.8,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1180.8,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 19.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 19.2,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 919.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 919.2,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1180.8,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1180.8,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 19.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 19.2,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 919.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 919.2,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "command-response",
+      "source": "scrollbar",
+      "requestedOffset": 1181.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "pointerdown",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 821.6000366210938,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "pointermove",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 1180.8,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1181.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 1088.800048828125,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1180.8
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 19.2
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 919.2
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1180.8,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 19.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 919.2,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 900.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "pointerup",
+      "source": "scrollbar",
+      "requestedOffset": null,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": 1088.800048828125,
+      "pointerY": 73.5999984741211,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "change",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "input",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-response",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "command-start",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    },
+    {
+      "stage": "rust-command-accepted",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 900.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "native-bounds-applied",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": null,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": [
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": -1200.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": -1200.0,
+          "index": 0
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 0.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 0.0,
+          "index": 4
+        },
+        {
+          "actualHeight": 658.4,
+          "actualWidth": 300.0,
+          "actualX": 900.0,
+          "actualY": 82.4,
+          "expectedWidth": 300.0,
+          "expectedX": 900.0,
+          "index": 7
+        }
+      ]
+    },
+    {
+      "stage": "command-response",
+      "source": "scrollbar",
+      "requestedOffset": 1200.0,
+      "currentOffset": 1200.0,
+      "maximumOffset": 1200.0,
+      "rangeValue": 1200.0,
+      "selectedColumnIndex": 0,
+      "pointerX": null,
+      "pointerY": null,
+      "headers": [
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": -1200.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 0.0
+        },
+        {
+          "visible": true,
+          "width": 300.0,
+          "x": 900.0
+        }
+      ],
+      "nativeViews": null
+    }
+  ]
+}

@@ -9,6 +9,8 @@ const script = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
 const dialogScript = fs.readFileSync(path.join(root, 'web/app-dialog.js'), 'utf8');
 const stylesheet = fs.readFileSync(path.join(root, 'web/style.css'), 'utf8');
 const dialogStylesheet = fs.readFileSync(path.join(root, 'web/app-dialog.css'), 'utf8');
+const buildScript = fs.readFileSync(path.join(root, 'build.rs'), 'utf8');
+const shellCapability = JSON.parse(fs.readFileSync(path.join(root, 'capabilities/shell.json'), 'utf8'));
 
 test('shell has no expanded legacy forms, panels, or custom column menus', () => {
   for (const legacyId of [
@@ -55,6 +57,15 @@ test('horizontal range keeps the dragged thumb, traces input and coalesces stale
   assert.match(html, /id="review-first"[\s\S]*?id="review-middle"[\s\S]*?id="review-last"/);
   assert.match(script, /hasScrollableRange = Boolean\(viewport && viewport\.maxOffset > 0\.5 && viewport\.contentWidth > viewport\.viewportWidth\)/);
   assert.match(script, /native-workspace-menu-action[\s\S]*?action === "add"\) requestAddColumn\(\)/);
+});
+
+test('horizontal commands are registered and permitted only for the local shell', () => {
+  for (const command of ['set_horizontal_viewport', 'record_review_horizontal_trace']) {
+    assert.match(buildScript, new RegExp(`"${command}"`), `${command} must generate an ACL permission`);
+  }
+  assert.deepEqual(shellCapability.webviews, ['shell']);
+  assert.ok(shellCapability.permissions.includes('allow-set-horizontal-viewport'));
+  assert.ok(shellCapability.permissions.includes('allow-record-review-horizontal-trace'));
 });
 
 test('review capacity comes from the Rust snapshot and allows the same Add Column path', () => {
