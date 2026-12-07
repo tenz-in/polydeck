@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** Proposed scope; implementation requires explicit Phase E approval  
+**Status:** Scope approved by owner 2026-12-07; F1 implementation in progress
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -25,6 +25,8 @@ F1 is a prerequisite for widening the application scope. F2 can be developed aft
 
 ## F1 — Product foundation and reliability
 
+**Current review state:** instrumentation identifies first website WebView initialization as the dominant startup stage (5.74 s in one four-view fixture); historical cold-start median remains 8.619 s and misses the unchanged 4-second target. Two disposable normal-close runs observed process-family exit at 1.664/1.666 s, but a historical long-tail observation remains unresolved. A same-config/profile named-mutex guard is implemented and unit-tested; its competing-process host test is pending. See [F1 reliability report](evidence/f1/F1_RELIABILITY_REPORT.md).
+
 ### Work
 
 - Add lightweight startup stage timing around workspace JSON load, Tauri window creation, shell WebView creation, each native website WebView, and first applied geometry. Keep the existing distinction between native-view-ready and page-content-ready.
@@ -42,6 +44,8 @@ F1 is a prerequisite for widening the application scope. F2 can be developed aft
 - Duplicate-instance and profile-lock behavior is deterministic and tested only against disposable profiles.
 - Workspace compatibility, persistence and recovery regression tests pass with existing user configuration preserved.
 - Four-view idle private working set remains ≤1.2 GB; retain the already-passed 212,938,752-byte baseline as regression evidence.
+
+F1 is not complete until startup optimization is measured against the unchanged target, relevant lifecycle and profile-conflict checks are resolved, and remaining owner-dependent profile verification is recorded. No F2 work is authorized by a partial F1 pass.
 
 ## F2 — Professional UI/UX
 

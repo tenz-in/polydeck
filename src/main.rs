@@ -1,12 +1,14 @@
+mod instance_guard;
 mod native_views;
 mod rss;
+mod startup_diagnostics;
 mod workspace;
 
 use std::{
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -1879,20 +1881,7 @@ async fn delete_workspace(
 }
 
 fn shutdown_trace(event: &str) {
-    let args = std::env::args_os().collect::<Vec<_>>();
-    let path = args
-        .windows(2)
-        .find(|pair| pair[0] == "--phase-d-test-diagnostics-root")
-        .map(|pair| PathBuf::from(pair[1].clone()))
-        .or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(|local| {
-                PathBuf::from(local)
-                    .join("PolydeckPlus")
-                    .join("phase-c")
-                    .join("diagnostics")
-            })
-        });
-    let Some(path) = path else {
+    let Some(path) = diagnostics_root() else {
         return;
     };
     if fs::create_dir_all(&path).is_err() {
@@ -1909,6 +1898,25 @@ fn shutdown_trace(event: &str) {
         .append(true)
         .open(file)
         .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+}
+
+fn diagnostics_root() -> Option<PathBuf> {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    args.windows(2)
+        .find(|pair| pair[0] == "--phase-d-test-diagnostics-root")
+        .map(|pair| PathBuf::from(pair[1].clone()))
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|local| {
+                PathBuf::from(local)
+                    .join("PolydeckPlus")
+                    .join("phase-c")
+                    .join("diagnostics")
+            })
+        })
+}
+
+pub(crate) fn record_startup_page_load(label: &str, event: tauri::webview::PageLoadEvent) {
+    startup_diagnostics::StartupDiagnostics::record_page_load(label, event);
 }
 
 #[cfg(windows)]
@@ -1950,8 +1958,13 @@ fn run_dns_helper() -> bool {
 }
 
 fn main() {
+    let startup_began = Instant::now();
     if run_dns_helper() {
         return;
+    }
+    if let Some(root) = diagnostics_root() {
+        startup_diagnostics::StartupDiagnostics::install(root, startup_began);
+        startup_diagnostics::StartupDiagnostics::record_marker("process-start");
     }
     let args = std::env::args().collect::<Vec<_>>();
     let initial_count = args
@@ -1966,6 +1979,32 @@ fn main() {
         .and_then(|pair| pair[1].parse::<f64>().ok())
         .filter(|width| (600.0..=1200.0).contains(width))
         .unwrap_or(1200.0);
+    let config_path = workspace::config_path().expect("workspace configuration path");
+    let profile_root_started = Instant::now();
+    let profile_root = profile_root().expect("browser profile root");
+    startup_diagnostics::StartupDiagnostics::record_stage(
+        "browser-profile-root-ready",
+        profile_root_started.elapsed(),
+        None,
+    );
+    let instance_guard_started = Instant::now();
+    let _instance_guard = match instance_guard::InstanceGuard::acquire(&config_path, &profile_root)
+    {
+        Ok(guard) => guard,
+        Err(instance_guard::GuardError::AlreadyInUse) => {
+            instance_guard::show_already_in_use_notice();
+            return;
+        }
+        Err(error) => {
+            eprintln!("Could not protect the workspace/profile from another instance: {error:?}");
+            return;
+        }
+    };
+    startup_diagnostics::StartupDiagnostics::record_stage(
+        "instance-locks-acquired",
+        instance_guard_started.elapsed(),
+        None,
+    );
     let route = if external_profile_probe_enabled() {
         "https://example.com/".to_owned()
     } else {
@@ -1996,7 +2035,7 @@ fn main() {
         &default_columns,
         "column-1",
     );
-    let config_path = workspace::config_path().expect("workspace configuration path");
+    let config_load_started = Instant::now();
     let mut workspaces = vec![default_workspace];
     let mut active_workspace_id = default_id.clone();
     let mut theme = "system".to_owned();
@@ -2039,6 +2078,11 @@ fn main() {
             }
         },
     }
+    startup_diagnostics::StartupDiagnostics::record_stage(
+        "workspace-config-load-and-recovery",
+        config_load_started.elapsed(),
+        None,
+    );
     let state = Arc::new(Mutex::new(LayoutState {
         columns,
         closed_columns: Vec::new(),
@@ -2064,6 +2108,16 @@ fn main() {
             prepare_rss_generation(column, &rss_runtime).expect("RSS reader initialization");
         }
     }
+    let startup_views = state
+        .lock()
+        .expect("workspace state")
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| column.kind == "website")
+        .map(|(index, column)| (column.view_label.clone(), index + 1, "website"))
+        .collect::<Vec<_>>();
+    startup_diagnostics::StartupDiagnostics::set_initial_views(startup_views);
     shutdown_trace("startup");
 
     tauri::Builder::default()
@@ -2104,6 +2158,8 @@ fn main() {
             delete_workspace,
         ])
         .setup(move |app| {
+            let root = profile_root.clone();
+            let window_started = Instant::now();
             let window = WindowBuilder::new(app, "workspace")
                 .title("Polydeck+")
                 .icon(tauri::image::Image::new(
@@ -2114,8 +2170,18 @@ fn main() {
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;
-            let root = profile_root().map_err(std::io::Error::other)?;
+            startup_diagnostics::StartupDiagnostics::record_stage(
+                "native-window-created",
+                window_started.elapsed(),
+                None,
+            );
+            let shell_started = Instant::now();
             native_views::create_shell(&window, window_width, SHELL_HEIGHT)?;
+            startup_diagnostics::StartupDiagnostics::record_stage(
+                "shell-webview-initialized",
+                shell_started.elapsed(),
+                None,
+            );
             let columns = state
                 .lock()
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
@@ -2126,8 +2192,16 @@ fn main() {
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .theme
                 .clone();
-            for column in &columns {
+            for (index, column) in columns.iter().enumerate() {
+                let view_started = Instant::now();
                 create_column_view(&window, column, &root)?;
+                if column.kind == "website" {
+                    startup_diagnostics::StartupDiagnostics::record_stage(
+                        "website-webview-initialized",
+                        view_started.elapsed(),
+                        Some((index + 1, "website")),
+                    );
+                }
                 if column.kind == "rss" {
                     deliver_rss_snapshot(&window, column, &rss_runtime, &theme)
                         .map_err(std::io::Error::other)?;
@@ -2157,7 +2231,15 @@ fn main() {
                 .lock()
                 .map_err(|_| std::io::Error::other("layout state unavailable"))?
                 .clone();
+            let geometry_started = Instant::now();
             apply_layout(&window, &layout)?;
+            startup_diagnostics::StartupDiagnostics::record_stage(
+                "initial-geometry-applied",
+                geometry_started.elapsed(),
+                None,
+            );
+            startup_diagnostics::StartupDiagnostics::record_marker("native-views-ready");
+            startup_diagnostics::StartupDiagnostics::flush();
             shutdown_trace(&format!(
                 "setup-complete native-site-views={}",
                 layout.columns.len()

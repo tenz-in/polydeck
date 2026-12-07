@@ -3,6 +3,8 @@
 **Updated:** 2026-12-07  
 **Status:** Consolidated D6 review. The original lifecycle false positive is corrected. A focused shutdown and seven warm closes passed, while a later warm run exceeded 30 seconds and one/two-view resource runs lacked clean shutdown traces. Missing benchmarks and product acceptance remain explicitly pending; no missing criterion is passed by source inspection.
 
+**Phase F1 addendum:** Owner-approved Option B conditionally closed the PoC and authorized Windows product development on 2026-12-07. F1 instrumentation observed a 7.35-second four-view disposable-fixture ready time and a 1.67-second natural process-family exit. These are one-run diagnostic observations, not replacements for the original ten-launch cold-start or multi-view lifecycle criteria. See [F1 reliability report](../f1/F1_RELIABILITY_REPORT.md).
+
 | ID | Acceptance criterion | Status | Evidence / notes |
 |---|---|---|---|
 | D6-TECH-01 | Cold-start median ≤4,000 ms across ten valid launches | NOT MET by available sample; 7/10 valid, median 8,619 ms | Valid values: 5,791; 7,574; 7,640.3; 8,619; 9,428.2; 9,829.4; 10,110.8 ms. Full ten-launch result remains incomplete. Even if three further values were below 4,000 ms, the ten-value median would remain above target. No threshold change is proposed. Sanitized values and invalid attempts: `phase-c-cold-start.csv`, `phase-c-cold-start-failures.csv`. |
@@ -74,7 +76,7 @@ Record PASS, FAIL, PENDING or INCONCLUSIVE separately. Missing, invalid, explora
 
 ## Conditional closure and Phase F change control proposal
 
-This mapping is a proposal for owner review. It retains the original criterion and threshold; transfer does not mean pass, waiver, or removal. No implementation is authorized until the owner approves conditional progression and Phase F scope.
+This mapping was originally prepared for owner review. Option B and the Phase F scope were subsequently approved on 2026-12-07. The mapping retains every original criterion and threshold; assignment does not mean pass, waiver, or removal.
 
 | Existing criterion | Status remains | Proposed Phase F assignment / release gate |
 |---|---|---|
@@ -90,3 +92,18 @@ This mapping is a proposal for owner review. It retains the original criterion a
 | D6.3-INT-01 — workspace/session/navigation/scrolling and remaining integration matrix | PENDING except retained owner checks | F1 workspace/profile recovery and F2/F4 interaction checks; F6 release regression matrix. |
 
 The proposed overall package order and separate Technical/Product gates are recorded in [D7 conditional PoC closure](../../D7_CONDITIONAL_POC_CLOSURE.md), [Phase E decision](../../PHASE_E_POST_POC_DECISION.md), [Phase F roadmap](../../PHASE_F_PRODUCT_ROADMAP.md), and [Windows release acceptance criteria](../../WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md). The D6.3C recommendation is superseded only as a progression recommendation; its measurements and gate statuses remain unchanged.
+
+## F1 — Product foundation and reliability addendum
+
+| ID | Acceptance criterion | Status | Evidence / notes |
+|---|---|---|---|
+| F1-APPROVAL-01 | Conditional PoC closure and Windows-only F1/F-scope approval recorded | PASS | Explicit owner approval on 2026-12-07; [D7 record](../../D7_CONDITIONAL_POC_CLOSURE.md). This does not authorize production release. |
+| F1-START-01 | Capture config, native window, shell, each website view, geometry, native-ready and page-ready timing | PASS — instrumentation; PARTIAL — performance diagnosis | Privacy-safe CSV captures a four-view fixture. Config 0 ms; window build 39 ms; shell build 746 ms; first website view 5,740 ms; later views 287/224/198 ms; initial geometry 19 ms. First WebView/profile initialization is the clear measured bottleneck. No speculative concurrency or ownership redesign was made. |
+| F1-START-02 | Cold-start median ≤4,000 ms across ten valid launches | NOT MET / PENDING repeat | Historical seven-sample median remains 8,619 ms. New four-view fixture reached verified native-ready in 7,350 ms once; this is a diagnostic sample, not the approved ten-launch cold-start result. Preserve original threshold for F6/release. |
+| F1-LIFE-01 | Natural process-family exit timing with fresh active PID+creation-time snapshots | PASS — two focused disposable fixture runs; broader matrix PENDING | Current run observed 1,666 ms after close; prior F1 instrumented run observed 1,664 ms. Both had close and app-exit traces, and disposable profile cleanup completed. Earlier 285.1-second long-tail observation remains valid historical evidence; its exact natural exit time was not captured. No general bounded-shutdown guarantee is claimed. |
+| F1-LIFE-02 | Same config/profile duplicate instance is refused deterministically | PASS — unit test; PENDING — two-process host scenario | Windows named mutexes protect canonical config and profile roots. Unit test verifies duplicate-config and duplicate-profile refusal and lock release on drop. The user-facing runtime conflict dialog and failed-initialization host path remain pending. |
+| F1-PROFILE-01 | Preserve owner-authenticated persistent profiles and validate session reliability | PENDING owner verification | Agent tests use disposable profiles only. No personal profile, credentials, cookies, or tokens were inspected or modified. |
+| F1-CONFIG-01 | Workspace serialization, validation, migration, recovery and atomic-write regressions | PASS — automated | Existing workspace unit tests pass. Runtime persistence against owner configuration remains untouched; existing D3 evidence is retained. |
+| F1-DIAG-01 | Lightweight local diagnostics omit browsing/authentication data and have bounded storage | PASS — implementation/source review | Startup CSV logs timings and event labels only; no URLs, titles, local paths, page content, profile identifiers or auth data. File rotates at 256 KiB. Host retention/privacy behavior beyond this review is not separately acceptance-tested. |
+| F1-TEST-01 | Automated regression suite and release build | PASS | `cargo test --locked --offline`: 21 tests passed (20 app + 1 metrics). `cargo build --release --locked --offline --bin polydeck-plus --bin phase_c_metrics` succeeded. |
+| F1-GATE-01 | F1 exit review | NOT YET PASSED | Startup target remains unmet, profile persistence and two-process host conflict remain pending, and long-tail shutdown is not fully characterized. No F2 work begins until F1 review. |

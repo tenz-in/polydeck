@@ -182,6 +182,7 @@ pub fn create(
     initialization_script: String,
 ) -> tauri::Result<()> {
     let profile_identifier = profile_identifier(profile).map_err(std::io::Error::other)?;
+    let diagnostic_label = label.to_owned();
     let builder = WebviewBuilder::new(label, initial_url)
         .use_https_scheme(true)
         .profile_identifier(profile_identifier)
@@ -189,6 +190,9 @@ pub fn create(
         .initialization_script(initialization_script)
         .devtools(false)
         .on_navigation(is_allowed_navigation)
+        .on_page_load(move |_, payload| {
+            crate::record_startup_page_load(&diagnostic_label, payload.event());
+        })
         .on_new_window(deny_new_window)
         .on_permission_request(deny_permissions);
 

@@ -1,9 +1,9 @@
 # D7 — Conditional PoC Closure
 
-**Decision status:** Proposed for project-owner approval  
-**Baseline:** D6.3C at commit `e811748`  
+**Decision status:** OWNER-APPROVED conditional closure and Windows-only Phase F progression (2026-12-07)
+**Approval baseline:** `431073d`
 **Scope:** Windows desktop Polydeck+ only  
-**Phase E and Phase F implementation:** Not started
+**Phase E decision:** Complete; F1 in progress
 
 ## Executive decision
 
@@ -13,7 +13,7 @@ This evidence supports the project review's recommendation to close the PoC cond
 
 - **Full Technical GO: NOT ACHIEVED.** The available cold-start median is 8,619 ms against the unchanged 4,000 ms target. Four-view idle private working set passes; representative active CPU and the Edge comparison are pending. Shutdown usually completed quickly in observed runs, but one warm run exceeded the 30-second observation; exact natural exit time and cause remain unresolved.
 - **Product GO: PENDING.** Bluesky custom feeds and login persistence, Reddit login persistence, and ordinary website authentication persistence remain unverified by the owner.
-- **Conditional closure and progression are recommendations, not owner approval.** The owner must explicitly approve the conditional PoC closure, conditional progression into Phase F, and the proposed Phase F scope.
+- **Conditional closure and progression are OWNER-APPROVED** as of 2026-12-07. The approval authorizes Windows Phase F development only, not production release.
 
 Architectural feasibility and production readiness are separate conclusions. A conditional transition may authorize limited Windows development while the full Technical GO and Product GO gates remain open; it cannot convert any failed, incomplete, or untested criterion into a pass.
 
@@ -56,15 +56,19 @@ Personal-feed screenshots were not published. No credentials, cookies, tokens, o
 
 The existing detailed evidence remains authoritative: [D6.3C decision package](evidence/d6/D6_3C_POC_DECISION_PACKAGE.md), [D6.3 QA report](evidence/d6/D6_3_INTEGRATION_PERFORMANCE_QA.md), [acceptance ledger](evidence/d6/ACCEPTANCE_LEDGER.md), and [risk register](evidence/d6/RISK_REGISTER.md).
 
-## Conditional closure recommendation
+## Owner decision — 2026-12-07
 
-**Recommended owner decision:** accept Phase D as **conditionally closed** and authorize the proposed Windows-only Phase F scope, with F1 reliability work first and no public release or production-readiness claim until the Windows release criteria pass.
+The owner explicitly selected Option B of the Phase E decision: accept Phase D and the PoC as **conditionally closed**, authorize Windows-only Phase F product development in the approved package order, and retain Rust, Tauri and native WebView2 as the preferred architecture. This authorization permits product development only; it does not authorize production release or production support commitments.
 
-The conditional progression should explicitly retain:
+The following gates and limitations remain in force:
 
 1. Full Technical GO as outstanding until every mandatory technical criterion, including the original startup, memory, CPU, shutdown, security and comparative benchmark gates, is satisfied.
 2. Product GO as outstanding until the owner-required Bluesky, Reddit, authentication, workspace, and daily-use workflows are accepted.
 3. RSS disabled unless separately reprioritized and its essential security/lifecycle validation passes.
 4. No Android, browser extension, standalone webapp, backend, social API integration, scraping, or dedicated publishing functionality in Phase F.
 
-This conditional closure record is submitted for review only. It does not enact the closure or start Phase F. The owner must explicitly approve both conditional progression and the proposed scope.
+### F1 progress since the conditional closure
+
+The F1 report adds one four-view disposable fixture startup measurement of 7,350 ms and identifies first website WebView initialization (5,740 ms) as its largest recorded stage. This diagnostic sample does not replace the historical seven-launch 8,619 ms median or pass the ten-launch ≤4,000 ms criterion. Two disposable four-view normal exits were observed at 1,664 and 1,666 ms after close; the prior 285.1-second follow-up observation remains unresolved because its exact natural exit time was not captured. A named-mutex guard protects shared config/profile roots and its collision behavior passes a Windows unit test; a simultaneous second-process UI test and owner authentication-persistence verification remain pending. Details are in the [F1 reliability report](evidence/f1/F1_RELIABILITY_REPORT.md) and [acceptance ledger](evidence/d6/ACCEPTANCE_LEDGER.md).
+
+**Formal disposition:** Phase D / the PoC is **conditionally closed**. Phase F begins with F1. Full Technical GO and Product GO remain outstanding. This approved progression does not waive, relax or reclassify any criterion. RSS remains disabled, and the approved scope remains Windows-only.

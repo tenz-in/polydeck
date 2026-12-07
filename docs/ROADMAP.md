@@ -64,7 +64,7 @@
 - D6.2 — Owner visual/interaction refinement: shell/reader scrollbars use a low-visibility hover/focus treatment; Reddit width guidance is available below a provisional 520 logical px; shell/settings/reader colors, app mark, favicon and native window icon use the blue palette. D6.1 behavior remains retained. Reddit's narrow responsive behavior is now an owner-accepted site limitation; see [D6.2 UX report](evidence/d6/D6_2_UX_REPORT.md).
 - D6.2B–D6.2D — Native shell menu popup experiments and startup recovery investigation are retained as history. Owner reports that the menu windows remained unusable. The agent environment could not distinguish the startup candidates, so no startup root cause is claimed. D6.2E restores the owner-known-good expanded shell-panel menus from `c41c5e7` as a targeted change while retaining later unrelated work. The extra vertical space is accepted as a temporary limitation. Native popup menus and FluentOverlay scrollbar refinement are deferred to Phase F; external websites remain unstyled. See [D6.2E recovery report](evidence/d6/D6_2E_STABILITY_RECOVERY.md) and [D6 ledger](evidence/d6/ACCEPTANCE_LEDGER.md).
 - D6.2E — Stability recovery: the owner confirms the recovered app is ordinarily interactive and accepts expanded-shell menus and their temporary vertical cost. Compact native menus and overlay scrollbars are deferred to Phase F.
-- D6.3C — Bounded QA and PoC decision preparation: corrected process-attribution evidence and D6.3B measurements are retained. Startup source review confirms shell-first setup followed by sequential native website WebView creation; no per-stage bottleneck is isolated. Seven valid cold-start samples have a median of 8,619 ms, so the 4-second target is not met; three more launches cannot bring the ten-value median below target. One/two/four-view idle measurements and the four-view private-working-set PASS are documented. Active CPU, workspace switching, Edge comparison, duplicate-instance behavior, remaining warm trials, and login persistence remain pending. See [D6.3C PoC decision package](evidence/d6/D6_3C_POC_DECISION_PACKAGE.md). RSS stays disabled. The D6.3C review recommended no implicit progression; the later D7 proposal recommends conditional Windows progression, subject to explicit owner approval, without changing any gate status.
+- D6.3C — Bounded QA and PoC decision preparation: corrected process-attribution evidence and D6.3B measurements are retained. Seven valid cold-start samples had a median of 8,619 ms, missing the 4-second target. The four-view idle private-working-set criterion passed; active CPU, Edge comparison and several product checks remained pending. See [D6.3C PoC decision package](evidence/d6/D6_3C_POC_DECISION_PACKAGE.md). RSS stays disabled.
 - Complete D6 technical validation: ten-launch cold-start median ≤4,000 ms; four-view idle private working set ≤1.2 GB after five-minute settling; representative active CPU mean ≤35% in the final five minutes of a 15-minute run; and full comparative Edge benchmarking. These remain mandatory for full Technical GO and before final Product GO.
 - Complete the other Phase C-approved deferred validation: exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless already established as minimum profile evidence).
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
@@ -74,19 +74,17 @@
 
 ## D7: Conditional PoC Closure
 
-- The formal [D7 conditional closure record](D7_CONDITIONAL_POC_CLOSURE.md) is prepared for owner approval. It distinguishes demonstrated architectural feasibility from production readiness.
-- The project review recommends conditionally closing the PoC and proceeding to a bounded Windows-only Phase F after explicit owner approval. This is a recommendation, not an approved transition.
+- **OWNER-APPROVED 2026-12-07:** Phase D / the PoC is conditionally closed and the approved Windows-only Phase F scope/order are authorized. This authorizes development, not production release. The [D7 closure record](D7_CONDITIONAL_POC_CLOSURE.md) distinguishes architectural feasibility from production readiness.
 - Full Technical GO remains outstanding: cold-start target not met by the available sample, shutdown tail unresolved, and active CPU, Edge comparison, duplicate-instance and other release checks pending. The four-view private-working-set criterion passed.
 - Product GO remains pending: core Bluesky/Reddit main workflows are owner-verified, while custom feeds and login persistence checks remain open.
-- D7 must not convert pending or failed evidence to PASS. The owner must explicitly approve conditional closure and the Phase F scope.
+- D7 does not convert pending or failed evidence to PASS. Full Technical GO and Product GO remain outstanding.
 
 ## Phase E: Post-PoC Decision
 
-- The [Phase E decision document](PHASE_E_POST_POC_DECISION.md) presents options to continue technical investigations only, conditionally progress into Windows product development, or stop/suspend.
-- Recommendation: conditionally authorize the scoped Windows-only Phase F, with F1 reliability first and no public release until the release gates pass. This recommendation requires explicit owner approval.
-- Phase E exit gate: record the owner's selected option, risk acceptance, and approved package scope. Until then, Phase F implementation is not authorized.
+- **Complete:** the owner selected Option B and approved the scoped Windows-only Phase F on 2026-12-07; see the [Phase E decision](PHASE_E_POST_POC_DECISION.md).
+- Development is authorized with F1 first. There is no production release authorization; all original technical/product gates stay unchanged.
 
-## Phase F: Windows Product Development (proposed)
+## Phase F: Windows Product Development (approved; F1 in progress)
 
 See the detailed [Phase F product roadmap](PHASE_F_PRODUCT_ROADMAP.md), [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md), [prioritized backlog](PRODUCT_BACKLOG.md), and [risk register](evidence/d6/RISK_REGISTER.md).
 
@@ -99,7 +97,8 @@ See the detailed [Phase F product roadmap](PHASE_F_PRODUCT_ROADMAP.md), [Windows
 
 RSS remains deferred unless the owner explicitly reprioritizes it. Android is a subsequent phase after Windows completion. Browser extension remains optional future exploration; no standalone webapp is planned. No framework migration, social API, scraping, backend, synchronization, or dedicated publishing functionality is included.
 
-**Phase F approval gate:** no implementation begins until the owner explicitly approves conditional progression and this proposed scope.
+- **F1 status:** startup stage recording, PID/creation-time natural-shutdown observation, and a Windows named-mutex guard for shared configuration/profile roots are implemented. F1 evidence and remaining acceptance checks are in [F1 reliability report](evidence/f1/F1_RELIABILITY_REPORT.md).
+- F2–F6 remain in the approved order and have not started. Full Technical GO and Product GO are not claimed.
 
 ## Change control
 

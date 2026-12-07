@@ -554,6 +554,8 @@ mod windows_metrics {
         diagnostics: &Path,
         timeout: Duration,
     ) -> io::Result<u128> {
+        const CLEANUP_DEADLINE: Duration = Duration::from_secs(30);
+        const NATURAL_EXIT_OBSERVATION_LIMIT: Duration = Duration::from_secs(300);
         let ids = family(root, root_start)?;
         let mut tracked = BTreeMap::new();
         for pid in &ids {
@@ -575,7 +577,11 @@ mod windows_metrics {
         let mut close_trace_unix_ms = None;
         let mut last_seen_after_close = BTreeMap::<u32, u128>::new();
         let mut polls_after_close = 0u64;
-        let deadline = Instant::now() + timeout;
+        let close_request_deadline = Instant::now() + timeout;
+        let mut observations = vec![String::from(
+            "elapsed_after_close_ms,active_family_count,active_pid_creation_parent_image\n",
+        )];
+        let mut cleanup_deadline_recorded = false;
         loop {
             for pid in family(root, root_start)? {
                 if let Ok(started) = process_start(pid) {
@@ -603,23 +609,38 @@ mod windows_metrics {
             }
             let active_rows = tracked_rows(&tracked, &rows);
             let mut active_owned = Vec::new();
+            let mut observation_members = Vec::new();
             for row in active_rows {
                 match (tracked.get(&row.pid), process_start(row.pid)) {
                     (Some(expected), Ok(actual)) if actual == *expected => {
-                        active_owned.push(format!(
-                            "pid={} parent={} image={}",
-                            row.pid, row.parent, row.image
-                        ));
+                        let member = format!(
+                            "pid={}:created={}:parent={}:image={}",
+                            row.pid, expected, row.parent, row.image
+                        );
+                        active_owned.push(member.clone());
+                        observation_members.push(member);
                     }
                     // A PID that was reused by a newer process is no longer the
                     // original child. Creation time prevents attribution leakage.
                     (Some(_), Ok(_)) => {}
-                    (Some(_), Err(error)) => active_owned.push(format!(
-                        "pid={} parent={} image={} status=query-inconclusive ({error})",
-                        row.pid, row.parent, row.image
-                    )),
+                    (Some(expected), Err(error)) => {
+                        let member = format!(
+                            "pid={}:created={}:parent={}:image={}:status=query-inconclusive ({error})",
+                            row.pid, expected, row.parent, row.image
+                        );
+                        active_owned.push(member.clone());
+                        observation_members.push(member);
+                    }
                     (None, _) => {}
                 }
+            }
+            if let Some(close_at) = close_observed_at {
+                observations.push(format!(
+                    "{},{},{}\n",
+                    close_at.elapsed().as_millis(),
+                    observation_members.len(),
+                    csv_escape(&observation_members.join(";"))
+                ));
             }
             if active_owned.is_empty() && close_logged && exit_logged {
                 let observed_all_absent_ms = close_observed_at
@@ -644,16 +665,34 @@ mod windows_metrics {
                 }
                 fs::write(diagnostics.join("shutdown-process-timing.csv"), csv)?;
                 fs::write(
+                    diagnostics.join("shutdown-process-observations.csv"),
+                    observations.join(""),
+                )?;
+                let cleanup_status = if observed_all_absent_ms <= CLEANUP_DEADLINE.as_millis() {
+                    "clean-within-30s-deadline"
+                } else {
+                    "late-natural-exit"
+                };
+                fs::write(
                     diagnostics.join("shutdown-process-timing.json"),
                     format!(
-                        "{{\n  \"root_pid\": {root},\n  \"window_close_trace_unix_ms\": {},\n  \"run_exit_trace\": true,\n  \"tracked_family_processes\": {},\n  \"last_live_observation_ms_after_close\": {max_last_seen_ms},\n  \"all_absent_observed_ms_after_close\": {observed_all_absent_ms},\n  \"process_snapshot_polls_after_close\": {polls_after_close},\n  \"completion_basis\": \"all original PID+creation-time pairs absent from fresh Toolhelp32 process snapshots\"\n}}\n",
+                        "{{\n  \"root_pid\": {root},\n  \"window_close_trace_unix_ms\": {},\n  \"run_exit_trace\": true,\n  \"tracked_family_processes\": {},\n  \"last_live_observation_ms_after_close\": {max_last_seen_ms},\n  \"all_absent_observed_ms_after_close\": {observed_all_absent_ms},\n  \"cleanup_deadline_ms\": {},\n  \"cleanup_status\": \"{cleanup_status}\",\n  \"process_snapshot_polls_after_close\": {polls_after_close},\n  \"completion_basis\": \"all original PID+creation-time pairs absent from fresh Toolhelp32 process snapshots\"\n}}\n",
                         close_trace_unix_ms.unwrap_or_default(),
-                        tracked.len()
+                        tracked.len(),
+                        CLEANUP_DEADLINE.as_millis()
                     ),
                 )?;
-                return Ok(observed_all_absent_ms);
+                if observed_all_absent_ms <= CLEANUP_DEADLINE.as_millis() {
+                    return Ok(observed_all_absent_ms);
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!(
+                        "process family exited naturally after {observed_all_absent_ms} ms, beyond the 30-second acceptance deadline"
+                    ),
+                ));
             }
-            if Instant::now() >= deadline {
+            if close_observed_at.is_none() && Instant::now() >= close_request_deadline {
                 let survivors = if active_owned.is_empty() {
                     "no matching PID+creation-time rows in the active process snapshot, but close/exit traces were incomplete".to_owned()
                 } else {
@@ -669,6 +708,46 @@ mod windows_metrics {
                         "normal close did not verify process-family cleanup and exit traces by the deadline: {survivors}; no forced termination attempted"
                     ),
                 ));
+            }
+            if let Some(close_at) = close_observed_at {
+                let elapsed = close_at.elapsed();
+                if elapsed >= CLEANUP_DEADLINE && !cleanup_deadline_recorded {
+                    cleanup_deadline_recorded = true;
+                    fs::write(
+                        diagnostics.join("shutdown-process-at-30s.txt"),
+                        if active_owned.is_empty() {
+                            "No original PID+creation-time process rows were active at 30 seconds; waiting for explicit application exit trace."
+                                .to_owned()
+                        } else {
+                            format!("Active at 30 seconds: {}", active_owned.join("; "))
+                        },
+                    )?;
+                }
+                if elapsed >= NATURAL_EXIT_OBSERVATION_LIMIT {
+                    fs::write(
+                        diagnostics.join("shutdown-process-observations.csv"),
+                        observations.join(""),
+                    )?;
+                    fs::write(
+                        diagnostics.join("process-family-after-timeout.txt"),
+                        if active_owned.is_empty() {
+                            "No active original process rows, but normal app exit trace was not observed within 300 seconds."
+                                .to_owned()
+                        } else {
+                            format!(
+                                "Still active after 300 seconds: {}",
+                                active_owned.join("; ")
+                            )
+                        },
+                    )?;
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!(
+                            "normal shutdown did not complete within 300 seconds; last active family: {}",
+                            active_owned.join("; ")
+                        ),
+                    ));
+                }
             }
             thread::sleep(Duration::from_millis(200));
         }
@@ -1144,7 +1223,7 @@ mod windows_metrics {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        let _ = wait_ready(
+        let (ready_duration, _) = wait_ready(
             &mut child,
             start,
             app,
@@ -1164,6 +1243,18 @@ mod windows_metrics {
         )?;
         let _ = child.wait()?;
         write_shutdown_summary(output, 4, shutdown_ms)?;
+        let startup_source = roots.diagnostics.join("startup-stage-timings.csv");
+        if startup_source.exists() {
+            let startup_output = output.with_extension("startup-stage-timings.csv");
+            fs::copy(startup_source, startup_output)?;
+        }
+        fs::write(
+            output.with_extension("f1-runtime.json"),
+            format!(
+                "{{\n  \"fixture_views\": 4,\n  \"launch_to_verified_ready_ms\": {:.1},\n  \"process_family_absent_observed_ms_after_close\": {shutdown_ms},\n  \"normal_close_trace\": true,\n  \"run_exit_trace\": true,\n  \"disposable_profile_cleanup\": true,\n  \"acceptance_deadline_ms\": 30000\n}}\n",
+                ready_duration.as_secs_f64() * 1000.0
+            ),
+        )?;
         roots.cleanup()?;
         Ok(())
     }
