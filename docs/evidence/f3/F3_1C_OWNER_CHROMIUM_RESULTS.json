@@ -1,0 +1,101 @@
+{
+  "execution": "Owner-executed synthetic Chromium runtime evidence",
+  "browser": {
+    "family": "Chromium",
+    "product": "Microsoft Edge",
+    "executable": "msedge.exe",
+    "version": "not captured",
+    "webview2Specific": false
+  },
+  "fixture": "local synthetic feed only",
+  "scenarioCount": 11,
+  "scenarios": [
+    {
+      "scenario": "restart-and-insert-above",
+      "semanticMatch": true,
+      "savedSyntheticId": "https://fixture.invalid/posts/item-040",
+      "restoredSyntheticId": "https://fixture.invalid/posts/item-040",
+      "nextOlderSyntheticId": "item-041",
+      "nextOlderCorrect": true,
+      "afterRestorationScroll": {
+        "status": "scrolled",
+        "id": "item-041",
+        "visible": true
+      },
+      "requestedViewportRatio": 0.2995300751879699,
+      "measuredErrorViewportHeights": 0,
+      "geometryWithinFivePercentOfViewport": true,
+      "secondDocumentLoaderChanged": true,
+      "isolation": {
+        "pageGlobalInvisibleToProbe": true,
+        "probeGlobalInvisibleToPage": true,
+        "hostInvokeAbsent": true
+      },
+      "rootProcessExit": 0
+    },
+    {
+      "scenario": "reordered-anchor",
+      "status": "restored",
+      "semanticMatch": true
+    },
+    {
+      "scenario": "deleted-anchor",
+      "status": "anchor-not-currently-loaded",
+      "safeFailure": true
+    },
+    {
+      "scenario": "virtualized-anchor-absent",
+      "status": "anchor-not-currently-loaded",
+      "safeFailure": true
+    },
+    {
+      "scenario": "nested-scroll-container",
+      "status": "restored",
+      "container": "nested",
+      "semanticMatch": true,
+      "geometryErrorViewportHeights": 0
+    },
+    {
+      "scenario": "delayed-layout",
+      "status": "restored",
+      "semanticMatch": true,
+      "geometryErrorViewportHeights": 0
+    },
+    {
+      "scenario": "bounded-incremental-load",
+      "status": "restored",
+      "chunks": 1,
+      "withinLimit": true,
+      "semanticMatch": true
+    },
+    {
+      "scenario": "ambiguous-identifier",
+      "status": "ambiguous-anchor",
+      "safeFailure": true
+    },
+    {
+      "scenario": "navigation-invalidates-prior-generation",
+      "staleRejected": true
+    },
+    {
+      "scenario": "wheel-cancels-restoration",
+      "status": "cancelled",
+      "cancellationWorked": true,
+      "scrollUnchanged": true,
+      "fixturePositionSetup": true,
+      "note": "synthetic local wheel event, not a physical mouse event"
+    },
+    {
+      "scenario": "host-result-validation",
+      "rejectedCount": 6,
+      "totalCases": 6,
+      "validRecordAccepted": true,
+      "allRejected": true
+    }
+  ],
+  "retainedDisposableProfileCount": 2,
+  "processFamilyVerified": false,
+  "cleanup": "Profiles retained pending process-family verification",
+  "authenticatedProfilesUsed": false,
+  "liveSitesUsed": false
+}

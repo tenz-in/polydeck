@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2 approved and F2.3 owner-accepted 2026-12-07; F3.1C runtime proof gate
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F3.1D synthetic WebView2 core scenario passed 2026-12-07; restricted live-site scope awaits review
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -21,7 +21,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner explicitly approved conditional progression to F2 on 2026-12-07. This is development authorization, not a waiver or Full Technical GO. F2.3 is owner-accepted at the product level; individually unverified runtime rows remain pending. F3.1B's conditional local-fixture experiment was approved. F3.1C refined a bounded probe and tried the versioned Edge headless runner on a fixed loopback port plus the installed Chrome engine. Edge exited before exposing CDP; Chrome's Crashpad helper failed to launch. No fixture executed, no semantic accuracy was measured, and no WebView2-specific test was run. F3.1C recommends NO-GO for live-site investigation until the local experiment passes. F3.2 remains unauthorized. F4 remains unstarted; F3 and F4 remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding F1 criteria remain mandatory release gates. The owner approved conditional progression to F2 on 2026-12-07; this is development authorization, not a waiver or Full Technical GO. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3.1C's historical agent Edge/Chrome launch failures remain documented. The owner later executed all 11 synthetic Chromium scenarios successfully; F3.1D then passed the core semantic restore scenario through WebView2's host-side CDP API using a bundled local fixture. This confirms a narrow local mechanism only. Controller destruction/recreation, profile-family cleanup, physical cancellation, runtime-version capture and live-site behavior remain pending. A restricted Bluesky/Reddit feasibility scope is proposed for the next review but is not authorized here. F3.2 production implementation, F4 and F5 remain unstarted; F6 consumes results from prior packages.
 
 ## F1 — Product foundation and reliability
 
@@ -108,7 +108,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Divider dragging remains discoverable and reliable; owner-approved unequal-width resizing, layout persistence, focus mode, blue palette and external-link behavior do not regress.
 - Any scrollbar refinement is separately marked PASS only on surfaces Polydeck+ controls. External site scrollbars remain unchanged unless a safe native mechanism is verified.
 
-## F3 — Persistent Reading Position (GitHub Issue #2; F3.1C runtime proof gate)
+## F3 — Persistent Reading Position (GitHub Issue #2; F3.1D WebView2 review gate)
 
 ### F3.1 — Feasibility finding
 
@@ -116,7 +116,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Pinned Tauri 2.13.0 and Wry 0.58.2 expose WebView navigation and script-evaluation APIs, but no native scroll-position/session serialization API. WebView2 profile persistence concerns browser data; it does not document scroll/session restore across destroyed views or app restart. Browser history may restore scroll during history traversal as user-agent behavior, not as Polydeck-managed durable position.
 - Windows UI Automation `ScrollPattern` documents normalized geometric percentages and set-position, but has no associated scroll event. WebView2 exposes an accessibility projection, yet actual child-WebView scroll-container availability and stability are untested. Percentages cannot preserve post identity through inserted, deleted, reordered, or virtualized feed items.
 - The owner has now authorized a narrow F3.1B research exception to inspect only the minimum DOM needed to identify one visible item's stable key/permalink and relative geometry in a local fixture, through a host-controlled isolated JS context. This does not authorize live account testing, production integration, DOM text extraction, page hooks, or broader scraping.
-- F3.1C revised the probe to use bounded hit-testing, capped search, strict host record validation, and cancellation signals. Edge exited before its fixed loopback CDP endpoint appeared; Chrome exited after a Crashpad startup error. No anchor scenario ran, no restoration accuracy exists, and no WebView2-specific runtime was attempted. See [F3.1C runtime report](evidence/f3/F3_1C_SEMANTIC_ANCHOR_RUNTIME_POC.md). A one-command owner-host local fixture run is provided there. Restricted live-site investigation is NO-GO until the local suite and isolation assertions pass. F3.2 remains unauthorized.
+- F3.1C's agent-side Edge/Chrome launch failures remain historical evidence. The owner later passed all 11 synthetic Edge/Chromium cases. F3.1D's standalone Tauri/WebView2 host test passed semantic restoration of item-040 after seven new items were inserted, zero viewport-height error, item-041 continuation, separate JS globals and shared DOM. The test navigated to a new document in the same WebView controller; controller destruction/recreation and actual remote-site behavior remain pending. It used an empty Tauri capability list and no registered application commands; the injected internal transport symbol was present. See [F3.1C evidence](evidence/f3/F3_1C_SEMANTIC_ANCHOR_RUNTIME_POC.md), [sanitized owner results](evidence/f3/F3_1C_OWNER_CHROMIUM_RESULTS.json), [F3.1D report](evidence/f3/F3_1D_WEBVIEW2_VERIFICATION.md), and [WebView2 result](evidence/f3/F3_1D_WEBVIEW2_RESULTS.json). This evidence supports review of a restricted live-site feasibility proposal only; it does not authorize live-site testing or F3.2.
 
 ### Work
 

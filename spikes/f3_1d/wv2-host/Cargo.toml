@@ -1,0 +1,14 @@
+[package]
+name = "polydeck-f3-1d-webview2-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tauri = { version = "=2.13.0", features = ["unstable"] }
+webview2-com = "=0.39.1"
+serde_json = "=1.0.154"
+windows = "=0.62.2"
+
+[build-dependencies]
+tauri-build = "=2.8.0"

@@ -1,8 +1,8 @@
 # F3.1C — Semantic Reading Anchor Runtime Proof of Concept
 
 **Baseline:** `eeeca84ac2283679b8c254a8925310dc340af1d6`  
-**Status:** Runtime proof not obtained; experiment remains **INCONCLUSIVE**.  
-**Recommendation:** **NO-GO for a restricted live-site feasibility experiment** until the local isolated-world fixture suite completes. F3.2 remains unauthorized.
+**Status at F3.1C agent review:** Runtime proof not obtained; experiment was **INCONCLUSIVE**. **Owner follow-up:** synthetic Chromium suite later passed on the normal Windows host; see below.
+**Recommendation at F3.1C gate:** **NO-GO for a restricted live-site feasibility experiment** until the local isolated-world fixture suite completes. F3.2 remains unauthorized.
 
 ## Scope and evidence rules
 
@@ -35,9 +35,19 @@ The F3.1B attempts used `--remote-debugging-port=0` and observed the Edge root p
 | F3.1C corrected harness | Versioned Edge 158.0.4370.61, headless, isolated user-data directory, fixed loopback port, stderr logging | Root process exited code 0 before `/json/version`; output was empty. Profile retained. |
 | F3.1C alternate engine | Installed Chrome, same fixed-port harness and local fixture | Exited with code `4294930433`; stderr reported the Crashpad pipe ended and “crash server failed to launch, self-terminating.” Profile retained. |
 
-The evidence narrows the blocker to headless browser launch/debugging in this execution environment. It does not identify whether policy, process brokering, Crashpad, runtime configuration, or another host restriction is responsible. No security policy was changed, no sandbox was disabled, and no process was forcibly terminated. A Wv2-specific native test application was not built or run; WebView2 runtime compatibility remains **PENDING**.
+At the time of the agent run, the evidence narrowed the blocker to headless browser launch/debugging in that execution environment. It did not identify whether policy, process brokering, Crashpad, runtime configuration, or another host restriction was responsible. No security policy was changed, no sandbox was disabled, and no process was forcibly terminated. These historical launch failures remain valid for that environment; the owner later completed the synthetic Chromium experiment described below.
 
-## Scenario results
+## Owner-executed synthetic Chromium follow-up
+
+The owner ran the harness on the normal Windows host using Microsoft Edge (`msedge.exe`; browser version not captured). The sanitized record is [F3_1C_OWNER_CHROMIUM_RESULTS.json](F3_1C_OWNER_CHROMIUM_RESULTS.json). All 11 scenario records report their expected outcomes: semantic `item-040` restoration after seven new items were inserted above it, `item-041` as the next older item, zero viewport-height error, successful reordered/nested/delayed/incremental restoration, safe deleted/virtualized/ambiguous/stale-generation handling, synthetic wheel cancellation, and rejection of six malformed host records. The root Edge process exited with code 0 for the core case.
+
+This is **owner-executed synthetic Chromium runtime evidence**, not WebView2-specific proof or live-site acceptance. The two disposable profile directories were retained because process-family attribution was not verified. They remain in ignored `target/f3_1c/`; no profile cleanup or process termination was performed.
+
+F3.1D subsequently ran a separate native WebView2 host proof. See [F3_1D_WEBVIEW2_VERIFICATION.md](F3_1D_WEBVIEW2_VERIFICATION.md). That test verifies the core synthetic document-session scenario through WebView2 host-side CDP; native WebView controller destruction/recreation and external-site behavior remain pending.
+
+## Scenario results at F3.1C agent review
+
+The table records the agent-side state before the owner's later successful run. For Chromium scenarios, owner evidence above supersedes the then-pending statuses. It does not supersede WebView2-specific or process-cleanup results.
 
 The runner is prepared to exercise a synthetic anchor across browser/document recreation, insertions above the anchor, bounded reorder/delete/virtualization cases, nested scrolling, delayed layout, limited incremental loading, ambiguous identifiers, malformed host results, navigation-generation invalidation, and cancellation. Because neither browser reached CDP, the runner did not invoke `Page.createIsolatedWorld` or execute any fixture scenario.
 
@@ -79,6 +89,4 @@ The harness creates profiles only below ignored `target\f3_1c\`, never uses the 
 
 ## Decision
 
-**NO-GO for a restricted live-site feasibility experiment at this review gate.** The crucial local proof—capture one semantic item, persist only its synthetic key and relative position, recreate the document, add items above it, restore the same item, then continue to older content—has not run. Isolated-world assertions, failure handling, geometry accuracy, cancellation, and WebView2-specific behavior are also unverified.
-
-The next useful action is one owner-host run of the command above. If it fails on the ordinary Windows host, a separate minimal Rust/WebView2 fixture app should be considered only with a new bounded implementation task. Do not access Bluesky/Reddit or begin F3.2 until the local browser-engine suite passes and WebView2-specific isolation is reviewed. Full Technical GO and Product GO remain outstanding.
+At the F3.1C gate, **NO-GO** was the evidence-based recommendation because the local browser-engine proof had not run. The owner-host synthetic run later closed that Chromium-engine gap, and the separate F3.1D run supplied core WebView2-specific local evidence. These results do not authorize live-site testing. See the F3.1D review for the current scoped recommendation. F3.2 production implementation remains unauthorized; Full Technical GO and Product GO remain outstanding.

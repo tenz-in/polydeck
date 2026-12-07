@@ -1,0 +1,24 @@
+{
+  "configuredCapabilities": 0,
+  "declaredApplicationCommandHandlers": 0,
+  "documentGenerationChanged": true,
+  "evidenceKind": "agent-executed synthetic local fixture",
+  "isolatedGlobals": true,
+  "measuredErrorViewportHeights": 0,
+  "nextOlder": {
+    "id": "item-041",
+    "status": "scrolled",
+    "visible": true
+  },
+  "nextOlderCorrect": true,
+  "profileRetained": true,
+  "requestedViewportRatio": 0.29982183356034126,
+  "restoredSyntheticId": "https://fixture.invalid/posts/item-040",
+  "runtime": "WebView2 via ICoreWebView2.CallDevToolsProtocolMethod",
+  "savedSyntheticId": "https://fixture.invalid/posts/item-040",
+  "semanticMatch": true,
+  "sharedDom": true,
+  "status": "PASS",
+  "tauriInternalSymbolPresent": true,
+  "webViewDestroyed": false
+}

@@ -30,6 +30,11 @@
     }
   };
 
+  const allowedFixtureDocument = () =>
+    location.pathname.endsWith('/feed.html')
+    && ((location.protocol === 'file:')
+      || (location.protocol === 'https:' && location.host === 'tauri.localhost'));
+
   const scrollContainerFor = (item) => {
     let node = item.parentElement;
     for (let steps = 0; node && node !== document.body && steps < LIMITS.ancestorSteps; steps++, node = node.parentElement) {
@@ -80,7 +85,7 @@
   };
 
   const capture = () => {
-    if (location.protocol !== 'file:' || !location.pathname.endsWith('/feed.html')) return { status: 'wrong-document' };
+    if (!allowedFixtureDocument()) return { status: 'wrong-document' };
     const y = Math.round(window.innerHeight * 0.3);
     const article = articleFromPoint(Math.round(window.innerWidth * 0.5), y);
     if (!article) return { status: 'no-item-at-reading-line' };
@@ -108,7 +113,7 @@
       || record.viewportRatio < LIMITS.ratioMin || record.viewportRatio > LIMITS.ratioMax) {
       return { status: 'invalid-record' };
     }
-    if (location.protocol !== 'file:' || !location.pathname.endsWith('/feed.html')) return { status: 'wrong-document' };
+    if (!allowedFixtureDocument()) return { status: 'wrong-document' };
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
     let nodes = 0;
     let articles = 0;

@@ -221,6 +221,27 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F3.1C-WV2-01 | WebView2-specific isolated-world compatibility | PENDING | No standalone Rust/WebView2 test app was built or run. Chromium/Edge engine results would not substitute for this check. |
 | F3.1C-GATE-01 | Restricted live-site experiment recommendation | NO-GO | Do not access Bluesky/Reddit until the local matrix and isolation assertions pass. F3.2 remains unauthorized. A host-side command is in the F3.1C report. |
 
+### F3.1C owner-host evidence addendum
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F3.1C-OWNER-01 | Run 11 synthetic semantic-anchor scenarios in Chromium on normal Windows host | PASS — owner-executed | All 11 records show expected outcomes, including item-040 restore after seven prepended items, item-041 continuation, zero viewport-height error, nested/delayed/reorder/incremental cases, safe absent/ambiguous/stale outcomes, synthetic wheel cancellation and malformed-result rejection. See sanitized `docs/evidence/f3/F3_1C_OWNER_CHROMIUM_RESULTS.json`. Not WebView2-specific or live-site evidence. |
+| F3.1C-PROFILES-01 | Verify owner-run disposable browser process families before profile cleanup | PENDING | Process-family attribution was not available. Both disposable directories remain retained; no cleanup or termination was done. |
+
+## F3.1D — WebView2 semantic anchor verification
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F3.1D-BUILD-01 | Build isolated WebView2 host spike with pinned dependencies | PASS | `cargo check --offline` and release build passed using Tauri 2.13.0 / Wry 0.58.2, `webview2-com` 0.39.1 and Windows 0.62.2 in a separate manifest/lockfile/target directory. No production dependency or capability changed. |
+| F3.1D-CORE-01 | Capture anchor, persist between fixture document sessions, insert above and restore same semantic item | PASS — synthetic WebView2 runtime | Host-side `ICoreWebView2.CallDevToolsProtocolMethod` run restored item-040 after seven inserts; next older item-041 visible; measured geometry error 0 viewport heights. The WebView controller was reused and navigated to a new document; controller destruction/recreation remains pending. |
+| F3.1D-ISOLATION-01 | Verify isolated-world globals and shared DOM through WebView2 host CDP | PASS — local bundled fixture | `Page.createIsolatedWorld` and `Runtime.evaluate` succeeded. Main and isolated JS globals were separate; prepended DOM node was shared. Host validation accepted only the bounded synthetic anchor fields. This is not validation of an external-origin production WebView. |
+| F3.1D-CAP-01 | Verify no privileged app command is available to fixture | PASS — scoped configuration/runtime | Tauri capability list is empty; spike registers zero application command handlers. Tauri's internal transport symbol was present, so no claim is made that the symbol itself is absent. No external website was loaded. |
+| F3.1D-CANCEL-01 | Verify physical input cancellation and WebView2 failure matrix | PENDING | Synthetic wheel cancellation and safe failure cases passed in owner Chromium harness only; no WebView2 physical-input run was made. |
+| F3.1D-LIFE-01 | Verify WebView2 controller destroy/recreate and process-family/profile cleanup | PENDING | Document navigation changes loader ID, but controller was not destroyed. Probe profile retained; `Get-Process` found no probe executable or `msedgewebview2` after run, but PID/creation-time parent-family attribution was unavailable. Owner F3.1C profiles also retained. |
+| F3.1D-VERSION-01 | Capture installed WebView2 runtime version and screenshot | PENDING | Neither was collected; JSON assertions are committed as runtime evidence. |
+| F3.1D-LIVE-01 | Evaluate Bluesky/Reddit live-site anchor feasibility | NOT AUTHORIZED — proposal only | A bounded test proposal is in `docs/evidence/f3/F3_1D_WEBVIEW2_VERIFICATION.md`. No live sites, auth profiles, or website content were accessed. Requires a separate owner review and explicit authorization. |
+| F3.1D-GATE-01 | F3.1D recommendation | CONDITIONAL GO — next review only | Core synthetic WebView2 document-session scenario passed. Recommend owner review of the restricted live-site feasibility proposal; do not perform it yet. F3.2 remains unauthorized. |
+
 ## F1 — Product foundation and reliability addendum
 
 | ID | Acceptance criterion | Status | Evidence / notes |
