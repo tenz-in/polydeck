@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F3.1D synthetic WebView2 core scenario passed; F3.1F Bluesky-first live feasibility inconclusive 2026-12-07
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.1 architecture review gate active 2026-12-07
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -16,12 +16,12 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 |---:|---|---|---|
 | 1 | F1 — Product foundation and reliability | Predictable startup, shutdown, profiles, workspace config, and diagnostics | Reliability criteria and original performance thresholds pass or remain explicitly owner-waived for non-release work; no unexplained process/profile conflict |
 | 2 | F2 — Professional UI/UX | Compact, accessible menus and refined application controls | Owner-approved visual/interaction review; native layering, keyboard, scale and monitor checks pass |
-| 3 | F3 — Persistent Reading Position | Reviewed per-column reading position behavior | Reliable persistence across supported navigation, restart and workspace-switch cases without crossing security boundaries |
-| 4 | F4 — Extended multi-column workspace | More than four columns, overflow and horizontal navigation | Geometry, reorder, persistence, memory, CPU and lifecycle tests pass at the approved maximum |
+| 3 | F4 — Extended multi-column workspace | More than four columns, overflow and horizontal navigation | Geometry, reorder, persistence, memory, CPU and lifecycle tests pass at the approved maximum |
+| Deferred | F3 — Persistent Reading Position | GitHub Issue #2; semantic continuity remains the goal | Resume only after separate owner reprioritization; all existing F3 evidence remains preserved |
 | 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. The owner approved conditional progression to F2 on 2026-12-07; this is development authorization, not a waiver or Full Technical GO. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3.1C's historical agent Edge/Chrome launch failures remain documented. The owner later executed all 11 synthetic Chromium scenarios successfully; F3.1D passed the core semantic restore scenario through WebView2 host-side CDP using a bundled fixture. F3.1E observed a Tauri callback/CDP origin disagreement before DOM access. F3.1F added sanitized origin comparison diagnostics, but its host run stopped before WebView window creation; the mismatch remains unexplained and the public-page test did not run. Official Bluesky source review found internal post identity, virtualized rows and cursor-paged feeds, but no stable public rendered-DOM contract. Provider permission for one local DOM-derived anchor remains uncertain; seek scoped clarification from Bluesky Support before an authenticated Following test or product integration. Reddit is deferred pending a clearly permitted approach. The F3.1F recommendation is to defer F3 pending both host-origin diagnosis and provider clarification. Controller recreation, Following/custom-feed behavior and older-content continuity remain pending. F3.2 production implementation, F4 and F5 remain unstarted; F6 consumes results from prior packages.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. The owner approved conditional progression to F2 on 2026-12-07; this is development authorization, not a waiver or Full Technical GO. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3.1C's historical agent Edge/Chrome launch failures remain documented. The owner later executed all 11 synthetic Chromium scenarios successfully; F3.1D passed the core semantic restore scenario through WebView2 host-side CDP using a bundled fixture. F3.1E observed a Tauri callback/CDP origin disagreement before DOM access. F3.1F added sanitized origin comparison diagnostics, but its host run stopped before WebView window creation; the mismatch remains unexplained and the public-page test did not run. Official Bluesky source review found internal post identity, virtualized rows and cursor-paged feeds, but no stable public rendered-DOM contract. Provider permission for one local DOM-derived anchor remains uncertain; seek scoped clarification from Bluesky Support before an authenticated Following test or product integration. Reddit is deferred pending a clearly permitted approach. The owner explicitly deferred F3 on 2026-12-07 rather than rejecting it; all F3 feasibility evidence is retained, Issue #2 remains open, and no further F3 research is authorized at this time. F4 is now the active core product package; F5 remains separately scoped and F6 consumes prior-package results.
 
 ## F1 — Product foundation and reliability
 
@@ -108,7 +108,9 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Divider dragging remains discoverable and reliable; owner-approved unequal-width resizing, layout persistence, focus mode, blue palette and external-link behavior do not regress.
 - Any scrollbar refinement is separately marked PASS only on surfaces Polydeck+ controls. External site scrollbars remain unchanged unless a safe native mechanism is verified.
 
-## F3 — Persistent Reading Position (GitHub Issue #2; F3.1E live-site review gate)
+## F3 — Persistent Reading Position (deferred; GitHub Issue #2 remains open)
+
+**Current status:** Deferred by owner on 2026-12-07 to prioritize core Windows product functionality. This is not a rejection or completion. Preserve the F3.1 reports, prototypes and experimental evidence; do not perform additional F3 research until reprioritized. Native WebView state retention and close-to-tray are also deferred.
 
 ### F3.1 — Feasibility finding
 
@@ -133,11 +135,22 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - No loss of workspace configuration on malformed state, migration or rapid navigation.
 - Clear documented behavior for unsupported sites and redirects.
 
-## F4 — Extended multi-column workspace
+## F4 — Extended multi-column workspace (F4.1 architecture review gate)
+
+**Current status:** F4 owner authorization recorded from baseline `830408e`. F4.1 found that the existing outer client window clips partial native child views, but the top-level wheel subclass did not receive wheel messages consumed by a WebView2 fixture. The production limit remains four. See [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md) and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+
+### F4.1 — Architecture and resource budget (review package complete)
+
+- Existing Rust-authoritative geometry supports relative widths, selection, focus, and the 900-logical-pixel narrow transition, but has no horizontal virtual extent or offset. Column capacity is four in runtime and schema validation.
+- Pinned Wry uses native child windows. A three-view local fixture confirmed native clipping at the outer left/right client edges and independent vertical scrolling. Host bounds must avoid overlap; CSS clipping cannot clip these native child surfaces.
+- An isolated Tauri/WebView2 input prototype showed that a parent-window subclass did not see wheel input over the WebView while the site view scrolled. A reliable Alt+wheel route over content remains unproven; do not add a global mouse hook or private Chromium HWND dependency. This is a precondition for F4.2 or a separate owner-approved change to the gesture requirement.
+- Use a Rust-authoritative horizontal offset and shared rounded native geometry edges in F4.2. Keep the fixed toolbar/dialog/menu rectangles clear and align shell headers/dividers to native content. Preserve selected-column narrow mode and focus restoration.
+- Eight is the first F4.2 evaluation ceiling, not an accepted product limit. Preserve the four-view baseline, evaluate all-live versus bounded visibility lifecycle behavior, and stop further counts when thresholds or lifecycle fail. Proposed new thresholds remain owner-review proposals.
+- No production implementation or schema migration was made. F4.2 requires its own owner approval after review of this package.
 
 ### Work
 
-- Raise the four-column limit only after resource and shutdown budgets are demonstrated at proposed counts.
+- Keep the current four-column production limit until F4.2 validates the eight-view evaluation ceiling; raise the limit only after resource, geometry and shutdown budgets pass.
 - Add horizontal workspace overflow and the approved `Alt` + mouse-wheel horizontal navigation when overflow exists.
 - Preserve individual relative widths, reordering identity, independent navigation, profile assignment, focus mode, selected-column state and automatic narrow mode.
 - Use a bounded active/inactive WebView lifecycle. Avoid retaining an unbounded number of live WebViews.

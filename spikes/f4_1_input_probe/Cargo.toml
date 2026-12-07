@@ -1,0 +1,12 @@
+[package]
+name = "polydeck-f4-1-input-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tauri = { version = "=2.13.0", features = ["unstable"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[build-dependencies]
+tauri-build = "=2.8.0"

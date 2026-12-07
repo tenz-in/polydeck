@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F4.1 local wheel fixture</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 "Segoe UI", sans-serif; }
+  body { margin: 0; min-width: 0; color: #e9eef7; background: #202630; }
+  header { position: sticky; top: 0; padding: 10px 14px; color: #fff; background: #275fae; }
+  main { padding: 14px; }
+  article { min-height: 260px; margin: 0 0 12px; padding: 12px; border: 1px solid #465262; border-radius: 8px; }
+</style>
+<header>Disposable local WebView2 column fixture</header>
+<main id="content"></main>
+<script>
+  const content = document.querySelector("#content");
+  for (let i = 1; i <= 20; i++) {
+    const article = document.createElement("article");
+    article.textContent = `Column fixture item ${i}. Vertical scrolling must remain ordinary.`;
+    content.append(article);
+  }
+</script>
+</html>
