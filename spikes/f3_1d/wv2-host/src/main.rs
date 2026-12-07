@@ -11,7 +11,10 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tauri::{WebviewUrl, WebviewWindowBuilder, webview::PageLoadEvent};
+use tauri::{
+    WebviewUrl, WebviewWindowBuilder,
+    webview::{PageLoadEvent, Url},
+};
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, CoTaskMemPWSTR,
     Microsoft::Web::WebView2::Win32::ICoreWebView2,
@@ -19,6 +22,19 @@ use webview2_com::{
 
 const PROBE: &str = include_str!("../../../f3_1b/anchor_probe.js");
 const RESUME_URL: &str = "https://tauri.localhost/feed.html?case=resume";
+const PUBLIC_BSKY_URL: &str = "https://bsky.app/profile/bsky.app";
+const BSKY_CAPTURE: &str = r#"(()=>{
+  if(location.origin!=='https://bsky.app'||!location.pathname.startsWith('/profile/'))return {status:'wrong-origin-or-route'};
+  const x=Math.round(innerWidth*.5), y=Math.round(innerHeight*.4), hits=document.elementsFromPoint(x,y).slice(0,8);
+  let scanned=0;
+  for(const hit of hits){for(let root=hit,depth=0;root&&depth<32;root=root.parentElement,depth++){
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);const matches=new Map();let node;
+    while((node=walker.nextNode())&&++scanned<=1200){if(node.tagName==='A'){const u=new URL(node.href,location.href);if(u.origin==='https://bsky.app'&&/^\/profile\/[^/]+\/post\/[^/?#]+$/.test(u.pathname)){const r=node.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)matches.set(u.href,r.top/innerHeight)}}}
+    if(matches.size)return matches.size===1?{status:'captured',id:[...matches.keys()][0],viewportRatio:[...matches.values()][0]}:{status:'ambiguous-anchor'};
+    if(scanned>1200)break;
+  }}
+  return {status:scanned>1200?'scan-limit':'no-visible-post-link'};
+})()"#;
 
 #[derive(Clone)]
 struct State {
@@ -26,12 +42,19 @@ struct State {
     anchor_path: PathBuf,
     phase: Arc<AtomicU8>,
     initial_loader: Arc<Mutex<Option<String>>>,
+    live_bsky: bool,
+    live_anchor: Arc<Mutex<Option<Value>>>,
 }
 
 fn main() {
+    let live_bsky = std::env::args().any(|arg| arg == "--site=bluesky");
     let repo = fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
         .expect("resolve repository root");
-    let output_dir = repo.join("target/f3_1d");
+    let output_dir = repo.join(if live_bsky {
+        "target/f3_1e"
+    } else {
+        "target/f3_1d"
+    });
     let run_stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock before epoch")
@@ -48,22 +71,36 @@ fn main() {
         anchor_path,
         phase: Arc::new(AtomicU8::new(0)),
         initial_loader: Arc::new(Mutex::new(None)),
+        live_bsky,
+        live_anchor: Arc::new(Mutex::new(None)),
     };
 
     let builder_state = state.clone();
     let result = tauri::Builder::default()
         .setup(move |app| {
             let app_handle = app.handle().clone();
-            let fixture = WebviewUrl::App("feed.html?case=initial".into());
+            let initial_url = if builder_state.live_bsky {
+                WebviewUrl::External(PUBLIC_BSKY_URL.parse().expect("valid public URL"))
+            } else {
+                WebviewUrl::App("feed.html?case=initial".into())
+            };
             let timeout_state = builder_state.clone();
-            let window = WebviewWindowBuilder::new(app, "fixture", fixture)
-                .title("F3.1D — Local WebView2 Anchor Fixture")
+            let navigation_live_bsky = builder_state.live_bsky;
+            let window = WebviewWindowBuilder::new(app, "fixture", initial_url)
+                .title(if builder_state.live_bsky { "F3.1E — Public Bluesky Feasibility" } else { "F3.1D — Local WebView2 Anchor Fixture" })
                 .inner_size(1000.0, 760.0)
                 .resizable(false)
                 .devtools(false)
                 .use_https_scheme(true)
                 .data_directory(profile_dir.clone())
-                .on_navigation(|url| {
+                .on_navigation(move |url| {
+                    if navigation_live_bsky {
+                        return url.scheme() == "https"
+                            && url.host_str() == Some("bsky.app")
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                            && url.path().starts_with("/");
+                    }
                     url.scheme() == "https"
                         && url.host_str() == Some("tauri.localhost")
                         && url.path() == "/feed.html"
@@ -75,11 +112,34 @@ fn main() {
                     if payload.event() != PageLoadEvent::Finished {
                         return;
                     }
+                    // Tauri/Wry can report a finished bootstrap document while the
+                    // external WebView navigation is still settling. Never use that
+                    // event to query the frame tree or execute the site probe.
+                    if builder_state.live_bsky {
+                        let loaded = payload.url();
+                        if loaded.scheme() != "https"
+                            || loaded.host_str() != Some("bsky.app")
+                            || !loaded.username().is_empty()
+                            || loaded.password().is_some()
+                        {
+                            return;
+                        }
+                    }
                     let stage = builder_state.phase.load(Ordering::SeqCst);
                     match stage {
                         0 if builder_state.phase.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() => {
                             let state = builder_state.clone();
                             let app = app_handle.clone();
+                            if state.live_bsky {
+                                let _ = window.with_webview(move |platform| {
+                                    let core = match unsafe { platform.controller().CoreWebView2() } {
+                                        Ok(core) => core,
+                                        Err(error) => return fail(&state, &app, format!("WebView2 controller unavailable: {error}")),
+                                    };
+                                    start_live_capture(core, state, app);
+                                });
+                                return;
+                            }
                             let _ = window.with_webview(move |platform| {
                                 let controller = platform.controller();
                                 let core = match unsafe { controller.CoreWebView2() } {
@@ -92,6 +152,16 @@ fn main() {
                         2 if builder_state.phase.compare_exchange(2, 3, Ordering::SeqCst, Ordering::SeqCst).is_ok() => {
                             let state = builder_state.clone();
                             let app = app_handle.clone();
+                            if state.live_bsky {
+                                let _ = window.with_webview(move |platform| {
+                                    let core = match unsafe { platform.controller().CoreWebView2() } {
+                                        Ok(core) => core,
+                                        Err(error) => return fail(&state, &app, format!("WebView2 controller unavailable after reload: {error}")),
+                                    };
+                                    start_live_restore(core, state, app);
+                                });
+                                return;
+                            }
                             let _ = window.with_webview(move |platform| {
                                 let controller = platform.controller();
                                 let core = match unsafe { controller.CoreWebView2() } {
@@ -241,6 +311,277 @@ fn create_isolated_world(
             }));
         },
     );
+}
+
+fn enable_cdp_domains(core: ICoreWebView2, callback: impl FnOnce(Result<(), String>) + 'static) {
+    cdp(core.clone(), "Page.enable", json!({}), move |page| {
+        if let Err(error) = page.map_err(|error| error.to_string()) {
+            return callback(Err(error));
+        }
+        cdp(core, "Runtime.enable", json!({}), move |runtime| {
+            callback(runtime.map(|_| ()).map_err(|error| error.to_string()));
+        });
+    });
+}
+
+fn get_bsky_frame(
+    core: ICoreWebView2,
+    callback: impl FnOnce(Result<(String, String, bool), String>) + 'static,
+) {
+    cdp(core, "Page.getFrameTree", json!({}), move |result| {
+        callback(result.and_then(|value| {
+            let frame = &value["frameTree"]["frame"];
+            let id = frame["id"]
+                .as_str()
+                .ok_or("missing main frame id")?
+                .to_string();
+            let loader = frame["loaderId"]
+                .as_str()
+                .ok_or("missing document loader id")?
+                .to_string();
+            let url = Url::parse(frame["url"].as_str().ok_or("missing main frame URL")?)
+                .map_err(|_| "invalid main frame URL")?;
+            if url.scheme() != "https"
+                || url.host_str() != Some("bsky.app")
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return Err("main frame is outside the reviewed HTTPS Bluesky origin".into());
+            }
+            Ok((id, loader, url.path().starts_with("/profile/")))
+        }));
+    });
+}
+
+fn validate_bsky_anchor(value: &Value) -> Result<Value, String> {
+    if value.as_object().is_none_or(|object| {
+        object.len() != 3
+            || !object.contains_key("status")
+            || !object.contains_key("id")
+            || !object.contains_key("viewportRatio")
+    }) {
+        return Err("host rejected unexpected anchor result schema".into());
+    }
+    if value["status"] != "captured" {
+        return Err("no unique visible Bluesky post permalink was found".into());
+    }
+    let id = value["id"].as_str().ok_or("missing permalink")?;
+    let url = Url::parse(id).map_err(|_| "invalid permalink")?;
+    let segments: Vec<_> = url
+        .path_segments()
+        .ok_or("invalid permalink path")?
+        .collect();
+    if url.scheme() != "https"
+        || url.host_str() != Some("bsky.app")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || segments.len() != 4
+        || segments[0] != "profile"
+        || segments[2] != "post"
+        || segments[1].is_empty()
+        || segments[3].is_empty()
+        || id.len() > 2048
+    {
+        return Err("host rejected the page-derived Bluesky permalink".into());
+    }
+    let ratio = value["viewportRatio"]
+        .as_f64()
+        .ok_or("missing geometry ratio")?;
+    if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+        return Err("host rejected page-derived viewport geometry".into());
+    }
+    Ok(json!({"id": id, "viewportRatio": ratio}))
+}
+
+fn start_live_capture(core: ICoreWebView2, state: State, app: tauri::AppHandle) {
+    let core_for_ops = core.clone();
+    enable_cdp_domains(core, move |enabled| {
+        if let Err(error) = enabled {
+            return fail(&state, &app, error);
+        }
+        get_bsky_frame(core_for_ops.clone(), move |frame| {
+            let (frame_id, loader, is_profile) = match frame {
+                Ok(value) => value,
+                Err(error) => return fail(&state, &app, error),
+            };
+            *state.initial_loader.lock().unwrap() = Some(loader);
+            if !is_profile {
+                write_json(
+                    &state.output_dir.join("bluesky-feasibility-results.json"),
+                    json!({
+                        "status": "INCONCLUSIVE",
+                        "site": "Bluesky",
+                        "authenticated": false,
+                        "anchorDetected": false,
+                        "reason": "unauthenticated route was not a public profile page",
+                        "frameOrigin": "https://bsky.app",
+                        "profileRouteLoaded": false
+                    }),
+                );
+                state.phase.store(4, Ordering::SeqCst);
+                app.exit(0);
+                return;
+            }
+            create_isolated_world(core_for_ops.clone(), frame_id, move |context| {
+                let context = match context {
+                    Ok(value) => value,
+                    Err(error) => return fail(&state, &app, error),
+                };
+                runtime_eval(
+                    core_for_ops.clone(),
+                    BSKY_CAPTURE.into(),
+                    Some(context),
+                    move |captured| {
+                        let captured = match captured {
+                            Ok(value) => value,
+                            Err(error) => return fail(&state, &app, error),
+                        };
+                        let anchor = match validate_bsky_anchor(&captured) {
+                            Ok(value) => value,
+                            Err(_) => {
+                                write_json(
+                                    &state.output_dir.join("bluesky-feasibility-results.json"),
+                                    json!({
+                                        "status": "INCONCLUSIVE",
+                                        "site": "Bluesky public official-account profile",
+                                        "authenticated": false,
+                                        "anchorDetected": false,
+                                        "reason": captured["status"],
+                                        "documentGenerationChecked": true,
+                                        "providerFeedAcceptance": "not tested by public profile route"
+                                    }),
+                                );
+                                state.phase.store(4, Ordering::SeqCst);
+                                app.exit(0);
+                                return;
+                            }
+                        };
+                        *state.live_anchor.lock().unwrap() = Some(anchor);
+                        state.phase.store(2, Ordering::SeqCst);
+                        if let Err(error) = unsafe { core_for_ops.Reload() } {
+                            return fail(
+                                &state,
+                                &app,
+                                format!("public Bluesky document reload failed: {error}"),
+                            );
+                        }
+                    },
+                );
+            });
+        });
+    });
+}
+
+fn start_live_restore(core: ICoreWebView2, state: State, app: tauri::AppHandle) {
+    let anchor = match state.live_anchor.lock().unwrap().clone() {
+        Some(value) => value,
+        None => {
+            return fail(
+                &state,
+                &app,
+                "volatile Bluesky anchor missing after document reload".into(),
+            );
+        }
+    };
+    let core_for_ops = core.clone();
+    enable_cdp_domains(core, move |enabled| {
+        if let Err(error) = enabled {
+            return fail(&state, &app, error);
+        }
+        get_bsky_frame(core_for_ops.clone(), move |frame| {
+            let (frame_id, loader, is_profile) = match frame {
+                Ok(value) => value,
+                Err(error) => return fail(&state, &app, error),
+            };
+            if !is_profile {
+                write_json(
+                    &state.output_dir.join("bluesky-feasibility-results.json"),
+                    json!({
+                        "status": "INCONCLUSIVE",
+                        "site": "Bluesky",
+                        "authenticated": false,
+                        "anchorDetected": true,
+                        "sameItemRestoredAfterDocumentReload": false,
+                        "reason": "document left public profile route after reload"
+                    }),
+                );
+                state.live_anchor.lock().unwrap().take();
+                state.phase.store(4, Ordering::SeqCst);
+                app.exit(2);
+                return;
+            }
+            let old_loader = state
+                .initial_loader
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_default();
+            if old_loader.is_empty() || old_loader == loader {
+                return fail(
+                    &state,
+                    &app,
+                    "WebView2 document generation did not change after reload".into(),
+                );
+            }
+            let record_json = serde_json::to_string(&anchor).unwrap_or_else(|_| "null".into());
+            let expression = format!(
+                r#"(async(record)=>{{
+              if(location.origin!=='https://bsky.app'||!location.pathname.startsWith('/profile/'))return {{status:'wrong-origin-or-route'}};
+              if(!record||typeof record.id!=='string'||!Number.isFinite(record.viewportRatio)||record.viewportRatio<0||record.viewportRatio>1)return {{status:'invalid-record'}};
+              const wanted=new URL(record.id);if(wanted.origin!=='https://bsky.app'||!/^\\/profile\\/[^/]+\\/post\\/[^/?#]+$/.test(wanted.pathname))return {{status:'invalid-record'}};
+              let scanned=0,matches=[];const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);let node;
+              while((node=walker.nextNode())&&++scanned<=20000){{if(node.tagName==='A'&&node.href===record.id){{matches.push(node);if(matches.length>1)return {{status:'ambiguous-anchor'}}}}}}
+              if(scanned>20000)return {{status:'scan-limit'}};if(matches.length!==1)return {{status:'anchor-not-currently-rendered'}};
+              const link=matches[0];let container=document.scrollingElement||document.documentElement;
+              for(let p=link.parentElement,steps=0;p&&p!==document.body&&steps<32;p=p.parentElement,steps++){{const s=getComputedStyle(p);if(/(auto|scroll)/.test(s.overflowY)&&p.scrollHeight>p.clientHeight+1){{container=p;break}}}}
+              const nested=container!==document.scrollingElement&&container!==document.documentElement&&container!==document.body;
+              const viewportTop=nested?container.getBoundingClientRect().top+container.clientTop:0;
+              const viewportHeight=nested?container.clientHeight:innerHeight;if(!Number.isFinite(viewportHeight)||viewportHeight<=0)return {{status:'invalid-viewport'}};
+              const before=link.getBoundingClientRect().top;container.scrollTop+=before-(viewportTop+record.viewportRatio*viewportHeight);
+              await new Promise(requestAnimationFrame);const after=link.getBoundingClientRect().top;
+              const ratio=(after-viewportTop)/viewportHeight;
+              return {{status:'restored',id:record.id,errorViewportHeights:Number.isFinite(ratio)?Math.abs(ratio-record.viewportRatio):null}};
+            }})({record_json})"#
+            );
+            create_isolated_world(core_for_ops.clone(), frame_id, move |context| {
+                let context = match context {
+                    Ok(value) => value,
+                    Err(error) => return fail(&state, &app, error),
+                };
+                runtime_eval(core_for_ops, expression, Some(context), move |restored| {
+                    let restored = match restored {
+                        Ok(value) => value,
+                        Err(error) => return fail(&state, &app, error),
+                    };
+                    let matched =
+                        restored["status"] == "restored" && restored["id"] == anchor["id"];
+                    let error = restored["errorViewportHeights"].as_f64();
+                    let result = json!({
+                        "status": if matched { "PASS" } else { "INCONCLUSIVE" },
+                        "site": "Bluesky public official-account profile",
+                        "authenticated": false,
+                        "anchorDetected": true,
+                        "sameItemRestoredAfterDocumentReload": matched,
+                        "documentGenerationChanged": true,
+                        "webViewControllerDestroyed": false,
+                        "measuredErrorViewportHeights": error,
+                        "postIdentifierPersisted": false,
+                        "anchorStorage": "process-memory only; discarded on exit",
+                        "feedContext": "public profile timeline; not Following feed",
+                        "olderContentContinuity": "not established by this public profile test",
+                        "automation": "one bounded capture, one reload, one bounded restore; no auto-load or repeated scrolling"
+                    });
+                    write_json(
+                        &state.output_dir.join("bluesky-feasibility-results.json"),
+                        result,
+                    );
+                    state.live_anchor.lock().unwrap().take();
+                    state.phase.store(4, Ordering::SeqCst);
+                    app.exit(if matched { 0 } else { 2 });
+                });
+            });
+        });
+    });
 }
 
 fn start_capture(core: ICoreWebView2, state: State, app: tauri::AppHandle) {

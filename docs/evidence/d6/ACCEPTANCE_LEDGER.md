@@ -242,6 +242,19 @@ The proposed overall package order and separate Technical/Product gates are reco
 | F3.1D-LIVE-01 | Evaluate Bluesky/Reddit live-site anchor feasibility | NOT AUTHORIZED — proposal only | A bounded test proposal is in `docs/evidence/f3/F3_1D_WEBVIEW2_VERIFICATION.md`. No live sites, auth profiles, or website content were accessed. Requires a separate owner review and explicit authorization. |
 | F3.1D-GATE-01 | F3.1D recommendation | CONDITIONAL GO — next review only | Core synthetic WebView2 document-session scenario passed. Recommend owner review of the restricted live-site feasibility proposal; do not perform it yet. F3.2 remains unauthorized. |
 
+## F3.1E — Restricted live-site feasibility
+
+| ID | Requirement | Status | Evidence / limitation |
+|---|---|---|---|
+| F3.1E-TERMS-01 | Review provider terms before live-site probe | PASS — scoped review | Bluesky ToS reviewed; no express scraping clause found in the text, which is not blanket permission. Reddit User Agreement prohibits collecting data except as permitted and states scraping requires prior written consent. See F3.1E report. |
+| F3.1E-BSKY-01 | Probe a public unauthenticated Bluesky profile using WebView2 | INCONCLUSIVE | Two isolated runs stopped at frame-origin/route validation before isolated-world evaluation or DOM inspection. No permalink was captured. Profiles retained. |
+| F3.1E-BSKY-FOLLOW-01 | Validate chronological Following feed | PENDING — requires separately approved interactive test | Requires an authenticated feed in a dedicated disposable profile. The current runner has no interactive login mode; do not use an existing profile. |
+| F3.1E-BSKY-MATRIX-01 | Validate custom feeds, lists, reload, controller recreation, insertions and older-content continuity | PENDING | Public-profile test did not reach content. No live matrix results exist. |
+| F3.1E-REDDIT-01 | Probe subreddit or home feeds | NOT TESTED — terms blocker | Planned DOM permalink read is a data-collection activity; Reddit User Agreement says scraping without prior written consent is prohibited. No Reddit page was opened. |
+| F3.1E-PRIVACY-01 | Keep committed evidence free of real identifiers/content/profile data | PASS — evidence review | Sanitized result contains only status/booleans. Failed live attempts wrote no page-derived identifiers. Disposable profiles remain uncommitted. |
+| F3.1E-FIXTURE-REG-01 | Re-run the synthetic WebView2 scenario after external-mode changes | PASS | Fixture regression restored item-040 after document navigation and seven prepended items; item-041 visible; isolated globals and shared DOM retained; geometry error 0.00053 viewport heights. |
+| F3.1E-GATE-01 | F3.1E recommendation | NO-GO for F3.2; CONDITIONAL GO for reviewed Bluesky follow-up | Do not implement. A separate owner review is needed for an interactive dedicated test-profile mode. Do not probe Reddit absent prior written consent or another expressly permitted route. See `docs/evidence/f3/F3_1E_LIVE_SITE_FEASIBILITY.md`. |
+
 ## F1 — Product foundation and reliability addendum
 
 | ID | Acceptance criterion | Status | Evidence / notes |

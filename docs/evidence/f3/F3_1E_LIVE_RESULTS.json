@@ -1,0 +1,22 @@
+{
+  "phase": "F3.1E",
+  "overall": "INCONCLUSIVE",
+  "bluesky": {
+    "publicOfficialProfile": "INCONCLUSIVE",
+    "attempts": 3,
+    "pageLoadCallbackMatchedReviewedOriginOnCorrectedRun": true,
+    "webview2MainFrameMatchedReviewedHttpsOrigin": false,
+    "domInspected": false,
+    "postIdentifiersCaptured": 0,
+    "authenticated": false,
+    "reloadRestore": "PENDING"
+  },
+  "reddit": {
+    "status": "NOT_TESTED",
+    "reason": "current User Agreement requires prior written consent for scraping; the planned probe reads a permalink from page DOM"
+  },
+  "productionIntegration": false,
+  "profilesCommitted": false,
+  "personalDataCommitted": false,
+  "f32Authorized": false
+}
