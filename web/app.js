@@ -18,9 +18,15 @@ let suppressSelectClick = false;
 let resizeTimer = 0;
 let resizeQueue = Promise.resolve();
 let themeMigrationStarted = false;
+let dialogFailureRecovery = null;
 
 function announce(message) { status.textContent = message; }
 function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
+async function openAppDialog(kind, recovery = null) {
+  dialogFailureRecovery = recovery;
+  try { await invoke("open_app_dialog", { kind }); }
+  catch (error) { dialogFailureRecovery = null; if (recovery) await recovery(error); else announce(`Could not open ${kind}: ${String(error)}`); }
+}
 function selectedColumn() { return layout?.columns.find(column => column.id === layout.selectedId); }
 function buttonBySelector(selector) { return columnBar.querySelector(selector); }
 
@@ -107,13 +113,10 @@ function render(nextLayout) {
   document.body.classList.toggle("toolbar-hidden", !layout.toolbarVisible);
   document.querySelector("#restore-toolbar").hidden = layout.toolbarVisible;
   const workspacePicker = document.querySelector("#workspace-select");
-  workspacePicker.replaceChildren(...layout.workspaces.map(workspace => {
-    const option = document.createElement("option");
-    option.value = workspace.id;
-    option.textContent = workspace.name;
-    return option;
-  }));
-  workspacePicker.value = layout.activeWorkspaceId;
+  const activeWorkspace = layout.workspaces.find(workspace => workspace.id === layout.activeWorkspaceId);
+  workspacePicker.textContent = activeWorkspace?.name || "Workspace";
+  workspacePicker.title = `Choose workspace · ${workspacePicker.textContent}`;
+  workspacePicker.setAttribute("aria-label", `Choose workspace, current: ${workspacePicker.textContent}`);
   document.querySelector("#workspace-delete").disabled = layout.workspaces.length <= 1;
   if (layout.recoveryNotice) announce(layout.recoveryNotice);
   const currentId = layout.focusedId || layout.selectedId;
@@ -210,9 +213,19 @@ async function updateLayout(command, args = {}, message = "Column layout updated
 }
 
 document.querySelector("#settings-button").addEventListener("click", async event => {
-  const rect = event.currentTarget.getBoundingClientRect();
-  await invoke("open_settings_popup", { anchorX: rect.right, anchorBottom: rect.bottom })
-    .catch(error => announce(`Could not open settings: ${String(error)}`));
+  await openAppDialog("settings", async error => {
+      announce(`Settings dialog unavailable; using the shell fallback: ${String(error)}`);
+      document.querySelector("#fallback-theme").value = layout?.theme || "system";
+      document.querySelector("#fallback-toolbar").checked = Boolean(layout?.toolbarVisible);
+      await openPanel(document.querySelector("#settings-panel"), document.querySelector("#fallback-theme"));
+    });
+});
+document.querySelector("#settings-panel").addEventListener("submit", async event => {
+  event.preventDefault();
+  const theme = document.querySelector("#fallback-theme").value;
+  let result = await updateLayout("set_theme", { theme }, "Saved appearance settings.");
+  if (result) result = await updateLayout("set_toolbar_visibility", { visible: document.querySelector("#fallback-toolbar").checked }, null);
+  if (result) await closePanel();
 });
 document.querySelector("#restore-toolbar").addEventListener("click", async () => {
   await updateLayout("set_toolbar_visibility", { visible: true }, "Workspace controls restored.");
@@ -228,7 +241,11 @@ document.querySelector("#workspace-manager-button").addEventListener("click", as
     await openPanel(workspacePanel, document.querySelector("#workspace-name"));
   }
 });
-document.querySelector("#workspace-select").addEventListener("change", event => updateLayout("select_workspace", { id: event.target.value }, "Switched workspace; inactive native views were released."));
+document.querySelector("#workspace-select").addEventListener("click", async event => {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  try { await invoke("open_workspace_menu", { anchorX: bounds.left, anchorBottom: bounds.bottom }); }
+  catch (error) { announce(`Workspace menu unavailable: ${String(error)}`); await openPanel(workspacePanel, document.querySelector("#workspace-name")); }
+});
 document.querySelector("#workspace-create").addEventListener("click", async () => {
   const name = document.querySelector("#workspace-name").value.trim();
   const result = await updateLayout("create_workspace", { name }, "Created workspace.");
@@ -289,8 +306,7 @@ columnForm.addEventListener("submit", async event => {
 });
 
 document.querySelector("#add-column").addEventListener("click", async () => {
-  await loadColumnDefaults();
-  await openPanel(addColumnPanel, addColumnUrl);
+  await openAppDialog("add-column", async error => { announce(`Add Column dialog unavailable; using the shell form: ${String(error)}`); await loadColumnDefaults(); await openPanel(addColumnPanel, addColumnUrl); });
 });
 document.querySelector("#column-kind").addEventListener("change", loadColumnDefaults);
 addColumnPanel.addEventListener("submit", async event => {
@@ -506,15 +522,6 @@ document.addEventListener("keydown", event => {
 });
 
 refresh();
-window.__TAURI__.event.listen("options-action", event => {
-  const { action, value } = event.payload;
-  if (action === "theme") invoke("set_theme", { theme: value }).then(render)
-    .catch(error => announce(`Could not save theme: ${String(error)}`));
-  else if (action === "hide-toolbar") invoke("set_toolbar_visibility", { visible: false }).then(render)
-    .catch(error => announce(`Could not hide controls: ${String(error)}`));
-  else if (action === "show-toolbar") invoke("set_toolbar_visibility", { visible: true }).then(render)
-    .catch(error => announce(`Could not restore controls: ${String(error)}`));
-});
 window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
   if (layout && !layout.toolbarVisible) {
     invoke("set_toolbar_visibility", { visible: true }).then(render)
@@ -527,10 +534,20 @@ window.__TAURI__.event.listen("native-column-menu-action", request => {
 });
 window.__TAURI__.event.listen("native-workspace-menu-action", request => {
   const { action } = request.payload;
-  if (action === "manage") openPanel(workspacePanel, document.querySelector("#workspace-name"));
+  if (action === "manage") openAppDialog("workspaces", async error => { announce(`Workspace dialog unavailable; using the shell form: ${String(error)}`); await openPanel(workspacePanel, document.querySelector("#workspace-name")); });
   else if (action === "add") document.querySelector("#add-column").click();
+  else if (action === "profiles") openAppDialog("profiles", error => announce(`Profile manager is unavailable; existing profiles remain selectable from a column menu: ${String(error)}`));
   else if (action === "equalize") document.querySelector("#equalize-columns").click();
   else if (action === "restore") document.querySelector("#restore-column").click();
+});
+window.__TAURI__.event.listen("native-workspace-select-action", request => {
+  updateLayout("select_workspace", { id: request.payload.workspaceId }, "Switched workspace; inactive native views were released.");
+});
+window.__TAURI__.event.listen("dialog-layout-updated", request => { render(request.payload); });
+window.__TAURI__.event.listen("app-dialog-error", async request => {
+  announce(request.payload);
+  const recovery = dialogFailureRecovery; dialogFailureRecovery = null;
+  if (recovery) await recovery(request.payload);
 });
 window.__TAURI__.event.listen("edit-column-saved", request => {
   render(request.payload);

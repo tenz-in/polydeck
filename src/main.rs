@@ -1,5 +1,6 @@
 mod instance_guard;
 mod native_views;
+mod profile_catalog;
 mod rss;
 mod startup_diagnostics;
 mod workspace;
@@ -29,8 +30,9 @@ const HIDDEN_SHELL_SIZE: f64 = 36.0;
 const NARROW_WIDTH: f64 = 900.0;
 const MIN_COLUMN_WIDTH: f64 = 220.0;
 const PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
-const EDIT_DIALOG_LABEL: &str = "edit-column-dialog";
-static EDIT_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+const EDIT_DIALOG_LABEL: &str = "app-dialog-edit-column";
+static APP_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+static APP_DIALOG_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +91,8 @@ struct LayoutState {
     toolbar_visible: bool,
     theme_migration_pending: bool,
     config_path: PathBuf,
+    profile_catalog_path: PathBuf,
+    profiles: profile_catalog::ProfileCatalog,
     recovery_notice: Option<String>,
 }
 
@@ -278,9 +282,6 @@ fn validate_column_title(value: &str) -> Result<String, String> {
 }
 
 fn validate_column_profile(profile_id: &str) -> Result<(), String> {
-    if !matches!(profile_id, "shared" | "isolated" | "generic") {
-        return Err("Choose a supported browser profile.".into());
-    }
     native_views::profile_identifier(profile_id).map(|_| ())
 }
 
@@ -931,7 +932,7 @@ fn parse_column_menu_action(id: &str) -> Option<ColumnMenuAction> {
     let valid = match action {
         "rename" | "url" | "external" | "article-back" | "feed-refresh" | "feed-interval"
         | "focus" | "duplicate" | "close" => value.is_none(),
-        "profile" => matches!(value, Some("shared" | "isolated" | "generic")),
+        "profile" => value.is_some_and(|profile| profile_identifier_is_valid(profile)),
         _ => false,
     };
     valid.then(|| ColumnMenuAction {
@@ -939,6 +940,10 @@ fn parse_column_menu_action(id: &str) -> Option<ColumnMenuAction> {
         action: action.to_owned(),
         value: value.map(str::to_owned),
     })
+}
+
+fn profile_identifier_is_valid(profile: &str) -> bool {
+    native_views::profile_identifier(profile).is_ok()
 }
 
 #[tauri::command]
@@ -994,12 +999,6 @@ fn open_column_menu(
     )
     .map_err(|e| e.to_string())?;
     let duplicate = make_item("duplicate", None, "Duplicate column").map_err(|e| e.to_string())?;
-    let profile_shared = make_item("profile", Some("shared"), "Use Bluesky shared profile")
-        .map_err(|e| e.to_string())?;
-    let profile_isolated = make_item("profile", Some("isolated"), "Use Reddit shared profile")
-        .map_err(|e| e.to_string())?;
-    let profile_generic =
-        make_item("profile", Some("generic"), "Use generic profile").map_err(|e| e.to_string())?;
     let close = make_item("close", None, "Close column").map_err(|e| e.to_string())?;
     let separator = PredefinedMenuItem::separator(&window).map_err(|e| e.to_string())?;
     let article_back = if article_active {
@@ -1034,9 +1033,24 @@ fn open_column_menu(
     items.push(&separator);
     items.push(&focus);
     items.push(&duplicate);
-    items.push(&profile_shared);
-    items.push(&profile_isolated);
-    items.push(&profile_generic);
+    let profile_catalog = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .profiles
+        .clone();
+    let mut profile_items = Vec::new();
+    for profile in profile_catalog.profiles {
+        let menu_item = make_item(
+            "profile",
+            Some(&profile.id),
+            &format!("Use {} profile", profile.name),
+        )
+        .map_err(|error| error.to_string())?;
+        profile_items.push(menu_item);
+    }
+    for profile in &profile_items {
+        items.push(profile);
+    }
     items.push(&close);
     let menu = Menu::with_items(&window, &items).map_err(|e| e.to_string())?;
     window
@@ -1051,8 +1065,30 @@ struct WorkspaceMenuAction {
 
 fn parse_workspace_menu_action(id: &str) -> Option<WorkspaceMenuAction> {
     let action = id.strip_prefix("polydeck-workspace-menu|")?;
-    matches!(action, "manage" | "add" | "equalize" | "restore").then(|| WorkspaceMenuAction {
+    matches!(
+        action,
+        "manage" | "add" | "equalize" | "restore" | "profiles"
+    )
+    .then(|| WorkspaceMenuAction {
         action: action.to_owned(),
+    })
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceSelectAction {
+    workspace_id: String,
+}
+
+fn parse_workspace_select_action(id: &str) -> Option<WorkspaceSelectAction> {
+    let workspace_id = id.strip_prefix("polydeck-workspace-select|")?;
+    (!workspace_id.is_empty()
+        && workspace_id.len() <= 64
+        && workspace_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
+    .then(|| WorkspaceSelectAction {
+        workspace_id: workspace_id.to_owned(),
     })
 }
 
@@ -1067,9 +1103,14 @@ fn open_workspace_menu(
     {
         return Err("Invalid workspace menu anchor.".into());
     }
-    let (can_restore, has_columns) = {
+    let (can_restore, has_columns, workspaces, active_workspace_id) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        (!state.closed_columns.is_empty(), !state.columns.is_empty())
+        (
+            !state.closed_columns.is_empty(),
+            !state.columns.is_empty(),
+            state.workspaces.clone(),
+            state.active_workspace_id.clone(),
+        )
     };
     let item = |action: &str, label: &str, enabled: bool| {
         MenuItem::with_id(
@@ -1086,9 +1127,32 @@ fn open_workspace_menu(
         .map_err(|error| error.to_string())?;
     let restore = item("restore", "Restore recently closed column", can_restore)
         .map_err(|error| error.to_string())?;
+    let profiles =
+        item("profiles", "Manage browser profiles…", true).map_err(|error| error.to_string())?;
     let separator = PredefinedMenuItem::separator(&window).map_err(|error| error.to_string())?;
-    let items: [&dyn tauri::menu::IsMenuItem<tauri::Wry>; 5] =
-        [&manage, &add, &equalize, &restore, &separator];
+    let mut workspace_items = Vec::new();
+    for workspace in workspaces {
+        let label = if workspace.id == active_workspace_id {
+            format!("✓ {}", workspace.name)
+        } else {
+            workspace.name
+        };
+        workspace_items.push(
+            MenuItem::with_id(
+                &window,
+                format!("polydeck-workspace-select|{}", workspace.id),
+                label,
+                true,
+                None::<&str>,
+            )
+            .map_err(|error| error.to_string())?,
+        );
+    }
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+        vec![&manage, &add, &profiles, &equalize, &restore, &separator];
+    for item in &workspace_items {
+        items.push(item);
+    }
     let menu = Menu::with_items(&window, &items).map_err(|error| error.to_string())?;
     window
         .popup_menu_at(&menu, LogicalPosition::new(anchor_x, anchor_bottom))
@@ -1113,6 +1177,115 @@ fn is_edit_column_document(url: &Url) -> bool {
         && url.path() == "/edit-column-dialog.html"
 }
 
+fn validate_edit_column_dialog(webview: &tauri::Webview) -> Result<(), String> {
+    if webview.label() != EDIT_DIALOG_LABEL
+        || !webview
+            .url()
+            .map_err(|error| error.to_string())
+            .is_ok_and(|url| is_edit_column_document(&url))
+    {
+        return Err("This action is limited to the active Edit Column dialog document.".into());
+    }
+    Ok(())
+}
+
+fn build_owned_dialog(
+    app: &AppHandle,
+    owner_window: &Window,
+    label: &'static str,
+    route: String,
+    title: &'static str,
+    width: f64,
+    height: f64,
+    navigation_policy: fn(&Url) -> bool,
+    timeout_event: &'static str,
+    timeout_message: &'static str,
+    generation: u64,
+) -> Result<(), String> {
+    let scale = owner_window
+        .scale_factor()
+        .map_err(|error| error.to_string())?;
+    let owner_position = owner_window
+        .outer_position()
+        .map_err(|error| error.to_string())?;
+    let owner_size = owner_window
+        .outer_size()
+        .map_err(|error| error.to_string())?;
+    let monitor = owner_window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+        .ok_or("Could not identify the workspace monitor.")?;
+    let work = monitor.work_area();
+    let physical_width = (width * scale).round() as i32;
+    let physical_height = (height * scale).round() as i32;
+    let centered_x = owner_position.x + (owner_size.width as i32 - physical_width) / 2;
+    let centered_y = owner_position.y + (owner_size.height as i32 - physical_height) / 2;
+    let min_x = work.position.x;
+    let min_y = work.position.y;
+    let max_x = (work.position.x + work.size.width as i32 - physical_width).max(min_x);
+    let max_y = (work.position.y + work.size.height as i32 - physical_height).max(min_y);
+    let x = centered_x.clamp(min_x, max_x) as f64 / scale;
+    let y = centered_y.clamp(min_y, max_y) as f64 / scale;
+    let owner = owner_window.hwnd().map_err(|error| error.to_string())?;
+    let dialog = match tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App(route.into()))
+        .title(title)
+        .owner_raw(owner)
+        .use_https_scheme(true)
+        .inner_size(width, height)
+        .position(x, y)
+        .resizable(false)
+        .visible(false)
+        .focused(false)
+        .devtools(false)
+        .on_navigation(navigation_policy)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+        .build()
+    {
+        Ok(dialog) => dialog,
+        Err(error) => {
+            if let Some(partial) = app.get_window(label) {
+                let _ = partial.close();
+            }
+            return Err(error.to_string());
+        }
+    };
+    let app_for_events = app.clone();
+    dialog.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            if let Some(owner) = app_for_events.get_window("workspace") {
+                let _ = owner.set_enabled(true);
+                let _ = owner.set_focus();
+            }
+        } else if matches!(event, tauri::WindowEvent::Destroyed) {
+            APP_DIALOG_OPEN.store(false, Ordering::Release);
+        }
+    });
+    let watchdog_app = app.clone();
+    let watchdog_label = label;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if APP_DIALOG_GENERATION.load(Ordering::Acquire) != generation {
+            return;
+        }
+        if let Some(dialog) = watchdog_app.get_webview_window(watchdog_label) {
+            if !dialog.is_visible().unwrap_or(false) {
+                let _ = dialog.close();
+                if let Some(owner) = watchdog_app.get_window("workspace") {
+                    let _ = owner.set_enabled(true);
+                    let _ = owner.set_focus();
+                }
+                let _ = watchdog_app.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    timeout_event,
+                    timeout_message,
+                );
+            }
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 async fn open_edit_column_dialog(
     app: AppHandle,
@@ -1120,12 +1293,13 @@ async fn open_edit_column_dialog(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     id: String,
 ) -> Result<(), String> {
-    if EDIT_DIALOG_OPEN
+    if APP_DIALOG_OPEN
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
         return Err("An Edit Column dialog is already open.".into());
     }
+    let dialog_generation = APP_DIALOG_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
     let result = (|| {
         let (theme, column_exists) = {
             let state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -1137,87 +1311,24 @@ async fn open_edit_column_dialog(
         if !column_exists {
             return Err("The selected column no longer exists.".to_owned());
         }
-        let scale = window.scale_factor().map_err(|error| error.to_string())?;
-        let owner_position = window.outer_position().map_err(|error| error.to_string())?;
-        let owner_size = window.outer_size().map_err(|error| error.to_string())?;
-        let monitor = window
-            .current_monitor()
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "Could not identify the workspace monitor.".to_owned())?;
-        let work = monitor.work_area();
-        let width = 520.0;
-        let height = 340.0;
-        let physical_width = (width * scale).round() as i32;
-        let physical_height = (height * scale).round() as i32;
-        let x = owner_position.x + (owner_size.width as i32 - physical_width) / 2;
-        let y = owner_position.y + (owner_size.height as i32 - physical_height) / 2;
-        let min_x = work.position.x;
-        let min_y = work.position.y;
-        let max_x = (work.position.x + work.size.width as i32 - physical_width).max(min_x);
-        let max_y = (work.position.y + work.size.height as i32 - physical_height).max(min_y);
-        let x = x.clamp(min_x, max_x) as f64 / scale;
-        let y = y.clamp(min_y, max_y) as f64 / scale;
-        let owner = window.hwnd().map_err(|error| error.to_string())?;
         let encoded_id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
         let route = format!("edit-column-dialog.html?id={encoded_id}&theme={theme}");
-        let app_for_close = app.clone();
-        let dialog = match tauri::WebviewWindowBuilder::new(
+        build_owned_dialog(
             &app,
+            &window,
             EDIT_DIALOG_LABEL,
-            WebviewUrl::App(route.into()),
+            route,
+            "Edit column — Polydeck+",
+            520.0,
+            340.0,
+            is_edit_column_document,
+            "edit-dialog-error",
+            "Edit Column could not finish initializing. The existing form is available as fallback.",
+            dialog_generation,
         )
-        .title("Edit column — Polydeck+")
-        .owner_raw(owner)
-        .use_https_scheme(true)
-        .inner_size(width, height)
-        .position(x, y)
-        .resizable(false)
-        .visible(false)
-        .focused(false)
-        .devtools(false)
-        .on_navigation(is_edit_column_document)
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
-        .build()
-        {
-            Ok(dialog) => dialog,
-            Err(error) => {
-                if let Some(partial) = app.get_window(EDIT_DIALOG_LABEL) {
-                    let _ = partial.close();
-                }
-                return Err(error.to_string());
-            }
-        };
-        dialog.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                if let Some(owner) = app_for_close.get_window("workspace") {
-                    let _ = owner.set_enabled(true);
-                }
-            } else if matches!(event, tauri::WindowEvent::Destroyed) {
-                EDIT_DIALOG_OPEN.store(false, Ordering::Release);
-            }
-        });
-        let app_for_watchdog = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(10));
-            if let Some(dialog) = app_for_watchdog.get_webview_window(EDIT_DIALOG_LABEL) {
-                if !dialog.is_visible().unwrap_or(false) {
-                    let _ = dialog.close();
-                    if let Some(owner) = app_for_watchdog.get_window("workspace") {
-                        let _ = owner.set_enabled(true);
-                    }
-                    let _ = app_for_watchdog.emit_to(
-                        tauri::EventTarget::webview("shell"),
-                        "edit-dialog-error",
-                        "Edit Column could not finish initializing. The existing form is available as fallback.",
-                    );
-                }
-            }
-        });
-        Ok(())
     })();
     if result.is_err() {
-        EDIT_DIALOG_OPEN.store(false, Ordering::Release);
+        APP_DIALOG_OPEN.store(false, Ordering::Release);
     }
     result
 }
@@ -1228,9 +1339,7 @@ fn get_edit_column_dialog_data(
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     id: String,
 ) -> Result<EditColumnDialogData, String> {
-    if webview.label() != EDIT_DIALOG_LABEL {
-        return Err("This command is limited to the Edit Column dialog.".into());
-    }
+    validate_edit_column_dialog(&webview)?;
     let state = state.lock().map_err(|_| "Layout state unavailable.")?;
     let column = state
         .columns
@@ -1247,9 +1356,7 @@ fn get_edit_column_dialog_data(
 
 #[tauri::command]
 fn edit_column_dialog_ready(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
-    if webview.label() != EDIT_DIALOG_LABEL {
-        return Err("This command is limited to the Edit Column dialog.".into());
-    }
+    validate_edit_column_dialog(&webview)?;
     let dialog = app
         .get_webview_window(EDIT_DIALOG_LABEL)
         .ok_or("Edit Column dialog is unavailable.")?;
@@ -1270,16 +1377,14 @@ fn edit_column_dialog_ready(app: AppHandle, webview: tauri::Webview) -> Result<(
 
 #[tauri::command]
 fn close_edit_column_dialog(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
-    if webview.label() != EDIT_DIALOG_LABEL {
-        return Err("This command is limited to the Edit Column dialog.".into());
-    }
+    validate_edit_column_dialog(&webview)?;
     let owner = app
         .get_window("workspace")
         .ok_or("Workspace window is unavailable.")?;
     if let Some(dialog) = app.get_webview_window(EDIT_DIALOG_LABEL) {
         dialog.close().map_err(|error| error.to_string())?;
     } else {
-        EDIT_DIALOG_OPEN.store(false, Ordering::Release);
+        APP_DIALOG_OPEN.store(false, Ordering::Release);
     }
     owner.set_enabled(true).map_err(|error| error.to_string())?;
     let _ = owner.set_focus();
@@ -1296,9 +1401,7 @@ fn save_edit_column_dialog(
     title: String,
     url: String,
 ) -> Result<LayoutSnapshot, String> {
-    if webview.label() != EDIT_DIALOG_LABEL {
-        return Err("This command is limited to the Edit Column dialog.".into());
-    }
+    validate_edit_column_dialog(&webview)?;
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 48 {
         return Err("Column titles must contain 1–48 characters.".into());
@@ -1352,155 +1455,196 @@ fn save_edit_column_dialog(
     Ok(snapshot)
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct OptionsAction {
-    action: String,
-    value: Option<String>,
-}
-
-fn is_settings_document(url: &Url) -> bool {
+fn is_app_dialog_document(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("tauri.localhost")
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
-        && url.path() == "/settings-popup.html"
+        && url.path() == "/app-dialog.html"
 }
 
-fn parse_settings_action(url: &Url) -> Option<OptionsAction> {
-    if url.scheme() != "https"
-        || url.host_str() != Some("tauri.localhost")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/settings-action"
-    {
-        return None;
+fn app_dialog_label(kind: &str) -> Option<&'static str> {
+    match kind {
+        "add-column" => Some("app-dialog-add-column"),
+        "workspaces" => Some("app-dialog-workspaces"),
+        "profiles" => Some("app-dialog-profiles"),
+        "settings" => Some("app-dialog-settings"),
+        _ => None,
     }
-    let pairs: Vec<_> = url.query_pairs().collect();
-    let action = pairs
-        .iter()
-        .find(|(key, _)| key == "action")
-        .map(|(_, value)| value.to_string())?;
-    let value = pairs
-        .iter()
-        .find(|(key, _)| key == "value")
-        .map(|(_, value)| value.to_string());
-    let valid = matches!(
-        action.as_str(),
-        "theme" | "hide-toolbar" | "show-toolbar" | "close"
-    ) && (action != "theme"
-        || matches!(
-            value.as_deref(),
-            Some("light") | Some("dark") | Some("system")
-        ));
-    valid.then_some(OptionsAction { action, value })
 }
-
-static OPTIONS_POPUP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tauri::command]
-fn open_settings_popup(
+async fn open_app_dialog(
     app: AppHandle,
     window: Window,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
-    anchor_x: f64,
-    anchor_bottom: f64,
+    kind: String,
 ) -> Result<(), String> {
-    if !anchor_x.is_finite() || !anchor_bottom.is_finite() || anchor_x < 0.0 || anchor_bottom < 0.0
-    {
-        return Err("Invalid settings anchor.".into());
+    if !matches!(
+        kind.as_str(),
+        "add-column" | "workspaces" | "profiles" | "settings"
+    ) {
+        return Err("Unknown dialog type.".into());
     }
-    let (theme, toolbar_visible) = {
-        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        (state.theme.clone(), state.toolbar_visible)
-    };
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let origin = window.outer_position().map_err(|error| error.to_string())?;
-    let monitor = window
-        .current_monitor()
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "Could not identify the window's monitor.".to_owned())?;
-    let area = monitor.work_area();
-    let width = 280.0;
-    let height = 188.0;
-    let physical_width = (width * scale).round() as i32;
-    let physical_height = (height * scale).round() as i32;
-    let target_x = origin.x + (anchor_x * scale).round() as i32 - physical_width;
-    let target_y = origin.y + (anchor_bottom * scale).round() as i32;
-    let min_x = area.position.x;
-    let min_y = area.position.y;
-    let max_x = (area.position.x + area.size.width as i32 - physical_width).max(min_x);
-    let max_y = (area.position.y + area.size.height as i32 - physical_height).max(min_y);
-    let x = target_x.clamp(min_x, max_x) as f64 / scale;
-    let y = target_y.clamp(min_y, max_y) as f64 / scale;
-    let id = OPTIONS_POPUP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let label = format!("settings-popup-{id}");
-    let popup = WindowBuilder::new(&app, &label)
-        .title("Polydeck+ Settings")
-        .parent(&window)
-        .map_err(|error| error.to_string())?
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .focused(true)
-        .inner_size(width, height)
-        .position(x, y)
-        .build()
-        .map_err(|error| error.to_string())?;
-
-    let action_app = app.clone();
-    let action_label = label.clone();
-    let builder = tauri::webview::WebviewBuilder::new(
-        format!("settings-popup-view-{id}"),
-        WebviewUrl::App(
-            format!("settings-popup.html?theme={theme}&toolbar={toolbar_visible}").into(),
-        ),
-    )
-    .use_https_scheme(true)
-    .devtools(false)
-    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-    .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
-    .on_navigation(move |url| {
-        if is_settings_document(&url) {
-            return true;
-        }
-        if let Some(action) = parse_settings_action(&url) {
-            let _ = action_app.emit_to(
-                tauri::EventTarget::webview("shell"),
-                "options-action",
-                action,
-            );
-        }
-        if let Some(popup) = action_app.get_window(&action_label) {
-            let _ = popup.close();
-        }
-        false
-    });
-    popup
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(width, height),
+    if APP_DIALOG_OPEN
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("Another Polydeck dialog is already open.".into());
+    }
+    let dialog_generation = APP_DIALOG_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    let result = (|| {
+        let theme = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.")?
+            .theme
+            .clone();
+        let (width, height, title) = match kind.as_str() {
+            "add-column" => (520.0, 560.0, "Add column — Polydeck+"),
+            "workspaces" => (560.0, 540.0, "Manage workspaces — Polydeck+"),
+            "profiles" => (560.0, 560.0, "Manage profiles — Polydeck+"),
+            _ => (480.0, 420.0, "Settings — Polydeck+"),
+        };
+        let label = app_dialog_label(&kind).ok_or("Unknown dialog type.")?;
+        let route = format!("app-dialog.html?kind={kind}&theme={theme}");
+        build_owned_dialog(
+            &app,
+            &window,
+            label,
+            route,
+            title,
+            width,
+            height,
+            is_app_dialog_document,
+            "app-dialog-error",
+            "The form could not finish loading. The existing shell panel remains available as a fallback.",
+            dialog_generation,
         )
+    })();
+    if result.is_err() {
+        APP_DIALOG_OPEN.store(false, Ordering::Release);
+    }
+    result
+}
+
+fn validate_app_dialog(webview: &tauri::Webview) -> Result<String, String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !is_app_dialog_document(&url) {
+        return Err("The dialog document is not active.".into());
+    }
+    let kind = url
+        .query_pairs()
+        .find(|(key, _)| key == "kind")
+        .map(|(_, value)| value.to_string())
+        .ok_or("The dialog type is missing.")?;
+    if app_dialog_label(&kind) != Some(webview.label()) {
+        return Err("The active dialog does not match this view's capability scope.".into());
+    }
+    Ok(kind)
+}
+
+#[tauri::command]
+fn app_dialog_ready(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    validate_app_dialog(&webview)?;
+    let dialog = app
+        .get_webview_window(webview.label())
+        .ok_or("Dialog is unavailable.")?;
+    let owner = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
+    owner
+        .set_enabled(false)
         .map_err(|error| error.to_string())?;
-    let close_on_blur = popup.clone();
-    popup.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Focused(false)) {
-            let _ = close_on_blur.close();
-        }
-    });
+    if let Err(error) = dialog.show().and_then(|_| dialog.set_focus()) {
+        let _ = owner.set_enabled(true);
+        let _ = owner.set_focus();
+        let _ = dialog.close();
+        return Err(error.to_string());
+    }
     Ok(())
 }
 
 #[tauri::command]
+fn close_app_dialog(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    validate_app_dialog(&webview)?;
+    if let Some(dialog) = app.get_webview_window(webview.label()) {
+        dialog.close().map_err(|error| error.to_string())?;
+    }
+    if let Some(owner) = app.get_window("workspace") {
+        let _ = owner.set_enabled(true);
+        let _ = owner.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_app_dialog_layout(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+) -> Result<LayoutSnapshot, String> {
+    validate_app_dialog(&webview)?;
+    let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn get_app_dialog_profiles(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+) -> Result<Vec<profile_catalog::BrowserProfile>, String> {
+    let kind = validate_app_dialog(&webview)?;
+    if !matches!(kind.as_str(), "add-column" | "profiles") {
+        return Err("Profile listing is not available in this dialog.".into());
+    }
+    let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    Ok(state.profiles.profiles.clone())
+}
+
+#[tauri::command]
+fn create_app_dialog_profile(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    name: String,
+) -> Result<Vec<profile_catalog::BrowserProfile>, String> {
+    if validate_app_dialog(&webview)? != "profiles" {
+        return Err("Profile creation is limited to profile management.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let mut catalog = state.profiles.clone();
+    catalog.create(&name)?;
+    profile_catalog::save(&state.profile_catalog_path, &catalog)?;
+    state.profiles = catalog;
+    Ok(state.profiles.profiles.clone())
+}
+
+#[tauri::command]
+fn rename_app_dialog_profile(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+    name: String,
+) -> Result<Vec<profile_catalog::BrowserProfile>, String> {
+    if validate_app_dialog(&webview)? != "profiles" {
+        return Err("Profile editing is limited to profile management.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let mut catalog = state.profiles.clone();
+    catalog.rename(&id, &name)?;
+    profile_catalog::save(&state.profile_catalog_path, &catalog)?;
+    state.profiles = catalog;
+    Ok(state.profiles.profiles.clone())
+}
+
+#[tauri::command]
 fn set_toolbar_visibility(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     visible: bool,
 ) -> Result<LayoutSnapshot, String> {
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     state.toolbar_visible = visible;
     persist_state(&mut state)?;
@@ -1545,7 +1689,7 @@ fn get_column_defaults(kind: String) -> Result<ColumnDefaults, String> {
 
 #[tauri::command]
 async fn add_column(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     kind: String,
@@ -1553,6 +1697,9 @@ async fn add_column(
     title: String,
     profile_id: String,
 ) -> Result<LayoutSnapshot, String> {
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     if kind == "rss" {
         return Err("RSS/Atom columns are temporarily unavailable pending essential D6 runtime security and lifecycle checks.".into());
     }
@@ -1574,6 +1721,18 @@ async fn add_column(
         }
     } else {
         validate_column_profile(&profile_id)?;
+        let catalog = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.")?
+            .profiles
+            .clone();
+        if !catalog
+            .profiles
+            .iter()
+            .any(|profile| profile.id == profile_id)
+        {
+            return Err("Choose an existing browser profile.".into());
+        }
     }
     let root = profile_root()?;
     let (new_column, previous_widths) = {
@@ -2031,12 +2190,27 @@ fn open_external(
 
 #[tauri::command]
 async fn set_profile(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     id: String,
     profile_id: String,
 ) -> Result<LayoutSnapshot, String> {
     native_views::profile_identifier(&profile_id)?;
+    let profiles = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .profiles
+        .clone();
+    if !profiles
+        .profiles
+        .iter()
+        .any(|profile| profile.id == profile_id)
+    {
+        return Err("Choose an existing browser profile.".into());
+    }
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     let root = profile_root()?;
     let (mut replacement, old_label) = {
         let mut state = state
@@ -2163,11 +2337,14 @@ fn switch_workspace_views(
 
 #[tauri::command]
 fn set_theme(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     theme: String,
 ) -> Result<LayoutSnapshot, String> {
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     if !matches!(theme.as_str(), "light" | "dark" | "system") {
         return Err("Invalid theme preference.".into());
     }
@@ -2286,22 +2463,28 @@ fn duplicate_workspace(
 
 #[tauri::command]
 async fn select_workspace(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     let root = profile_root()?;
     switch_workspace_views(&window, state.inner(), &id, &root, rss_runtime.inner())
 }
 
 #[tauri::command]
 async fn delete_workspace(
-    window: Window,
+    app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     rss_runtime: tauri::State<'_, Arc<rss::RssRuntime>>,
     id: String,
 ) -> Result<LayoutSnapshot, String> {
+    let window = app
+        .get_window("workspace")
+        .ok_or("Workspace window is unavailable.")?;
     let root = profile_root()?;
     let active = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -2432,6 +2615,17 @@ fn main() {
         .filter(|width| (600.0..=1200.0).contains(width))
         .unwrap_or(1200.0);
     let config_path = workspace::config_path().expect("workspace configuration path");
+    let profile_catalog_path =
+        profile_catalog::path_for_config(&config_path).expect("browser profile catalog path");
+    let profiles = match profile_catalog::load(&profile_catalog_path) {
+        Ok(profiles) => profiles,
+        Err(error) => {
+            eprintln!(
+                "Browser profile catalog could not be loaded; built-in profiles remain available: {error}"
+            );
+            profile_catalog::ProfileCatalog::default()
+        }
+    };
     let profile_root_started = Instant::now();
     let profile_root = profile_root().expect("browser profile root");
     startup_diagnostics::StartupDiagnostics::record_stage(
@@ -2549,6 +2743,8 @@ fn main() {
         toolbar_visible,
         theme_migration_pending,
         config_path,
+        profile_catalog_path,
+        profiles,
         recovery_notice,
     }));
     let rss_runtime = Arc::new(rss::RssRuntime::new(
@@ -2586,7 +2782,13 @@ fn main() {
             edit_column_dialog_ready,
             close_edit_column_dialog,
             save_edit_column_dialog,
-            open_settings_popup,
+            open_app_dialog,
+            app_dialog_ready,
+            close_app_dialog,
+            get_app_dialog_layout,
+            get_app_dialog_profiles,
+            create_app_dialog_profile,
+            rename_app_dialog_profile,
             set_toolbar_visibility,
             select_column,
             get_column_defaults,
@@ -2641,6 +2843,24 @@ fn main() {
                     "native-workspace-menu-action",
                     action,
                 );
+            } else if let Some(action) = parse_workspace_select_action(event.id().0.as_str()) {
+                let state = app.state::<Arc<Mutex<LayoutState>>>();
+                let exists = state
+                    .lock()
+                    .map(|state| {
+                        state
+                            .workspaces
+                            .iter()
+                            .any(|workspace| workspace.id == action.workspace_id)
+                    })
+                    .unwrap_or(false);
+                if exists {
+                    let _ = app.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "native-workspace-select-action",
+                        action,
+                    );
+                }
             }
         })
         .setup(move |app| {
@@ -2756,6 +2976,10 @@ mod tests {
         assert_eq!(action.value.as_deref(), Some("isolated"));
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|close").is_some());
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|close|extra").is_none());
+        assert!(
+            parse_column_menu_action("polydeck-column-menu|column-7|profile|custom-123abc-1")
+                .is_some()
+        );
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|profile|other").is_none());
         assert!(parse_column_menu_action("polydeck-column-menu|column|remote-shell").is_none());
         assert!(parse_column_menu_action("polydeck-column-menu|../config|close").is_none());
@@ -2766,6 +2990,13 @@ mod tests {
         assert!(parse_workspace_menu_action("polydeck-workspace-menu|settings").is_none());
         assert!(parse_workspace_menu_action("polydeck-workspace-menu|delete-config").is_none());
         assert!(parse_workspace_menu_action("polydeck-workspace-menu|manage|extra").is_none());
+        assert_eq!(
+            parse_workspace_select_action("polydeck-workspace-select|workspace-12")
+                .unwrap()
+                .workspace_id,
+            "workspace-12"
+        );
+        assert!(parse_workspace_select_action("polydeck-workspace-select|../config").is_none());
     }
     #[test]
     fn edit_dialog_navigation_is_limited_to_its_bundled_local_document() {
@@ -2782,6 +3013,31 @@ mod tests {
         assert!(!is_edit_column_document(
             &Url::parse("http://tauri.localhost/edit-column-dialog.html").unwrap()
         ));
+    }
+    #[test]
+    fn app_dialog_navigation_is_limited_to_the_bundled_local_document() {
+        assert!(is_app_dialog_document(
+            &Url::parse("https://tauri.localhost/app-dialog.html?kind=settings").unwrap()
+        ));
+        assert!(!is_app_dialog_document(
+            &Url::parse("https://example.com/app-dialog.html").unwrap()
+        ));
+        assert!(!is_app_dialog_document(
+            &Url::parse("https://tauri.localhost/settings-action").unwrap()
+        ));
+        assert!(!is_app_dialog_document(
+            &Url::parse("http://tauri.localhost/app-dialog.html").unwrap()
+        ));
+    }
+
+    #[test]
+    fn each_app_dialog_kind_has_its_own_capability_label() {
+        let labels = ["add-column", "workspaces", "profiles", "settings"]
+            .map(|kind| app_dialog_label(kind).unwrap());
+        let unique: std::collections::HashSet<_> = labels.into_iter().collect();
+        assert_eq!(unique.len(), 4);
+        assert!(app_dialog_label("unknown").is_none());
+        assert_ne!(app_dialog_label("profiles"), app_dialog_label("settings"));
     }
     fn fixture_column(id: &str) -> Column {
         Column {
@@ -2805,45 +3061,6 @@ mod tests {
         assert!(validate_url("javascript:alert(1)").is_err());
         assert!(validate_url("https://user:pass@example.com").is_err());
         assert!(validate_url("https://tauri.localhost/").is_err());
-    }
-    #[test]
-    fn settings_popup_accepts_only_its_bundled_route_and_allowlisted_actions() {
-        assert!(is_settings_document(
-            &Url::parse("https://tauri.localhost/settings-popup.html?theme=dark").unwrap()
-        ));
-        assert!(!is_settings_document(
-            &Url::parse("https://example.com/settings-popup.html").unwrap()
-        ));
-        assert_eq!(
-            parse_settings_action(
-                &Url::parse("https://tauri.localhost/settings-action?action=theme&value=dark")
-                    .unwrap()
-            )
-            .map(|action| action.value),
-            Some(Some("dark".into()))
-        );
-        assert!(
-            parse_settings_action(
-                &Url::parse("https://tauri.localhost/settings-action?action=theme&value=blue")
-                    .unwrap()
-            )
-            .is_none()
-        );
-        assert!(
-            parse_settings_action(
-                &Url::parse(
-                    "https://tauri.localhost/settings-action?action=open-url&value=file%3A%2F%2F%2F"
-                )
-                .unwrap()
-            )
-            .is_none()
-        );
-        assert!(
-            parse_settings_action(
-                &Url::parse("http://tauri.localhost/settings-action?action=hide-toolbar").unwrap()
-            )
-            .is_none()
-        );
     }
     #[test]
     fn platform_presets_use_the_existing_persistent_site_profiles() {

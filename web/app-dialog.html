@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Polydeck+ dialog</title>
+    <link rel="stylesheet" href="./edit-column-dialog.css">
+    <link rel="stylesheet" href="./app-dialog.css">
+    <script src="./app-dialog.js" defer></script>
+  </head>
+  <body data-theme="system">
+    <main class="dialog app-dialog" aria-labelledby="dialog-title">
+      <p class="eyebrow" id="dialog-eyebrow">POLYDECK+</p>
+      <h1 id="dialog-title">Loading…</h1>
+      <p class="intro" id="dialog-intro"></p>
+      <div id="dialog-content" aria-live="polite"></div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <section id="initialization-error" class="initialization-error" role="alert" hidden>
+        <p>The requested form could not be initialized. Your workspace and browser profiles were not changed.</p>
+        <button id="error-close" class="button secondary" type="button">Close</button>
+      </section>
+    </main>
+  </body>
+</html>

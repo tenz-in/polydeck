@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "polydeck-dialog-profiles",
+  "description": "The local profile manager may list, create and rename profile metadata only; it cannot access profile storage.",
+  "webviews": ["app-dialog-profiles"],
+  "permissions": ["core:event:allow-listen", "allow-app-dialog-ready", "allow-close-app-dialog", "allow-get-app-dialog-layout", "allow-get-app-dialog-profiles", "allow-create-app-dialog-profile", "allow-rename-app-dialog-profile"]
+}

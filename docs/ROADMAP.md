@@ -84,9 +84,11 @@
 - **Complete:** the owner selected Option B and approved the scoped Windows-only Phase F on 2026-12-07; see the [Phase E decision](PHASE_E_POST_POC_DECISION.md).
 - Development is authorized with F1 first. There is no production release authorization; all original technical/product gates stay unchanged.
 
-## Phase F: Windows Product Development (approved; F1 in progress)
+## Phase F: Windows Product Development (approved; F2.2B owner review gate)
 
 See the detailed [Phase F product roadmap](PHASE_F_PRODUCT_ROADMAP.md), [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md), [prioritized backlog](PRODUCT_BACKLOG.md), and [risk register](evidence/d6/RISK_REGISTER.md).
+
+F1 conditionally progressed with its four-second startup target still unmet and all outstanding reliability criteria retained as release gates. F2.1's representative native column menu and F2.2A's Edit Column modal/main toolbar menu were accepted by the owner. F2.2B has implemented purpose-specific owned modals for Add Column, Workspace Management, Profile Management and Settings, alongside native menus for simple actions/selections. Its full runtime matrix and owner review remain pending; prior general F2.2A acceptance does not pass untested interaction, geometry, DPI, startup/shutdown or security checks. Expanded-shell interfaces remain recoverable fallbacks. Do not begin F3 until the F2.2B owner review gate is passed. RSS stays disabled; Full Technical GO and Product GO remain outstanding.
 
 1. **F1 — Product foundation and reliability:** startup profiling/optimization; natural shutdown and WebView2 lifecycle; duplicate-instance handling; persistent profile reliability; workspace configuration compatibility; minimal privacy-safe diagnostics. Resolve or bound the existing startup and shutdown risks first.
 2. **F2 — Professional UI/UX:** compact menus and correct native layering; refined toolbar/column controls; accessible display scaling and themes; safe native overlay scrollbar options only where documented and verified; preserve the approved blue design system.

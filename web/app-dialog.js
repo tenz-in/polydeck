@@ -1,0 +1,229 @@
+const params = new URLSearchParams(location.search);
+const kind = params.get("kind");
+const content = document.querySelector("#dialog-content");
+const error = document.querySelector("#form-error");
+let layout = null;
+let profiles = [];
+let selectedProfile = null;
+
+function invoke(command, args = {}) { return window.__TAURI__.core.invoke(command, args); }
+function showError(message) { error.textContent = String(message); error.hidden = false; }
+function el(tag, attrs = {}, text = "") {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  if (text) node.textContent = text;
+  return node;
+}
+function field(parent, id, label, value = "", type = "text", max = null) {
+  const caption = el("label", { for: id }, label);
+  const input = el("input", { id, type, autocomplete: "off" });
+  if (value) input.value = value;
+  if (max) input.maxLength = max;
+  parent.append(caption, input);
+  return input;
+}
+function actions(parent, onCancel, saveLabel = "Save") {
+  const row = el("div", { class: "actions" });
+  const cancel = el("button", { class: "button secondary", type: "button" }, "Cancel");
+  const save = el("button", { class: "button primary", type: "submit" }, saveLabel);
+  cancel.addEventListener("click", onCancel);
+  row.append(cancel, save);
+  parent.append(row);
+  return save;
+}
+async function closeDialog() {
+  try { await invoke("close_app_dialog"); }
+  catch (failure) { showError(`Could not close this dialog: ${String(failure)}`); }
+}
+async function publishLayout(snapshot) {
+  if (snapshot?.columns) {
+    layout = snapshot;
+    await window.__TAURI__.event.emit("dialog-layout-updated", snapshot);
+  }
+}
+function shellForm(title, intro, eyebrow = "POLYDECK+") {
+  document.querySelector("#dialog-title").textContent = title;
+  document.querySelector("#dialog-intro").textContent = intro;
+  document.querySelector("#dialog-eyebrow").textContent = eyebrow;
+  content.replaceChildren();
+  const form = el("form");
+  form.addEventListener("submit", event => event.preventDefault());
+  content.append(form);
+  return form;
+}
+function setTheme(theme) {
+  document.body.dataset.theme = ["light", "dark", "system"].includes(theme) ? theme : "system";
+}
+
+async function showAddColumn() {
+  document.title = "Add column — Polydeck+";
+  document.body.dataset.dialog = kind;
+  document.querySelector("#dialog-title").textContent = "Add a column";
+  document.querySelector("#dialog-intro").textContent = "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.";
+  document.querySelector("#dialog-eyebrow").textContent = "NEW COLUMN";
+  const form = shellForm("Add a column", "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.");
+  const defaults = await invoke("get_column_defaults", { kind: "bluesky" });
+  const selector = el("select", { id: "column-kind" });
+  for (const [value, label] of [["bluesky", "Bluesky"], ["reddit", "Reddit"], ["website", "Website"]]) selector.append(el("option", { value }, label));
+  const kindLabel = el("label", { for: "column-kind" }, "Starting point");
+  const url = field(form, "column-url", "Website URL", defaults.url, "url", 2048); url.required = true; url.spellcheck = false;
+  const title = field(form, "column-title", "Column title", defaults.title, "text", 48); title.required = true;
+  form.insertBefore(kindLabel, form.firstChild); form.insertBefore(selector, url.previousSibling);
+  const profileLabel = el("label", { for: "profile-id" }, "Browser profile");
+  const profile = el("select", { id: "profile-id" });
+  profiles.forEach(item => profile.append(el("option", { value: item.id }, item.name)));
+  profile.value = defaults.profileId;
+  form.insertBefore(profileLabel, url); form.insertBefore(profile, url);
+  const note = el("p", { class: "intro compact-note" }, "Original website rendering; no platform API is used."); form.append(note);
+  selector.addEventListener("change", async () => {
+    try {
+      const preset = await invoke("get_column_defaults", { kind: selector.value });
+      url.value = preset.url; title.value = preset.title; profile.value = preset.profileId;
+    } catch (failure) { showError(failure); }
+  });
+  const save = actions(form, closeDialog, "Add column");
+  form.addEventListener("submit", async event => {
+    event.preventDefault(); error.hidden = true; save.disabled = true;
+    try {
+      const result = await invoke("add_column", { kind: "website", url: url.value.trim(), title: title.value.trim(), profileId: profile.value });
+      await publishLayout(result); await closeDialog();
+    } catch (failure) { showError(failure); save.disabled = false; url.focus(); }
+  });
+  url.focus();
+}
+
+async function showWorkspaces() {
+  document.title = "Manage workspaces — Polydeck+";
+  const form = shellForm("Manage workspaces", "Workspace layouts are saved locally. Deleting a workspace never removes its browser profiles or authenticated sessions.", "WORKSPACES");
+  const selectLabel = el("label", { for: "workspace-id" }, "Workspace");
+  const select = el("select", { id: "workspace-id" });
+  layout.workspaces.forEach(item => select.append(el("option", { value: item.id }, item.name)));
+  select.value = layout.activeWorkspaceId;
+  form.append(selectLabel, select);
+  const name = field(form, "workspace-name", "Workspace name", layout.workspaces.find(item => item.id === layout.activeWorkspaceId)?.name || "", "text", 48);
+  const row = el("div", { class: "dialog-actions-grid" });
+  const selectButton = el("button", { class: "button secondary", type: "button" }, "Switch");
+  const create = el("button", { class: "button primary", type: "button" }, "Create");
+  const rename = el("button", { class: "button secondary", type: "button" }, "Rename");
+  const duplicate = el("button", { class: "button secondary", type: "button" }, "Duplicate");
+  const remove = el("button", { class: "button danger", type: "button" }, "Delete…");
+  row.append(selectButton, create, rename, duplicate, remove); form.append(row);
+  const confirm = el("section", { class: "confirm-panel", role: "alertdialog", "aria-labelledby": "delete-title", hidden: "" });
+  confirm.append(el("h2", { id: "delete-title" }, "Delete this workspace?"), el("p", {}, "Its local layout will be removed. Browser profiles and signed-in sessions are preserved."));
+  const confirmRow = el("div", { class: "actions" });
+  const keep = el("button", { class: "button secondary", type: "button" }, "Cancel");
+  const deleteButton = el("button", { class: "button danger", type: "button" }, "Delete workspace");
+  confirmRow.append(keep, deleteButton); confirm.append(confirmRow); form.append(confirm);
+  const cancelRow = el("div", { class: "actions" });
+  const close = el("button", { class: "button secondary", type: "button" }, "Close"); close.addEventListener("click", closeDialog); cancelRow.append(close); form.append(cancelRow);
+  select.addEventListener("change", () => { name.value = layout.workspaces.find(item => item.id === select.value)?.name || ""; });
+  const apply = async (command, args, selectNew = false) => {
+    error.hidden = true;
+    try {
+      let result = await invoke(command, args);
+      if (selectNew) {
+        const added = result.workspaces.find(item => !layout.workspaces.some(old => old.id === item.id));
+        if (added) result = await invoke("select_workspace", { id: added.id });
+      }
+      await publishLayout(result);
+      return result;
+    } catch (failure) { showError(failure); return null; }
+  };
+  selectButton.addEventListener("click", async () => { const result = await apply("select_workspace", { id: select.value }); if (result) await closeDialog(); });
+  create.addEventListener("click", async () => { if (!name.value.trim()) { showError("Enter a workspace name."); name.focus(); return; } const result = await apply("create_workspace", { name: name.value.trim() }, true); if (result) await closeDialog(); });
+  rename.addEventListener("click", async () => { const result = await apply("rename_workspace", { id: select.value, name: name.value.trim() }); if (result) { const item = result.workspaces.find(item => item.id === select.value); if (item) select.options[select.selectedIndex].textContent = item.name; } });
+  duplicate.addEventListener("click", async () => { const result = await apply("duplicate_workspace", { id: select.value }, true); if (result) await closeDialog(); });
+  remove.disabled = layout.workspaces.length <= 1;
+  remove.addEventListener("click", () => { confirm.hidden = false; deleteButton.focus(); });
+  keep.addEventListener("click", () => { confirm.hidden = true; remove.focus(); });
+  deleteButton.addEventListener("click", async () => { const result = await apply("delete_workspace", { id: select.value }); if (result) await closeDialog(); });
+  name.focus(); name.select();
+}
+
+function showSettings() {
+  document.title = "Settings — Polydeck+";
+  const form = shellForm("Settings", "Local appearance and workspace controls.", "PREFERENCES");
+  const themeLabel = el("label", { for: "theme" }, "Theme");
+  const theme = el("select", { id: "theme" });
+  for (const [value, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) theme.append(el("option", { value }, label));
+  theme.value = layout.theme;
+  const toolbar = el("label", { class: "check-row" });
+  const checkbox = el("input", { type: "checkbox", id: "toolbar-visible" }); checkbox.checked = layout.toolbarVisible;
+  toolbar.append(checkbox, el("span", {}, "Show workspace toolbar"));
+  form.append(themeLabel, theme, toolbar);
+  const save = actions(form, closeDialog, "Save settings");
+  form.addEventListener("submit", async event => {
+    event.preventDefault(); error.hidden = true; save.disabled = true;
+    try {
+      let result = await invoke("set_theme", { theme: theme.value });
+      result = await invoke("set_toolbar_visibility", { visible: checkbox.checked });
+      setTheme(theme.value); await publishLayout(result); await closeDialog();
+    } catch (failure) { showError(failure); save.disabled = false; }
+  });
+  theme.focus();
+}
+
+async function showProfiles() {
+  document.title = "Manage browser profiles — Polydeck+";
+  const form = shellForm("Manage browser profiles", "Profiles keep separate website sessions. Renaming a profile preserves its ID and stored session. Profiles are never removed from this screen.", "BROWSER PROFILES");
+  const list = el("div", { class: "profile-list", role: "listbox", "aria-label": "Browser profiles" });
+  const selectedName = field(form, "profile-name", "Profile name", "", "text", 40);
+  const createName = field(form, "new-profile-name", "Create a separate session", "", "text", 40);
+  const add = el("button", { class: "button primary", type: "button" }, "Create profile");
+  const rename = el("button", { class: "button secondary", type: "button" }, "Rename selected");
+  const rows = [];
+  profiles.forEach(item => {
+    const button = el("button", { type: "button", class: "profile-row", role: "option", "aria-selected": "false" });
+    button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session"));
+    button.addEventListener("click", () => {
+      selectedProfile = item; selectedName.value = item.name;
+      rows.forEach(row => row.setAttribute("aria-selected", String(row === button)));
+      rename.disabled = !item.id.startsWith("custom-");
+    });
+    rows.push(button); list.append(button);
+  });
+  form.append(list);
+  const row = el("div", { class: "dialog-actions-grid" }); row.append(rename, add); form.append(row);
+  const closeRow = el("div", { class: "actions" }); const close = el("button", { class: "button secondary", type: "button" }, "Close"); close.addEventListener("click", closeDialog); closeRow.append(close); form.append(closeRow);
+  rename.disabled = true;
+  async function reloadProfiles(next, keepId = null) {
+    profiles = next; selectedProfile = null; list.replaceChildren();
+    const choose = (item, button) => { selectedProfile = item; selectedName.value = item.name; rows.forEach(row => row.setAttribute("aria-selected", String(row === button))); rename.disabled = !item.id.startsWith("custom-"); };
+    rows.splice(0);
+    profiles.forEach(item => { const button = el("button", { type: "button", class: "profile-row", role: "option", "aria-selected": "false" }); button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session")); button.addEventListener("click", () => choose(item, button)); rows.push(button); list.append(button); if (item.id === keepId) choose(item, button); });
+  }
+  add.addEventListener("click", async () => { error.hidden = true; add.disabled = true; try { const next = await invoke("create_app_dialog_profile", { name: createName.value.trim() }); createName.value = ""; await reloadProfiles(next, next.at(-1)?.id); } catch (failure) { showError(failure); } finally { add.disabled = false; } });
+  rename.addEventListener("click", async () => { if (!selectedProfile) return; error.hidden = true; try { const next = await invoke("rename_app_dialog_profile", { id: selectedProfile.id, name: selectedName.value.trim() }); await reloadProfiles(next, selectedProfile.id); } catch (failure) { showError(failure); } });
+  if (profiles[0]) { rows[0].click(); }
+  createName.focus();
+}
+
+document.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); closeDialog(); } });
+document.querySelector("#error-close").addEventListener("click", closeDialog);
+
+async function initialize() {
+  try {
+    if (!params.has("kind") || !["add-column", "workspaces", "profiles", "settings"].includes(kind)) throw new Error("The requested dialog is not available.");
+    setTheme(params.get("theme"));
+    layout = await invoke("get_app_dialog_layout");
+    profiles = ["add-column", "profiles"].includes(kind)
+      ? await invoke("get_app_dialog_profiles")
+      : [];
+    if (kind === "add-column") await showAddColumn();
+    else if (kind === "workspaces") await showWorkspaces();
+    else if (kind === "profiles") await showProfiles();
+    else showSettings();
+    await invoke("app_dialog_ready");
+  } catch (failure) {
+    content.hidden = true;
+    document.querySelector("#initialization-error").hidden = false;
+    await invoke("app_dialog_ready").catch(() => {});
+    document.querySelector("#error-close").focus();
+  }
+}
+initialize();

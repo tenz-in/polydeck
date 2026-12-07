@@ -112,7 +112,13 @@ impl Config {
                 if !matches!(
                     column.profile_id.as_str(),
                     "shared" | "isolated" | "generic"
-                ) {
+                ) && !(column.profile_id.starts_with("custom-")
+                    && column.profile_id.len() <= 64
+                    && column
+                        .profile_id
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
+                {
                     return Err("Unknown browser profile assignment.".into());
                 }
                 if !matches!(column.kind.as_str(), "website" | "rss") {
@@ -329,6 +335,11 @@ mod tests {
         assert!(config.validate().is_err());
         let mut config = sample();
         config.workspaces[0].columns[0].profile_id = "unknown".into();
+        assert!(config.validate().is_err());
+        let mut config = sample();
+        config.workspaces[0].columns[0].profile_id = "custom-123abc-1".into();
+        assert!(config.validate().is_ok());
+        config.workspaces[0].columns[0].profile_id = "custom invalid".into();
         assert!(config.validate().is_err());
         let mut config = sample();
         config.workspaces[0].columns[0].width = f64::NAN;

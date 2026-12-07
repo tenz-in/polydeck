@@ -108,11 +108,30 @@ pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<(
 
 pub fn profile_identifier(profile: &str) -> Result<[u8; 16], String> {
     match profile {
-        "shared" | "bluesky" => Ok([0x41; 16]),
-        "isolated" | "reddit" => Ok([0x42; 16]),
-        "generic" => Ok([0x43; 16]),
-        _ => Err("Unknown browser profile.".into()),
+        "shared" | "bluesky" => return Ok([0x41; 16]),
+        "isolated" | "reddit" => return Ok([0x42; 16]),
+        "generic" => return Ok([0x43; 16]),
+        value
+            if value.starts_with("custom-")
+                && value.len() <= 64
+                && value
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') => {}
+        _ => return Err("Unknown browser profile.".into()),
     }
+    // Custom profile IDs map to a stable WebView2 profile identifier. Two
+    // independent 64-bit FNV streams provide a deterministic 128-bit key;
+    // no user data or authentication material is involved.
+    let mut a = 0xcbf29ce484222325u64;
+    let mut b = 0x84222325cbf29ce4u64;
+    for byte in profile.bytes() {
+        a = (a ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        b = (b ^ u64::from(byte.rotate_left(1))).wrapping_mul(0x100000001b3);
+    }
+    let mut result = [0u8; 16];
+    result[..8].copy_from_slice(&a.to_le_bytes());
+    result[8..].copy_from_slice(&b.to_le_bytes());
+    Ok(result)
 }
 
 fn is_shell_origin(url: &Url) -> bool {
@@ -419,6 +438,10 @@ mod tests {
             profile_identifier("generic").unwrap(),
             profile_identifier("shared").unwrap()
         );
+        let custom = profile_identifier("custom-123abc-1").unwrap();
+        assert_eq!(custom, profile_identifier("custom-123abc-1").unwrap());
+        assert_ne!(custom, profile_identifier("custom-123abc-2").unwrap());
+        assert!(profile_identifier("custom invalid").is_err());
     }
 
     #[test]

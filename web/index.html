@@ -26,8 +26,7 @@
       <header class="workspace-bar">
         <div class="brand" aria-label="Polydeck+"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">Polydeck<span class="brand-plus">+</span></span></div>
         <div class="workspace-control">
-          <label class="visually-hidden" for="workspace-select">Workspace</label>
-          <select id="workspace-select" aria-label="Workspace"><option>Personal</option></select>
+          <button id="workspace-select" class="workspace-select-button" type="button" aria-label="Choose workspace" title="Choose workspace">Personal</button>
           <svg class="icon small" aria-hidden="true"><use href="#i-chevron"/></svg>
         </div>
         <button class="icon-button" id="workspace-manager-button" type="button" aria-label="Manage workspaces" title="Manage workspaces">⋯</button>
@@ -64,6 +63,7 @@
         </div>
       </section>
       <form id="column-form" class="panel column-panel" role="region" aria-labelledby="column-panel-title" hidden><header class="panel-heading"><h1 id="column-panel-title">Column</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="column-value" id="column-value-label">Value</label><input id="column-value" autocomplete="off"><p class="panel-note" id="column-panel-note">Changes apply only to this column.</p><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save</button></div></form>
+      <form id="settings-panel" class="panel column-panel" role="region" aria-labelledby="settings-panel-title" hidden><header class="panel-heading"><h1 id="settings-panel-title">Settings</h1><button class="icon-button" type="button" data-close-panel aria-label="Close">×</button></header><label class="field-label" for="fallback-theme">Theme</label><select id="fallback-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><label class="field-label check-row" for="fallback-toolbar"><input id="fallback-toolbar" type="checkbox"> Show workspace toolbar</label><div class="panel-actions"><button class="text-button" type="button" data-close-panel>Cancel</button><button class="text-button emphasized" type="submit">Save settings</button></div></form>
     </main>
     <template id="column-template">
       <section class="column-header">

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "edit-column-dialog",
   "description": "Bundled Edit Column document can read and save only its selected column form, signal readiness, and dismiss itself.",
-  "webviews": ["edit-column-dialog"],
+  "webviews": ["app-dialog-edit-column"],
   "permissions": [
     "allow-get-edit-column-dialog-data",
     "allow-edit-column-dialog-ready",

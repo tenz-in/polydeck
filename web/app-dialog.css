@@ -1,0 +1,29 @@
+html, body { overflow: auto; }
+body { background: var(--canvas); }
+.app-dialog { min-height: 100%; padding: 25px 28px 22px; background: var(--surface); }
+.app-dialog .intro { margin-bottom: 16px; }
+.app-dialog form { gap: 6px; }
+.app-dialog select { width: 100%; min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); }
+.app-dialog select:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.app-dialog .compact-note { margin: 6px 0 0; font-size: 12px; }
+.app-dialog .dialog-actions-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.app-dialog .dialog-actions-grid .button { flex: 1 1 auto; }
+.app-dialog .check-row { display: flex; align-items: center; gap: 10px; margin-top: 18px; cursor: pointer; }
+.app-dialog .check-row input { width: 17px; height: 17px; accent-color: var(--accent-strong); }
+.app-dialog .danger { color: #a5261d; border-color: #e0aaa5; background: #fff8f7; }
+.app-dialog .danger:hover { background: #ffefed; }
+body[data-theme="dark"] .app-dialog .danger { color: #ffaaa3; border-color: #874b48; background: #382423; }
+@media (prefers-color-scheme: dark) { body[data-theme="system"] .app-dialog .danger { color: #ffaaa3; border-color: #874b48; background: #382423; } }
+.app-dialog .confirm-panel { margin-top: 16px; padding: 13px; border: 1px solid var(--line); border-left: 3px solid #b52b21; border-radius: 6px; background: var(--canvas); }
+.app-dialog .confirm-panel[hidden] { display: none; }
+.app-dialog .confirm-panel h2 { margin: 0 0 6px; font-size: 15px; }
+.app-dialog .confirm-panel p { margin: 0; color: var(--muted); line-height: 1.45; }
+.app-dialog .profile-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; margin: 8px 0 10px; }
+.app-dialog .profile-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); text-align: left; }
+.app-dialog .profile-row:hover, .app-dialog .profile-row[aria-selected="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.app-dialog .profile-name { font-weight: 650; }
+.app-dialog .profile-detail { color: var(--muted); font-size: 11px; }
+.app-dialog #form-error:not([hidden]) { display: block; margin: 10px 0 0; }
+.app-dialog #dialog-content { max-height: calc(100vh - 125px); overflow: auto; }
+.app-dialog button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 540px) { .app-dialog { padding: 20px 18px; } .app-dialog .profile-row { align-items: flex-start; flex-direction: column; gap: 3px; } }

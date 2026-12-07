@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "polydeck-dialog-add-column",
+  "description": "The local Add Column dialog can initialize, close, read profile names and create a validated website column.",
+  "webviews": ["app-dialog-add-column"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-emit", "allow-app-dialog-ready", "allow-close-app-dialog", "allow-get-app-dialog-layout", "allow-get-app-dialog-profiles", "allow-get-column-defaults", "allow-add-column"]
+}

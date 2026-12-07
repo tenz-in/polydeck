@@ -3,6 +3,8 @@
 **Baseline:** `86075ce`  
 **Scope:** one Edit Column modal and the main workspace overflow menu. Other form migration is not included.
 
+**Subsequent owner decision:** F2.2A is accepted. The owner confirmed the Edit Column modal renders correctly, its appearance is approved, its interaction works as expected, and the native main toolbar overflow menu works. This acceptance does not imply individual repeat-open, DPI, monitor, geometry, startup/shutdown, focus-restoration or other untested criteria are passed. F2.2B migration evidence is recorded separately in [F2.2B native menus and modals](F2_2B_NATIVE_MENUS_AND_MODALS.md); expanded-shell fallbacks remain until that gate is reviewed.
+
 ## Architecture decision
 
 | Option | Fit for Polydeck+ | Decision |
@@ -24,7 +26,7 @@ Windows native ownership uses the root workspace HWND through Tauri's pinned `ow
 - Save reuses Rust title and URL validation. An unchanged URL does not navigate/reload the site view. A changed URL navigates only the selected native WebView, then updates the workspace snapshot.
 - The shell's existing expanded form remains a fallback for creation errors and a readiness timeout. It is not removed in this package.
 - The modal uses only bundled HTML/CSS/JS, a strict local route, CSP `self` assets, no new-window handler that denies, and a permission handler that denies.
-- Its separate `edit-column-dialog` capability exposes only DTO read, readiness, save and close commands to that exact WebView label. It receives no shell capability, filesystem access, URL-opening command or profile data. External website WebViews receive no new capability.
+- Its separate capability exposes only DTO read, readiness, save and close commands to the exact `app-dialog-edit-column` WebView label. It receives no shell capability, filesystem access, URL-opening command or profile data. External website WebViews receive no new capability.
 - The main shell receives a saved layout snapshot through a targeted event. The modal cannot receive remote article content or use a remote navigation route.
 - The dialog uses the same blue accent and Light/Dark/System theme tokens. The form has no backdrop layer; native ownership and disabled-owner modality provide interaction control without an extra overlay surface.
 
@@ -37,7 +39,7 @@ The three-dot workspace control invokes the already validated native Tauri/Muda 
 | Check | Result | Evidence |
 |---|---|---|
 | Tauri dependency/API and Windows creation deadlock guidance | PASS — pinned source/docs review | Tauri 2.13.0 docs and local registry source. |
-| Exact local dialog route and shell/dialog capability partition | PASS — source/config and tests | Route unit test; exact `edit-column-dialog` capability; remote site capability unchanged. |
+| Exact local dialog route and shell/dialog capability partition | PASS — source/config and tests | Route unit test; exact `app-dialog-edit-column` capability; remote site capability unchanged. |
 | Native toolbar action allowlist | PASS — automated | Strict action parser tests; menu event targets only `shell`. |
 | App regression suite | PASS — automated | `cargo test --locked --offline`: 25 application tests and 1 metrics test. |
 | JS syntax | PASS — automated | `node --check web/app.js` and `node --check web/edit-column-dialog.js`. |
