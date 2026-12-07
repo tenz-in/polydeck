@@ -100,3 +100,7 @@ These are follow-up procedures, not results. Each stays **PENDING** until eviden
 **Conditional progression:** hold for a bounded owner decision after startup and lifecycle risks are reviewed. A limited Windows-only development authorization could be considered separately if the owner accepts the measured startup miss and uncertain long-tail termination, but that would not constitute Full Technical GO or Product GO. The recommendation here is not to grant that transition implicitly.
 
 This package prepares the decision record only. D7 and Phase E remain unstarted and require explicit approval.
+
+## Supersession note
+
+The D6.3C recommendation above reflected the evidence and decision framing at that review gate. The subsequent [D7 conditional closure proposal](../../D7_CONDITIONAL_POC_CLOSURE.md) recommends conditional progression into a bounded Windows-only Phase F, subject to explicit owner approval. This later strategic recommendation does not change any D6 evidence or convert Full Technical GO or Product GO to PASS.

@@ -1,0 +1,135 @@
+# Phase F — Windows Product Development Roadmap
+
+**Status:** Proposed scope; implementation requires explicit Phase E approval  
+**Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
+**Product:** Windows-first, reading-first, local-first
+
+## Objectives and boundaries
+
+Phase F turns the accepted PoC into a dependable Windows desktop product through six reviewable packages. Keep the current architecture and the shell-only privileged boundary. Use measured evidence before changing performance-sensitive code.
+
+Do not introduce a backend, database, social platform APIs, scraping, dedicated publishing features, synchronization, Android dependencies, browser-extension infrastructure, or speculative cross-platform abstractions. RSS remains disabled and deferred unless the owner explicitly reprioritizes it. Android may be considered only after Windows completion and stabilization.
+
+## Package order
+
+| Order | Package | Primary outcome | Exit gate |
+|---:|---|---|---|
+| 1 | F1 — Product foundation and reliability | Predictable startup, shutdown, profiles, workspace config, and diagnostics | Reliability criteria and original performance thresholds pass or remain explicitly owner-waived for non-release work; no unexplained process/profile conflict |
+| 2 | F2 — Professional UI/UX | Compact, accessible menus and refined application controls | Owner-approved visual/interaction review; native layering, keyboard, scale and monitor checks pass |
+| 3 | F3 — Persistent Reading Position | Reviewed per-column reading position behavior | Reliable persistence across supported navigation, restart and workspace-switch cases without crossing security boundaries |
+| 4 | F4 — Extended multi-column workspace | More than four columns, overflow and horizontal navigation | Geometry, reorder, persistence, memory, CPU and lifecycle tests pass at the approved maximum |
+| 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
+| 6 | F6 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
+
+F1 is a prerequisite for widening the application scope. F2 can be developed after F1 stabilizes the shell and native ownership. F3 and F4 should remain separate packages because website position semantics and extra native views have different risks. F5 is independently scoped and must not be bundled with unrelated feature work. F6 consumes results from all prior packages.
+
+## F1 — Product foundation and reliability
+
+### Work
+
+- Add lightweight startup stage timing around workspace JSON load, Tauri window creation, shell WebView creation, each native website WebView, and first applied geometry. Keep the existing distinction between native-view-ready and page-content-ready.
+- Profile the measured >4-second startup and optimize only demonstrated bottlenecks. The current source creates the shell first and initial website views sequentially; do not parallelize or redesign ownership without measurements and a targeted safety review.
+- Diagnose and resolve, or accurately bound and document, natural WebView2 process-family shutdown. Preserve correct PID, creation-time, process-image/path and active-snapshot attribution. Never force-kill WebView2 children as normal shutdown.
+- Define safe duplicate-instance behavior with disposable roots. Prevent conflicting access to the same persistent browser profiles; test single-instance handling or graceful refusal only if evidence justifies it.
+- Verify persistent shared Bluesky/Reddit profiles remain stable across launches and failures, without inspecting or exporting credentials, cookies or tokens.
+- Maintain versioned workspace JSON compatibility, safe atomic writes, corrupt-file preservation, and non-destructive migrations.
+- Keep diagnostic logs lightweight, local, opt-in where they could expose browsing details, and free of URLs/query strings, tokens, cookies, or page content by default.
+
+### Exit criteria
+
+- Ten valid cold launches have median readiness ≤4,000 ms using the existing approved definition and disposable profiles. Existing 7/10 result remains a miss until a valid post-optimization run passes.
+- Normal shutdown leaves no owned app/WebView2 family active within the approved 30-second observation window across one, two and four views, shared/isolated profiles, and normal/failure shutdown paths. Capture natural exit timing with PID+creation-time evidence; preserve roots on timeout.
+- Duplicate-instance and profile-lock behavior is deterministic and tested only against disposable profiles.
+- Workspace compatibility, persistence and recovery regression tests pass with existing user configuration preserved.
+- Four-view idle private working set remains ≤1.2 GB; retain the already-passed 212,938,752-byte baseline as regression evidence.
+
+## F2 — Professional UI/UX
+
+### Work
+
+- Replace the expanded-shell menu panels with compact menus only after a focused native stacking/readiness design proves they render above sibling WebViews and initialize before display.
+- Keep the current application identity, workspace selector, add-column action, layout controls and settings compact. Refine column headers and frequently used controls without adding permanent address fields or sidebars.
+- Keep the restrained blue design-token system, Light/Dark/System themes, native Windows title bar, contrast and accessibility behavior consistent.
+- Revisit external website scrollbar appearance only through documented, stable WebView2 host support. Do not inject CSS or JavaScript into third-party sites or rely on unsupported runtime flags.
+- Test menu anchors, focus return, keyboard operation, Escape/outside dismissal, 100% and 125% display scaling, window movement, resizing and multiple monitors.
+
+### Exit criteria
+
+- All shell menus are fully visible above native website views, usable, keyboard-accessible and do not expand the permanent workspace height.
+- Toolbar visibility always has a visible recovery path and documented shortcut; preference persists and is recoverable after restart.
+- Divider dragging remains discoverable and reliable; owner-approved unequal-width resizing, layout persistence, focus mode, blue palette and external-link behavior do not regress.
+- Any scrollbar refinement is separately marked PASS only on surfaces Polydeck+ controls. External site scrollbars remain unchanged unless a safe native mechanism is verified.
+
+## F3 — Persistent Reading Position (GitHub Issue #2)
+
+### Work
+
+- Define per-column position semantics for generic website columns and navigation history: when a position is captured, when it is restored, and how redirects or same-document navigation are handled.
+- Persist only the minimum local metadata needed, keyed by stable column and navigation identity. Integrate workspace switching and restart without storing page contents or authentication data.
+- Evaluate native/documented WebView2 capabilities first. Preserve the no-injection/no-scraping boundary for third-party websites. If accurate position capture requires page script injection or is incompatible with a site's application navigation, stop and seek separate owner review or explicitly narrow supported behavior.
+- Debounce writes and use the existing versioned atomic JSON configuration path; avoid a database.
+
+### Exit criteria
+
+- Verified per-column position behavior across navigation, restart and workspace switching on controlled fixtures and approved representative sites.
+- No cross-column, cross-profile, or cross-workspace position leakage.
+- No loss of workspace configuration on malformed state, migration or rapid navigation.
+- Clear documented behavior for unsupported sites and redirects.
+
+## F4 — Extended multi-column workspace
+
+### Work
+
+- Raise the four-column limit only after resource and shutdown budgets are demonstrated at proposed counts.
+- Add horizontal workspace overflow and the approved `Alt` + mouse-wheel horizontal navigation when overflow exists.
+- Preserve individual relative widths, reordering identity, independent navigation, profile assignment, focus mode, selected-column state and automatic narrow mode.
+- Use a bounded active/inactive WebView lifecycle. Avoid retaining an unbounded number of live WebViews.
+
+### Exit criteria
+
+- The owner-approved maximum column count passes geometry, focus, input, reorder, resize, narrow-layout and workspace persistence tests.
+- Resource use remains within thresholds defined by the release criteria at the approved maximum; no extrapolation from four columns alone.
+- Shutdown and profile cleanup remain bounded after switching and closing large workspaces.
+
+## F5 — Ad and tracker blocking (GitHub Issue #1)
+
+### Work
+
+- Start with a separate threat model and WebView2 capability review. Evaluate local block-list storage and update provenance without adding a backend or changing site identity.
+- Define opt-in defaults, exceptions, diagnostics, list update behavior and a one-step disable/rollback path.
+- Test with controlled fixtures before live-site compatibility checks.
+
+### Exit criteria
+
+- Separate owner approval of the implementation proposal and dependency/list sources.
+- Security review covers URL matching, redirects, DNS/network behavior, local-file access, update integrity and privacy.
+- Performance and compatibility remain within approved limits; false positives are recoverable.
+
+## F6 — Windows distribution and release readiness
+
+### Work
+
+- Evaluate installer and portable distributions, including WebView2 Evergreen runtime prerequisite/bootstrap behavior and profile/config location.
+- Produce reproducible release packaging with correct Apache-2.0 notices, application metadata, icon/branding, versioning and clean upgrade/uninstall behavior.
+- Propose update channels and rollback strategy; no updater or signing service is assumed until separately approved.
+- Run dependency/advisory review, security regression suite, release performance matrix, stability, profile migration and product acceptance.
+- Produce support notes that describe local profile/config backup without copying credentials or session data into the repository.
+
+### Exit criteria
+
+- Installer and portable option are compared and the owner selects the supported format(s).
+- New install, upgrade, rollback and uninstall are validated without deleting or overwriting browser profiles or user workspace data unexpectedly.
+- All [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md) pass. Full Technical GO and Product GO are evaluated separately and both must pass before production release.
+
+## Deferred and out-of-scope work
+
+- RSS/Atom: disabled for ordinary use; do not expand or re-enable without owner reprioritization and completion of its security/lifecycle gates.
+- Android: subsequent phase after Windows completion.
+- Chromium browser extension: optional long-term exploration.
+- Standalone webapp: no plan.
+- LinkedIn: optional; not a mandatory acceptance target.
+- Dedicated posting, commenting, reactions, cross-posting, API integrations, scraping, backend, synchronization, and ad-blocking work beyond separately approved F5 are out of scope.
+
+## Phase F governance
+
+Each package requires a small design/review checkpoint before implementation. Preserve a traceable acceptance ledger. Do not remove or silently relax original Phase C/D6 thresholds. Any change to a threshold, security boundary, supported site behavior or package order requires owner approval and must retain the original value and reason in the ledger.

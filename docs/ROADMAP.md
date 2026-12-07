@@ -64,7 +64,7 @@
 - D6.2 — Owner visual/interaction refinement: shell/reader scrollbars use a low-visibility hover/focus treatment; Reddit width guidance is available below a provisional 520 logical px; shell/settings/reader colors, app mark, favicon and native window icon use the blue palette. D6.1 behavior remains retained. Reddit's narrow responsive behavior is now an owner-accepted site limitation; see [D6.2 UX report](evidence/d6/D6_2_UX_REPORT.md).
 - D6.2B–D6.2D — Native shell menu popup experiments and startup recovery investigation are retained as history. Owner reports that the menu windows remained unusable. The agent environment could not distinguish the startup candidates, so no startup root cause is claimed. D6.2E restores the owner-known-good expanded shell-panel menus from `c41c5e7` as a targeted change while retaining later unrelated work. The extra vertical space is accepted as a temporary limitation. Native popup menus and FluentOverlay scrollbar refinement are deferred to Phase F; external websites remain unstyled. See [D6.2E recovery report](evidence/d6/D6_2E_STABILITY_RECOVERY.md) and [D6 ledger](evidence/d6/ACCEPTANCE_LEDGER.md).
 - D6.2E — Stability recovery: the owner confirms the recovered app is ordinarily interactive and accepts expanded-shell menus and their temporary vertical cost. Compact native menus and overlay scrollbars are deferred to Phase F.
-- D6.3C — Bounded QA and PoC decision preparation: the corrected process-attribution evidence and D6.3B measurements are retained. Startup source review confirms shell-first setup followed by sequential native website WebView creation; no per-stage bottleneck is isolated. The seven valid cold-start samples have a median of 8,619 ms, so the 4-second target is not met; three more launches cannot bring the ten-value median below target. One/two/four-view idle measurements and the four-view private-working-set PASS are documented. Active CPU, workspace switching, Edge comparison, duplicate-instance behavior, remaining warm trials, and login persistence remain pending with bounded owner procedures where interaction is required. A separate [D6.3C PoC decision package](evidence/d6/D6_3C_POC_DECISION_PACKAGE.md) recommends no implicit conditional progression, Full Technical GO is not achieved, and Product GO remains pending. RSS stays disabled. No D7 or Phase E work has started.
+- D6.3C — Bounded QA and PoC decision preparation: corrected process-attribution evidence and D6.3B measurements are retained. Startup source review confirms shell-first setup followed by sequential native website WebView creation; no per-stage bottleneck is isolated. Seven valid cold-start samples have a median of 8,619 ms, so the 4-second target is not met; three more launches cannot bring the ten-value median below target. One/two/four-view idle measurements and the four-view private-working-set PASS are documented. Active CPU, workspace switching, Edge comparison, duplicate-instance behavior, remaining warm trials, and login persistence remain pending. See [D6.3C PoC decision package](evidence/d6/D6_3C_POC_DECISION_PACKAGE.md). RSS stays disabled. The D6.3C review recommended no implicit progression; the later D7 proposal recommends conditional Windows progression, subject to explicit owner approval, without changing any gate status.
 - Complete D6 technical validation: ten-launch cold-start median ≤4,000 ms; four-view idle private working set ≤1.2 GB after five-minute settling; representative active CPU mean ≤35% in the final five minutes of a 15-minute run; and full comparative Edge benchmarking. These remain mandatory for full Technical GO and before final Product GO.
 - Complete the other Phase C-approved deferred validation: exhaustive authenticated live-site performance; extended daily-use narrow-column usability; Bluesky custom-feed product acceptance; and broad ordinary-site authentication compatibility (unless already established as minimum profile evidence).
 - LinkedIn remains optional future exploration and is excluded from mandatory compatibility acceptance.
@@ -72,16 +72,34 @@
 
 **Future approved UX enhancement (not current scope):** if a later phase supports more than four columns or introduces horizontal workspace overflow, Alt+mouse wheel should scroll that workspace horizontally. No horizontal overflow exists in the present four-column model, so this is recorded but not implemented.
 
-**Exit gate:** D7 records **full Technical GO** and **Product GO** independently. All mandatory criteria must pass before production development is approved; a conditional Phase C transition or a technical pass alone is not product success. D1, D2, and D3 are owner-approved. D4 has owner-verified core workflow results, with custom feeds, restart persistence, and broad ordinary-site authentication still pending. D5 has conditional acceptance for progression to D6; RSS remains disabled for ordinary use until its essential runtime gates pass. D6.3C confirms the four-view idle-memory threshold and documents one/two-view idle scaling, while lifecycle cleanup remains inconclusive in long-tail cases. The observed cold-start median is 8,619 ms against the 4,000 ms target; representative active CPU, Edge comparison, workspace switching, and duplicate-instance checks remain pending. Full Technical GO and Product GO are both outstanding. A conditional transition to Windows product development is a separate owner decision and is not recommended by the current evidence. No D7 or Phase E work has started.
+## D7: Conditional PoC Closure
 
-## Phase F: Deferred UX exploration
-
-- Revisit native popup menus only after a separately scoped feasibility and runtime review; the D6.2 native popup menu implementation is superseded for daily use.
-- Revisit WebView2 overlay scrollbar refinement only if a documented, stable host-level option can meet accessibility and compatibility needs without website CSS/JavaScript injection or unsupported flags.
+- The formal [D7 conditional closure record](D7_CONDITIONAL_POC_CLOSURE.md) is prepared for owner approval. It distinguishes demonstrated architectural feasibility from production readiness.
+- The project review recommends conditionally closing the PoC and proceeding to a bounded Windows-only Phase F after explicit owner approval. This is a recommendation, not an approved transition.
+- Full Technical GO remains outstanding: cold-start target not met by the available sample, shutdown tail unresolved, and active CPU, Edge comparison, duplicate-instance and other release checks pending. The four-view private-working-set criterion passed.
+- Product GO remains pending: core Bluesky/Reddit main workflows are owner-verified, while custom feeds and login persistence checks remain open.
+- D7 must not convert pending or failed evidence to PASS. The owner must explicitly approve conditional closure and the Phase F scope.
 
 ## Phase E: Post-PoC Decision
 
-Review reliability, site compatibility, runtime update burden, support expectations, and distribution costs. Decide whether to harden the prototype, change technology, narrow supported sites/platforms, or stop. Production work, signing, public release, and any account/data features require a separate scope decision.
+- The [Phase E decision document](PHASE_E_POST_POC_DECISION.md) presents options to continue technical investigations only, conditionally progress into Windows product development, or stop/suspend.
+- Recommendation: conditionally authorize the scoped Windows-only Phase F, with F1 reliability first and no public release until the release gates pass. This recommendation requires explicit owner approval.
+- Phase E exit gate: record the owner's selected option, risk acceptance, and approved package scope. Until then, Phase F implementation is not authorized.
+
+## Phase F: Windows Product Development (proposed)
+
+See the detailed [Phase F product roadmap](PHASE_F_PRODUCT_ROADMAP.md), [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md), [prioritized backlog](PRODUCT_BACKLOG.md), and [risk register](evidence/d6/RISK_REGISTER.md).
+
+1. **F1 — Product foundation and reliability:** startup profiling/optimization; natural shutdown and WebView2 lifecycle; duplicate-instance handling; persistent profile reliability; workspace configuration compatibility; minimal privacy-safe diagnostics. Resolve or bound the existing startup and shutdown risks first.
+2. **F2 — Professional UI/UX:** compact menus and correct native layering; refined toolbar/column controls; accessible display scaling and themes; safe native overlay scrollbar options only where documented and verified; preserve the approved blue design system.
+3. **F3 — Persistent Reading Position:** GitHub Issue #2; per-column behavior across navigation, restart and workspace switching, preserving security and website integration boundaries.
+4. **F4 — Extended multi-column workspace:** more than four columns, horizontal overflow, approved Alt+mouse-wheel navigation, persistent unequal widths and resource-conscious native WebView lifecycle.
+5. **F5 — Ad and tracker blocking:** GitHub Issue #1; separate security-reviewed scope, opt-in behavior and recovery.
+6. **F6 — Windows distribution and release readiness:** installer/portable evaluation, packaging, branding, update strategy, dependency/security/performance/stability validation; Full Technical GO and Product GO remain independent mandatory release gates.
+
+RSS remains deferred unless the owner explicitly reprioritizes it. Android is a subsequent phase after Windows completion. Browser extension remains optional future exploration; no standalone webapp is planned. No framework migration, social API, scraping, backend, synchronization, or dedicated publishing functionality is included.
+
+**Phase F approval gate:** no implementation begins until the owner explicitly approves conditional progression and this proposed scope.
 
 ## Change control
 

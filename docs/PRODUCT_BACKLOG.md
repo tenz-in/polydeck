@@ -1,0 +1,38 @@
+# Polydeck+ Prioritized Product Backlog
+
+**Status:** Proposed ordering for Phase E review; requires owner approval  
+**Principles:** Desktop-first, reading-first, local-first, minimal dependencies, native website rendering, no unnecessary recreation of social features.
+
+| Priority | Item | Phase/package | Status | Completion signal |
+|---:|---|---|---|---|
+| P0 | Startup profiling and reduction to the existing ≤4-second cold-start median target | F1 | Open; observed 7-sample median 8,619 ms | Ten valid disposable-profile launches meet the original target and provide stage timing. |
+| P0 | Natural WebView2 process-family shutdown and profile-lock reliability | F1 | Open; long-tail exit unresolved | One/two/four view and shared/isolated profile close paths satisfy the existing observation bound or have an owner-approved documented limitation before release. |
+| P0 | Duplicate-instance and same-profile conflict handling | F1 | Open; no conflict demonstrated | Disposable concurrent-instance tests prove safe behavior; add single-instance handling only if justified. |
+| P0 | Persistent Bluesky/Reddit profiles and workspace JSON compatibility | F1 | Partly owner-verified; restart persistence pending | Owner confirms sessions after restart; migrations and recovery preserve local configuration/profile data. |
+| P0 | Minimal privacy-safe diagnostics | F1 | Proposed | Local timing/process diagnostics omit browsing data and support cleanup investigation without secret capture. |
+| P1 | Compact, correctly layered shell menus | F2 | Owner-approved need; current expanded-shell limitation accepted | All menus render above sibling WebViews, anchor correctly, support keyboard/focus/Escape, and preserve shell-only privileges. |
+| P1 | Refined toolbar and column controls, scale/theme/accessibility validation | F2 | Partly implemented; runtime checks pending | Owner accepts consistent blue design across Light/Dark/System and 100%/125% scaling; recovery and keyboard paths work. |
+| P1 | Safe native overlay scrollbar feasibility | F2 | Deferred | Implement only if a documented host-level mechanism is stable, accessible, and does not alter external site content; otherwise retain current behavior. |
+| P2 | Persistent Reading Position — GitHub Issue #2 | F3 | Backlog; not implemented | Per-column reading position behaves reliably across navigation, restart and workspace switch without violating security/site boundaries. |
+| P3 | More than four columns and horizontal workspace overflow | F4 | Backlog; not implemented | Approved count works with persistent unequal widths, bounded view lifecycle and resource acceptance; `Alt`+wheel scrolls horizontally when overflow exists. |
+| P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | Backlog; not implemented | Separate security-reviewed proposal and opt-in behavior approved; reliable rollback and compatibility demonstrated. |
+| P5 | Installer/portable packaging, metadata and update strategy | F6 | Not selected | Owner selects packaging after clean-install/upgrade/rollback tests and release gates pass. |
+| P6 | Full Windows release acceptance and independent GO decisions | F6 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. |
+
+## Core product acceptance still required
+
+- Bluesky main feed, lists and custom feeds in independent columns sharing the intended persistent Bluesky session.
+- Reddit personalized home feed and individual subreddits in independent columns sharing the intended persistent Reddit session.
+- Owner verifies Bluesky and Reddit authentication persists across normal application restarts.
+- Owner verifies ordinary website authentication persistence where available.
+- Multiple independent columns, unequal layout, reordering, focus mode, workspace restoration, narrow use, navigation and scrolling remain usable without dedicated APIs or scraping.
+
+## Deferred / not in current backlog scope
+
+- RSS/Atom: secondary and disabled until owner reprioritization; no implementation work is scheduled by this package.
+- Android: subsequent development phase after Windows completion and stabilization.
+- Chromium browser extension: optional long-term exploration only.
+- Standalone webapp: no planned development.
+- LinkedIn: optional compatibility exploration, not a mandatory target.
+- Dedicated posting, commenting, reactions and cross-posting: not approved.
+- Backend, social platform APIs, scraping, synchronization and speculative cross-platform abstractions: not approved.

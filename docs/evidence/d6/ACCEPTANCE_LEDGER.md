@@ -71,3 +71,22 @@
 ## Evidence rule
 
 Record PASS, FAIL, PENDING or INCONCLUSIVE separately. Missing, invalid, exploratory or source-only evidence cannot satisfy a runtime acceptance criterion. Do not repeat already accepted workflows without a regression reason. Product GO is not claimed.
+
+## Conditional closure and Phase F change control proposal
+
+This mapping is a proposal for owner review. It retains the original criterion and threshold; transfer does not mean pass, waiver, or removal. No implementation is authorized until the owner approves conditional progression and Phase F scope.
+
+| Existing criterion | Status remains | Proposed Phase F assignment / release gate |
+|---|---|---|
+| D6-TECH-01 — cold-start median ≤4,000 ms across ten valid launches | NOT MET by available 7/10 sample; median 8,619 ms | F1 profiles/optimizes; F6 repeats ten valid post-change launches using the same threshold and method. |
+| D6-TECH-02 — four-view idle private working set ≤1.2 GB after five-minute settling | PASS; 212,938,752 bytes | Retain as F1 regression gate and F6 release criterion. |
+| D6-TECH-03 — representative active CPU mean ≤35% in final five minutes of 15-minute run | PENDING | F1 establishes the approved active fixture procedure; F6 executes and records the criterion. |
+| D6-TECH-04 — equivalent Edge benchmark, ordinary tabs and visible windows | PENDING | F6 benchmark gate; original hardware/content/authentication/duration equivalence remains. |
+| D6.3-LIFE-01 — natural app/WebView2 process-family cleanup | INCONCLUSIVE | F1 diagnoses PID+creation-time families and natural exit; F6 requires passing one/two/four-view and profile matrix within the existing 30-second observation bound. |
+| D6.2E-LIFE-02, D6.2E-LIFE-03 — duplicate-instance/profile conflict and failed-init cleanup | PENDING | F1 tests with disposable shared roots and verifies safe cleanup; no single-instance dependency unless evidence supports it. |
+| D6-TECH-05 through D6-TECH-09 — advisory, helper, integrated RSS, reader/article isolation, RSS resource acceptance | Existing warning / PENDING; RSS disabled | Keep RSS outside release scope unless owner reprioritizes. If re-enabled, complete the listed criteria as a dedicated gate before ordinary use; refresh advisory review in F6. |
+| D6-PRODUCT-01 through D6-PRODUCT-03 and D4-OWNER-01 — Bluesky/Reddit workflows, login persistence, ordinary-site authentication | Owner-verified partial workflows; remaining checks PENDING | F1 supports profile reliability; owner manually verifies accounts; F6 Product GO requires all applicable product criteria. |
+| D6.1/D6.2 UX runtime, toolbar, scaling/theme, menus and geometry rows | Preserve each row's existing status | F2 addresses compact menus and UI checks; owner-accepted palette/resizing evidence remains accepted. |
+| D6.3-INT-01 — workspace/session/navigation/scrolling and remaining integration matrix | PENDING except retained owner checks | F1 workspace/profile recovery and F2/F4 interaction checks; F6 release regression matrix. |
+
+The proposed overall package order and separate Technical/Product gates are recorded in [D7 conditional PoC closure](../../D7_CONDITIONAL_POC_CLOSURE.md), [Phase E decision](../../PHASE_E_POST_POC_DECISION.md), [Phase F roadmap](../../PHASE_F_PRODUCT_ROADMAP.md), and [Windows release acceptance criteria](../../WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md). The D6.3C recommendation is superseded only as a progression recommendation; its measurements and gate statuses remain unchanged.
