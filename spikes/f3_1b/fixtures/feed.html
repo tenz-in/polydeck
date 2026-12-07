@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <title>Polydeck F3.1B synthetic feed fixture</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; }
+    body { margin: 0; background: #f5f7fa; color: #182130; }
+    header { position: sticky; top: 0; z-index: 1; padding: 12px 18px; background: #e5ecf6; border-bottom: 1px solid #9eabc0; }
+    #feed { height: 640px; overflow-y: auto; padding: 0 20px 80px; }
+    body:not(.nested) #feed { height: auto; overflow: visible; }
+    article { min-height: 118px; margin: 12px 0; padding: 14px; border: 1px solid #b8c3d3; border-radius: 8px; background: white; }
+    article a[rel="bookmark"] { color: #1459a6; font-weight: 700; }
+    .spacer { height: 2px; }
+    .delayed { height: 10px; background: #e6e6e6; }
+    body.nested { padding: 0 0 20px; }
+    #outer { height: auto; overflow: visible; border: 0; }
+    #inner { height: auto; overflow: visible; margin: 0; border: 0; }
+    body.nested #outer { height: 680px; overflow-y: auto; border: 4px solid #346cb7; }
+    body.nested #inner { height: 500px; overflow-y: auto; margin: 20px; border: 4px solid #9461c8; }
+    body.nested #feed { height: auto; overflow: visible; }
+  </style>
+</head>
+<body>
+  <header>Synthetic local feed fixture — no network or user data</header>
+  <div id="outer"><div id="inner">
+    <main id="feed" aria-label="Synthetic feed"></main>
+  </div></div>
+  <script>
+    (() => {
+      const feed = document.querySelector('#feed');
+      const params = new URLSearchParams(location.search);
+      const nested = params.get('nested') === '1';
+      if (nested) document.body.classList.add('nested');
+      const makePost = (id) => {
+        const article = document.createElement('article');
+        article.dataset.syntheticId = id;
+        const link = document.createElement('a');
+        link.rel = 'bookmark';
+        link.href = `https://fixture.invalid/posts/${encodeURIComponent(id)}`;
+        link.textContent = `Synthetic item ${id}`;
+        const spacer = document.createElement('div');
+        spacer.className = 'spacer';
+        const delayed = document.createElement('div');
+        delayed.className = 'delayed';
+        article.append(link, spacer, delayed);
+        return article;
+      };
+      for (let i = 1; i <= 80; i++) feed.append(makePost(`item-${String(i).padStart(3, '0')}`));
+      window.fixtureOps = {
+        prepend(count = 5) {
+          for (let i = count; i >= 1; i--) feed.prepend(makePost(`new-${String(i).padStart(3, '0')}`));
+        },
+        reorder(id) {
+          const item = [...feed.querySelectorAll('article')].find((el) => el.dataset.syntheticId === id);
+          if (item) feed.insertBefore(item, feed.firstElementChild);
+        },
+        deleteItem(id) {
+          [...feed.querySelectorAll('article')].find((el) => el.dataset.syntheticId === id)?.remove();
+        },
+        virtualize(first, count) {
+          feed.replaceChildren();
+          for (let i = first; i < first + count; i++) feed.append(makePost(`item-${String(i).padStart(3, '0')}`));
+        },
+        loadOlder(first, count) {
+          for (let i = first; i < first + count; i++) feed.append(makePost(`item-${String(i).padStart(3, '0')}`));
+        },
+        delayLayout() {
+          setTimeout(() => {
+            for (const spacer of feed.querySelectorAll('.spacer')) spacer.style.height = '24px';
+            for (const block of feed.querySelectorAll('.delayed')) block.style.height = '46px';
+          }, 250);
+        },
+        nested,
+      };
+
+      // Synthetic hostile-page behavior: its globals and wrappers are private
+      // to the page's main world; the shared DOM remains mutable by the page.
+      window.fixturePageMarker = 'page-world-only';
+      const originalQuery = Document.prototype.querySelectorAll;
+      Document.prototype.querySelectorAll = function (selector) {
+        if (selector === 'article') return originalQuery.call(this, selector);
+        return originalQuery.call(this, selector);
+      };
+    })();
+  </script>
+</body>
+</html>

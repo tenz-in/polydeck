@@ -14,6 +14,10 @@ Semantic post anchoring in Bluesky and Reddit would require obtaining a stable i
 
 **Recommendation:** do not begin a product F3.2 implementation under the current boundaries. The requested core outcome is not demonstrated feasible through the approved generic URL-based WebView architecture. A tightly bounded, disposable UI Automation prototype may test whether a pixel-percentage fallback works on controlled static content and whether WebView2 exposes usable scroll containers. Even if it passes, it is explicitly a static-site fallback and cannot be accepted as semantic feed continuity. Semantic support would require a separately reviewed and explicitly authorized change to the content-access boundary, or a generic browser-provided semantic-anchor API that is not present in the pinned stack. No such change is requested or made here.
 
+### Later owner-authorized research exception
+
+After this F3.1 review, the owner authorized a separate, narrowly scoped investigation of host-controlled isolated-world DOM inspection for one semantic item anchor. That authorization is not a production boundary change and does not authorize F3.2. The experiment, failed runtime attempt, security analysis and current conditional recommendation are documented in [F3.1B](F3_1B_SEMANTIC_ANCHOR_FEASIBILITY.md). This later decision supplements the F3.1 historical finding; it does not convert its unverified UI Automation fallback or semantic criterion into a pass.
+
 ## Scope and evidence method
 
 This package is an API/source and architecture review. It adds no runtime dependency, application code, browser-profile data, or website integration. The exact project pins were read from `Cargo.toml` and `Cargo.lock`: Tauri `2.13.0` (with `unstable` for child WebViews), Wry `0.58.2` transitively, `webview2-com` `0.39.1`, and `windows-sys` `0.61.2`.
