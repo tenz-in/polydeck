@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.1 architecture review gate active 2026-12-07
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.2A isolated runtime prototype review gate active 2026-12-07
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -137,20 +137,20 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ## F4 — Extended multi-column workspace (F4.1 architecture review gate)
 
-**Current status:** F4 owner authorization recorded from baseline `830408e`. F4.1 found that the existing outer client window clips partial native child views, but the top-level wheel subclass did not receive wheel messages consumed by a WebView2 fixture. The production limit remains four. See [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md) and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+**Current status:** F4 owner authorization is recorded. F4.1 documented edge clipping and failure of a parent-window wheel subclass to receive WebView2-consumed wheel input. F4.2A was authorized from `8c2de2a` and built an isolated four/eight-view native geometry prototype. Its runtime evidence supports a focused F4.2B proposal only; it does not change the production maximum, satisfy Alt+wheel, or pass settled resource/CPU/lifecycle criteria. See [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md), [F4.2A runtime prototype](evidence/f4/F4_2A_RUNTIME_PROTOTYPE.md), and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
 
 ### F4.1 — Architecture and resource budget (review package complete)
 
 - Existing Rust-authoritative geometry supports relative widths, selection, focus, and the 900-logical-pixel narrow transition, but has no horizontal virtual extent or offset. Column capacity is four in runtime and schema validation.
 - Pinned Wry uses native child windows. A three-view local fixture confirmed native clipping at the outer left/right client edges and independent vertical scrolling. Host bounds must avoid overlap; CSS clipping cannot clip these native child surfaces.
-- An isolated Tauri/WebView2 input prototype showed that a parent-window subclass did not see wheel input over the WebView while the site view scrolled. A reliable Alt+wheel route over content remains unproven; do not add a global mouse hook or private Chromium HWND dependency. This is a precondition for F4.2 or a separate owner-approved change to the gesture requirement.
-- Use a Rust-authoritative horizontal offset and shared rounded native geometry edges in F4.2. Keep the fixed toolbar/dialog/menu rectangles clear and align shell headers/dividers to native content. Preserve selected-column narrow mode and focus restoration.
-- Eight is the first F4.2 evaluation ceiling, not an accepted product limit. Preserve the four-view baseline, evaluate all-live versus bounded visibility lifecycle behavior, and stop further counts when thresholds or lifecycle fail. Proposed new thresholds remain owner-review proposals.
-- No production implementation or schema migration was made. F4.2 requires its own owner approval after review of this package.
+- The isolated F4.2A prototype used a Rust-owned horizontal offset and common rounded native geometry edges. Four and eight fixture views rendered and updated native bounds under aligned shell headers. Scroll and selection routes are distinct. Production code and schema remain unchanged.
+- Eight was the F4.2A evaluation ceiling, not an accepted product limit. Early family private-working-set samples are exploratory, not settled idle measurements; CPU deltas were unavailable. Alt+wheel remains pending because the pinned Tauri/Wry stack does not expose the documented WebView2 host input-processing option.
+- Direct release launch and one later debug launcher attempt did not expose a window or metrics; earlier interactive debug sessions did. This remains a launch reproducibility issue, not proof of a WebView geometry failure.
+- F4.2A is complete for owner review. F4.2B production implementation is not authorized until a separate approval.
 
 ### Work
 
-- Keep the current four-column production limit until F4.2 validates the eight-view evaluation ceiling; raise the limit only after resource, geometry and shutdown budgets pass.
+- Keep the current four-column production limit. Raising it requires settled four/eight resource and CPU comparison, the scoped Edge viewing-arrangement comparison, actual input/resize/DPI verification, persistent layout behavior and bounded shutdown evidence.
 - Add horizontal workspace overflow and the approved `Alt` + mouse-wheel horizontal navigation when overflow exists.
 - Preserve individual relative widths, reordering identity, independent navigation, profile assignment, focus mode, selected-column state and automatic narrow mode.
 - Use a bounded active/inactive WebView lifecycle. Avoid retaining an unbounded number of live WebViews.

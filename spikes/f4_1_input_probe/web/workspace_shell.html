@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="workspace_shell.css">
+  <title>F4.2A horizontal workspace fixture</title>
+</head>
+<body>
+  <header class="toolbar">
+    <strong>Polydeck+ <span>F4.2A prototype</span></strong>
+    <span id="view-count" class="count"></span>
+    <button id="previous" title="Previous column (Alt+Left)" aria-label="Previous column">‹</button>
+    <button id="next" title="Next column (Alt+Right)" aria-label="Next column">›</button>
+    <span id="status" aria-live="polite"></span>
+  </header>
+  <div class="column-viewport" id="columns" role="group" aria-label="Fixture column headers"></div>
+  <div class="scrollbar-row">
+    <label for="scroll" class="sr-only">Horizontal workspace position</label>
+    <input id="scroll" type="range" min="0" max="0" value="0" step="1">
+    <span id="range-label"></span>
+  </div>
+  <script src="workspace_shell.js"></script>
+</body>
+</html>

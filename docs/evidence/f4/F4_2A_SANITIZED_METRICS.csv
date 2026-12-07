@@ -1,0 +1,14 @@
+run_class,elapsed_seconds,view_count,family_private_working_set_bytes,family_cpu_percent,measurement_note
+four_view,1.6,4,166064128,0.000,early startup sample; CPU initial baseline
+four_view,6.6,4,188461056,2.576,early startup/manual interval
+four_view,11.6,4,184160256,1.822,early startup/manual interval
+four_view,16.6,4,183918592,2.030,early startup/manual interval
+four_view,21.6,4,184209408,1.978,early startup/manual interval
+eight_view,2.6,8,247558144,0.000,early startup sample; CPU initial baseline
+eight_view,7.6,8,284524544,4.423,early startup/manual interval
+eight_view,12.7,8,280092672,3.306,early startup/manual interval
+eight_view,17.7,8,279937024,3.514,early startup/manual interval
+eight_view_fixed_route,3.1,8,247758848,0.000,early startup sample; CPU initial baseline
+eight_view_fixed_route,8.1,8,265879552,0.859,early startup/manual interval
+eight_view_fixed_route,13.1,8,261447680,0.208,early startup/manual interval
+eight_view_fixed_route,18.1,8,275849216,0.781,early startup/manual interval
