@@ -2,7 +2,11 @@
 
 ## Status
 
-**Owner runtime review pending.** This correction preserves the F4.2D editable review mode and four-column ordinary product limit. It changes only the command ACL wiring required for horizontal viewport movement and its review-only trace.
+**Owner accepted the horizontal correction. Full F4 acceptance remains pending.** This correction preserves the F4.2D editable review mode and four-column ordinary product limit. It changes only the command ACL wiring required for horizontal viewport movement and its review-only trace.
+
+### Owner review update
+
+At the F4.3 review, the owner confirmed that horizontal scrolling now works and accepted the F4.2E correction. This updates the correction gate only. It does not pass the remaining eight-column resource, lifecycle, independent vertical-scroll, state-retention, workspace-persistence, or product acceptance requirements.
 
 ## Diagnostic analysis
 
@@ -42,7 +46,7 @@ This establishes that both horizontal commands were unavailable to the shell cap
 | Native bounds and header alignment | PASS — agent-verified runtime | At 1,181, Rust clamped/applied 1,180.8 logical pixels; sampled native X positions were -1,180.8, 19.2 and 919.2, matching expected positions and header positions. At 1,200 they were -1,200, 0 and 900. |
 | Selection independence during horizontal scroll | PASS — agent-verified runtime | Selected column index remained 0 while the viewport moved to the last column. |
 | No reload during horizontal movement | PASS — bounded runtime observation | No reload command or navigation event was emitted by either physical drag in the trace. This does not establish vertical-scroll independence or long-duration state retention. |
-| Physical first-to-last scrolling | PASS — agent-verified runtime; owner review pending | The final offset reached 1,200 and the visible headers/content showed fixtures 5–8. Owner confirmation remains required for F4 acceptance. |
+| Physical first-to-last scrolling | PASS — owner-confirmed | Owner confirms horizontal scrolling works and accepts the correction. The earlier disposable runtime trace records the final offset of 1,200 and synchronized native geometry. |
 | Reproducible privacy-safe trace excerpt | PASS — saved evidence | [Sanitized runtime trace](F4_2E_RUNTIME_TRACE_SANITIZED.json) retains only numeric offsets, pointer events, headers and sampled native bounds; it omits URLs, page content and profile paths. |
 | Duplicate behavior | PENDING — owner runtime | Owner has not explicitly confirmed duplication; the implementation path was preserved. |
 | Vertical scroll independence and return-to-view state | PENDING | Not tested in this focused correction. |
