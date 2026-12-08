@@ -68,6 +68,8 @@ Only after the synthetic isolation and lifecycle gate should the separately auth
 
 One reproducible owner-side synthetic check is documented in the probe README. Expected output is the `isolated_probe page_global_absent=true dom_shared=true page_patch_calls=0` record, followed by positive movement records. A timeout/error or missing record is a failure/inconclusive result; do not proceed to public pages. This host procedure uses only a new disposable root and bundled fixture.
 
+The owner-approved active-operation overlay is assessed separately in [F6.2A Visual Overlay Feasibility](F6_2A_VISUAL_OVERLAY_FEASIBILITY.md). It is not implemented, and its runtime geometry/z-order checks remain pending. The overlay does not alter this production NO-GO.
+
 ## References
 
 - [Microsoft WebView2 `ICoreWebView2` API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2) — asynchronous `CallDevToolsProtocolMethod` API; `ExecuteScript` runs in the top-level page document.
