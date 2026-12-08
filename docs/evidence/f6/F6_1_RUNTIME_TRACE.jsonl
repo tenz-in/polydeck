@@ -1,0 +1,6 @@
+{"event":"ready","window":"f6-1-rewind","views":4,"root":"disposable-redacted"}
+{"event":"fixture_title_events","count":4,"elapsed_ms":250}
+{"event":"target_selected","column":1}
+{"event":"start","operation":1,"target_column":1,"level":"soft","provisional_viewports":5,"requested_inputs":71}
+{"event":"dispatch_failure","operation":1,"reason":"windowed_wry_controller_missing_ICoreWebView2CompositionController"}
+{"event":"finish","operation":1,"target_column":1,"sent_inputs":0,"elapsed_ms":0,"cancelled":true}

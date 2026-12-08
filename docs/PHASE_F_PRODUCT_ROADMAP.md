@@ -22,7 +22,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 6 | F6 — Feed Rewind (approved future exploration) | Explicit per-column bounded downward browsing aid | Separate technical/provider review and opt-in UX approval; no post harvesting or reading-state tracking |
 | 7 | F7 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility and the limited F5.2A loopback cases were accepted. F5.2B matcher-only performance passed; broad compatibility, updater runtime, lifecycle, resource and advisory checks remain pending. F5.2D integrates CSS cosmetics under the existing Block Ads setting, but live Reddit/WebView2 acceptance remains pending. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility and the limited F5.2A loopback cases were accepted. F5.2B matcher-only performance passed; broad compatibility, updater runtime, lifecycle, resource and advisory checks remain pending. F5 functional use is owner-accepted for the observed manual updates and Reddit browsing session; its technical, security, performance and lifecycle gates remain mandatory for F7. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; F6.1 now recommends NO-GO for the current Tauri/Wry native input path; the former distribution/release package is renumbered F7.
 
 ## F1 — Product foundation and reliability
 
@@ -180,7 +180,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Security review covers URL matching, redirects, resource types, source context, local-file handling, list integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 
-## F6 — Feed Rewind (approved future exploration; not authorized in F4.2B)
+## F6 — Feed Rewind (F6.1 feasibility reviewed; production not authorized)
 
 The owner approved Feed Rewind as a future product package. This package is separate from GitHub Issue #2 and must not be conflated with persistent semantic reading-position restoration.
 
@@ -192,7 +192,7 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Do not identify posts, inspect/extract feed content, store reading state, or claim exact recovery to a historic post. Do not add read/unread tracking.
 - Conduct a separate technical and provider-policy review before implementation. Any input-routing mechanism must preserve normal website scrolling and must not use page script injection, scraping, APIs, or security bypasses.
 
-**Status:** approved as roadmap scope only; no implementation authorized here. Modifier-wheel navigation is a separate backlog enhancement to reconsider near the end of Windows development; it is not coupled to F6.
+**Status:** F6.1 is complete with a **NO-GO recommendation for F6.2 on the current Tauri/Wry windowed controller path**. The isolated native prototype ran four local synthetic WebViews and showed its native menus, but runtime interface negotiation failed: Wry's ordinary WebView2 controller could not be cast to `ICoreWebView2CompositionController`, so the first input attempt sent zero scroll events. Static/dynamic/nested scrolling, cancellation during execution, responsiveness and resource behavior therefore remain unverified. Do not integrate Feed Rewind in production. Any further work would first require owner authorization for a focused architecture test of a supported host-owned input route or WebView2 composition hosting. Modifier-wheel navigation is a separate backlog enhancement to reconsider near the end of Windows development; it is not coupled to F6. See the [F6.1 feasibility report](evidence/f6/F6_1_FEED_REWIND_FEASIBILITY.md) and [runtime trace](evidence/f6/F6_1_RUNTIME_TRACE.jsonl).
 
 ## F7 — Windows distribution and release readiness
 
