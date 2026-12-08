@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.1B synthetic feasibility complete, external-page security review pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.2A production integration NO-GO pending isolated-world runtime and bounded callback lifecycle proof
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -180,7 +180,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Security review covers URL matching, redirects, resource types, source context, local-file handling, list integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 
-## F6 — Feed Rewind (F6.1 feasibility reviewed; production not authorized)
+## F6 — Feed Rewind (F6.2A security review; production integration blocked)
 
 The owner approved Feed Rewind as a future product package. This package is separate from GitHub Issue #2 and must not be conflated with persistent semantic reading-position restoration.
 
@@ -193,6 +193,8 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Conduct a separate technical and security review before implementation. The F6.1B proposal uses only a fixed, bounded root-document scroll function; it is synthetic-fixture-only until external-page execution is explicitly approved. No scraping, APIs, persistent scripts, arbitrary code, or security bypasses.
 
 **F6.1 result:** NO-GO for the tested native CompositionController input path; the Wry windowed controller did not expose `ICoreWebView2CompositionController`, and no input was sent. **F6.1B result:** the separate isolated Windows harness demonstrated bounded root-document `window.scrollBy()` calls in four native synthetic views, dynamic fixture loading, end-of-content behavior, and cancellation on explicit cancel, same-URL reload, and target close. The recommendation is **CONDITIONAL GO for a separate security review and owner decision only**. The fixed function is not approved for external pages; no production code/dependencies changed and F6.2 remains unauthorized. Nested scrollers, focus assertion, active-operation shutdown, process-family attribution, and CPU/memory profiles remain pending or unsupported as detailed in the [F6.1B report](evidence/f6/F6_1B_DOCUMENT_SCROLLING_FEASIBILITY.md). Modifier-wheel navigation remains separate and unimplemented. See also the [F6.1 report](evidence/f6/F6_1_FEED_REWIND_FEASIBILITY.md), [historical F6.1 trace](evidence/f6/F6_1_RUNTIME_TRACE.jsonl), and [F6.1B trace](evidence/f6/F6_1B_RUNTIME_TRACE.txt).
+
+**F6.2A decision:** the authorized exception remains limited to fixed, user-triggered root-document scrolling. A separate probe compiles a candidate using host-side WebView2 DevTools calls into a CDP-created isolated world, but the runtime global-separation/scroll test is pending. Source review also found its one-second wait timeout does not cancel an outstanding DevTools callback, so request lifetime is not yet bounded end to end. No production integration or Reddit/Bluesky testing occurred. Recommendation: **NO-GO for production** until both isolated-world runtime behavior and outstanding-callback/shutdown lifecycle are proven. See [F6.2A report](evidence/f6/F6_2A_SECURE_REWIND_INTEGRATION.md) and the [synthetic probe instructions](../spikes/f6_2a_isolated_world_probe/README.md). F3 remains deferred; F7 criteria remain mandatory.
 
 ## F7 — Windows distribution and release readiness
 
