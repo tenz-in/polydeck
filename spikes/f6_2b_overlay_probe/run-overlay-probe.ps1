@@ -1,3 +1,6 @@
+param(
+    [switch]$RewindDemoOnStart
+)
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -17,9 +20,14 @@ Write-Host "Root:  $userDataRoot"
 Write-Host 'No Polydeck or Microsoft Edge profiles are used.'
 
 $quotedRoot = '"{0}"' -f $userDataRoot
+$arguments = @('--user-data-root', $quotedRoot)
+if ($RewindDemoOnStart) {
+    $arguments += '--rewind-demo-on-start'
+    Write-Host 'Starting a real bounded Strong rewind on synthetic column 1.'
+}
 $process = Start-Process `
     -FilePath $exe `
-    -ArgumentList @('--user-data-root', $quotedRoot) `
+    -ArgumentList $arguments `
     -WorkingDirectory $repoRoot `
     -PassThru
 

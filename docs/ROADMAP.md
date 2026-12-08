@@ -84,9 +84,11 @@
 - **Complete:** the owner selected Option B and approved the scoped Windows-only Phase F on 2026-12-07; see the [Phase E decision](PHASE_E_POST_POC_DECISION.md).
 - Development is authorized with F1 first. There is no production release authorization; all original technical/product gates stay unchanged.
 
-## Phase F: Windows Product Development (F6.2B review gate)
+## Phase F: Windows Product Development (F6.2B functional stabilization review gate)
 
 F6.2B startup follow-up: the release prototype now shows startup errors and logs exact WebView/profile, Win32 overlay/GIF, and menu initialization stages. The fresh-root PowerShell launcher was agent-verified end to end: the four-view fixture window rendered and closed normally with exit code 0. The original owner failure is not conclusively attributed; owner verification with the launcher and WebView2 process-family cleanup remain pending. See [startup follow-up](evidence/f6/F6_2B_STARTUP_FIX.md). Production Feed Rewind remains unauthorized.
+
+F6.2B functional stabilization: the end-to-end synthetic release path now works. Native menu selection reaches the correct window handler; bounded WebView2 isolated-world calls produce measured scroll movement; selecting a hidden target reveals it so the overlay covers the matching native view; both the native overlay button and menu cancellation stop an active operation; and the overlay is removed after completion/cancellation. Five release tests pass. Remaining DPI/focus/resize edge cases and process-family checks stay pending. See [functional stabilization evidence](evidence/f6/F6_2B_FUNCTIONAL_STABILIZATION.md) and [sanitized trace](evidence/f6/F6_2B_FUNCTIONAL_TRACE.txt). This remains a synthetic prototype only; no external site or production Rewind was tested or authorized.
 
 See the detailed [Phase F product roadmap](PHASE_F_PRODUCT_ROADMAP.md), [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md), [prioritized backlog](PRODUCT_BACKLOG.md), and [risk register](evidence/d6/RISK_REGISTER.md).
 

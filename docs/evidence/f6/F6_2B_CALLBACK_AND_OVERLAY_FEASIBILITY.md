@@ -23,6 +23,33 @@ This update supersedes only the runtime-pending statements below where it record
 
 The evidence supports continuing this owner-prioritized feature through bounded implementation steps. It does **not** authorize production integration or external-site execution. Avoid another broad feasibility cycle: address the specific remaining safety/runtime checks, then bring the production-scope decision back to the owner.
 
+## Functional stabilization update — 2026-12-08
+
+The owner reported that the updated executable started but Rewind did not move the page. Source tracing confirmed two contributing defects in the F6.2B prototype: its menu operation called `window.scrollBy` in the website's main JavaScript world, and counted any successful `.eval()` dispatch as a completed movement without measuring the resulting scroll position. The synthetic first fixture intentionally replaces that main-world function with a no-op, so the previous operation could display the overlay, log completion and leave the document stationary. The separate `--overlay-demo-on-start` path was also an overlay-only 30-second timer and did not scroll at all.
+
+The prototype now combines the F6.1B/F6.2A isolated-world scroll path with the native column overlay. It creates a WebView2 isolated world using the host DevTools protocol, validates the main-frame/context IDs and numeric results, and calls one fixed bounded root-document scroll function per request. A single-flight gate remains held until actual callback completion; a Rust timeout does not release it. Rewind checks measured `scrollY` deltas and logs the target column, intensity, requested/measured CSS pixels, callback duration, operation result and privacy-safe isolation assertions. User cancellation, target change, navigation and shutdown stop subsequent dispatch. The overlay stays visible until the worker exits and is hidden for completion, cancellation, end-of-content or an error. The demo-on-start flag now starts an actual bounded Strong operation on synthetic column 1 after the bundled page signals readiness.
+
+No production application code, capabilities or website behavior changed. All four WebViews continue to use distinct profiles under the required disposable root, external navigation remains blocked, and DevTools remains disabled in the WebView UI. This is isolated synthetic evidence only; live websites and production Feed Rewind remain unauthorized. The nested-scroll fixture remains intentionally unsupported: root scrolling ends safely with `end-of-content` when the document root cannot move.
+
+| Check | Result |
+|---|---|
+| Root cause identified: main-world function was patched and movement was not measured | **PASS — source and fixture evidence** |
+| Previously working isolated-world primitive reused | **PASS — same WebView2 host-CDP approach as F6.2A** |
+| Page-global separation and hostile main-world no-op preserved | **PASS — synthetic WebView2 runtime, `page_global_absent=true`, `dom_shared=true`, patch calls 0** |
+| Combined native overlay + actual document movement | **PASS — menu-triggered Strong run, 30 calls / 22,200 CSS px; Extreme run, 60 calls / 44,400 CSS px** |
+| Animated clock and native overlay Cancel hit | **PASS — runtime animation observed; final rebuilt release button cancellation recorded 44 calls / 32,560 CSS px** |
+| Neighboring view remains visible and undimmed | **PASS — visual runtime observation** |
+| Neighboring view actively scrolled during Rewind | **PENDING in this stabilization run** |
+| Single-flight callback ownership and bounded steps retained | **PASS — implementation and regression test** |
+| Build/test regression | **PASS — 5/5 release tests, final release build, disposable launcher close exit 0** |
+| External websites / authenticated profiles | **NOT TESTED; remains unauthorized** |
+
+The three earlier synthetic overlay/menu tests are superseded by combined-operation runtime results in the stabilization package. The previous callback/overlay prototype evidence above remains historically valid for its separate tracks.
+
+### Combined functional stabilization (2026-12-08)
+
+The end-to-end menu → selected native view → bounded isolated-world scrolling → target-column overlay → cancel/finish path is now **PASS on synthetic Windows runtime**. See [F6_2B_FUNCTIONAL_STABILIZATION.md](F6_2B_FUNCTIONAL_STABILIZATION.md) for the root causes, measurements, current limitations and exact launcher. A privacy-safe excerpt of the numeric runtime trace is in [F6_2B_FUNCTIONAL_TRACE.txt](F6_2B_FUNCTIONAL_TRACE.txt). The combined result does not authorize production integration or public website testing; focus, active resize/viewport movement, mixed-monitor placement, reduced motion and process-family cleanup remain pending.
+
 ## Baseline report (historical; current status is above)
 
 The callback path now retains a single global DevTools request lease across asynchronous Tauri dispatch and the actual WebView2 completion callback. A Rust wait timeout does not release the lease. If the callback does not arrive, later Rewind requests remain disabled until process exit. This is a fail-closed source correction with synthetic fault-injection coverage, not proof of native callback completion or controller-destruction behavior.

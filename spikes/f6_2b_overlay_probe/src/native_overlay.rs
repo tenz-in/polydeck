@@ -33,13 +33,14 @@ use windows_sys::Win32::{
     },
     System::LibraryLoader::GetModuleHandleW,
     UI::Input::KeyboardAndMouse::{GetFocus, SetFocus},
+    UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
     UI::WindowsAndMessaging::{
         CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
         GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW, HWND_TOP, KillTimer, MA_NOACTIVATE,
         PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, UpdateLayeredWindow, WM_APP, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-        WM_NCDESTROY, WM_TIMER, WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_POPUP,
+        SetWindowPos, ShowWindow, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_TIMER, WNDPROC, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     },
 };
 
@@ -60,6 +61,7 @@ pub struct OverlayHandle {
     hwnd: isize,
     state_ptr: isize,
     cancel: Arc<AtomicBool>,
+    cancel_button_clicked: Arc<AtomicBool>,
     frame_count: u32,
 }
 
@@ -102,6 +104,7 @@ impl OverlayHandle {
         };
         let frame_count = frame_count.clamp(1, 128);
         let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_button_clicked = Arc::new(AtomicBool::new(false));
         let state = Box::new(OverlayState {
             width: width.max(1),
             height: height.max(1),
@@ -111,6 +114,8 @@ impl OverlayHandle {
             frame: 0,
             gdiplus_token: token,
             cancel: cancel.clone(),
+            cancel_button_clicked: cancel_button_clicked.clone(),
+            cancel_pressed: false,
             focused_before: ptr::null_mut(),
             active: false,
             fading_out: false,
@@ -166,6 +171,7 @@ impl OverlayHandle {
             hwnd: hwnd as isize,
             state_ptr: state_ptr as isize,
             cancel,
+            cancel_button_clicked,
             frame_count,
         };
         overlay.reposition(x, y, width, height);
@@ -176,12 +182,17 @@ impl OverlayHandle {
         self.cancel.clone()
     }
 
+    pub fn cancel_button_clicked(&self) -> bool {
+        self.cancel_button_clicked.load(Ordering::SeqCst)
+    }
+
     pub fn frame_count(&self) -> u32 {
         self.frame_count
     }
 
     pub fn show(&self, intensity: u32) {
         self.cancel.store(false, Ordering::SeqCst);
+        self.cancel_button_clicked.store(false, Ordering::SeqCst);
         unsafe {
             PostMessageW(
                 self.hwnd as HWND,
@@ -268,6 +279,8 @@ struct OverlayState {
     frame: u32,
     gdiplus_token: usize,
     cancel: Arc<AtomicBool>,
+    cancel_button_clicked: Arc<AtomicBool>,
+    cancel_pressed: bool,
     focused_before: HWND,
     active: bool,
     fading_out: bool,
@@ -320,17 +333,37 @@ unsafe extern "system" fn window_proc(
                 }
                 return 0;
             }
-            WM_LBUTTONUP => {
+            WM_LBUTTONDOWN => {
                 let x = (lparam as u16 as i16) as i32;
                 let y = ((lparam >> 16) as u16 as i16) as i32;
                 let (left, top, right, bottom) = button_rect(state);
                 if x >= left && x <= right && y >= top && y <= bottom {
-                    state.cancel.store(true, Ordering::SeqCst);
-                    if !state.focused_before.is_null() && GetFocus() != state.focused_before {
-                        let _ = SetFocus(state.focused_before);
-                    }
+                    state.cancel_pressed = true;
+                    let _ = SetCapture(hwnd);
                     return 0;
                 }
+                return 0;
+            }
+            WM_LBUTTONUP => {
+                let x = (lparam as u16 as i16) as i32;
+                let y = ((lparam >> 16) as u16 as i16) as i32;
+                let (left, top, right, bottom) = button_rect(state);
+                let was_pressed = state.cancel_pressed;
+                state.cancel_pressed = false;
+                if was_pressed {
+                    let _ = ReleaseCapture();
+                    if x >= left && x <= right && y >= top && y <= bottom {
+                        state.cancel_button_clicked.store(true, Ordering::SeqCst);
+                        state.cancel.store(true, Ordering::SeqCst);
+                        if !state.focused_before.is_null() && GetFocus() != state.focused_before {
+                            let _ = SetFocus(state.focused_before);
+                        }
+                    }
+                }
+                return 0;
+            }
+            WM_CAPTURECHANGED => {
+                state.cancel_pressed = false;
                 return 0;
             }
             windows_sys::Win32::UI::WindowsAndMessaging::WM_SIZE => {

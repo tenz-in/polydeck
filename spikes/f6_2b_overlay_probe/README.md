@@ -15,11 +15,19 @@ The launcher locates the release executable relative to the repository, creates 
 
 Startup diagnosis and owner reproduction instructions are documented in [F6_2B_STARTUP_FIX.md](../../../docs/evidence/f6/F6_2B_STARTUP_FIX.md).
 
-The application menu offers four synthetic column targets, Soft/Medium/Strong/Extreme bounded fixture runs, Previous/Next horizontal segment, and native Cancel. Click a target, start an intensity, then test the native Cancel button while the overlay is visible. Resize/move the window and switch horizontal segments during a run. Close the app normally. The JSONL trace is written to `$root\f6-2b-overlay-runtime.jsonl`.
+The application menu offers four synthetic column targets, Soft/Medium/Strong/Extreme bounded fixture runs, Previous/Next horizontal segment, and native Cancel. Each Rewind run now uses a WebView2 isolated JavaScript world and records measured `scrollY` movement; it does not count a successful dispatch as a successful scroll. The first synthetic fixture deliberately replaces `window.scrollBy` in the page's main world so the test also confirms isolation. The native overlay remains visible through the operation and is removed on completion, cancellation, failure or end-of-content. The JSONL trace is written to `$root\f6-2b-overlay-runtime.jsonl`.
 
-Expected startup evidence includes `ready ... overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated` and `layout ... overlay_aligned=true`. The trace does not enumerate an owned top-level popup among the owner's child HWNDs; verify its stacking, target clipping, translucency, and click behavior visually. For an operation, expect `overlay_show`, then `overlay_hide ... outcome=complete|cancelled`. No profile other than the newly created disposable root is used.
+To start a real bounded Strong operation on synthetic column 1 as soon as the document is ready, use:
 
-The current synthetic review run confirmed the popup visually above one WebView, a working native Cancel action, and independent scrolling in an adjacent view. Runtime movement across a resize or horizontal workspace change, exact focus restoration, mixed-monitor placement, reduced-motion handling, and process-family cleanup remain pending. These results do not authorize production integration or external-site testing.
+```powershell
+& .\spikes\f6_2b_overlay_probe\run-overlay-probe.ps1 -RewindDemoOnStart
+```
+
+Without the switch, start an intensity through the native **Run bounded synthetic rewind** menu. The historical `--overlay-demo-on-start` executable flag is retained as an alias, but now starts the actual scroll operation instead of an overlay-only timer.
+
+Expected operation records include `rewind_start`, bounded `rewind_step` records with requested and measured CSS-pixel movement, then `rewind_finish ... outcome=complete|cancelled|shutdown|navigation-generation-changed|target-changed|end-of-content|...`. A successful result has `calls > 0` and `moved_css > 0`; dispatch-only success is not reported as completion. No profile other than the newly created disposable root is used.
+
+The F6.2B functional stabilization run confirmed that native menu selection reaches the owner-window handler, the WebView2 isolated-world operation moves actual synthetic content, and the layered overlay tracks an off-screen selected target after the harness reveals it. A 60-step Extreme run moved 44,400 CSS px; a native overlay Cancel hit stopped another run at 44 steps / 32,560 CSS px. Native-menu cancellation was also observed. The first fixture's main-world `window.scrollBy` patch remained untouched (`main_world_patch_calls=0`). Runtime movement during resize or horizontal navigation, exact focus restoration, mixed-monitor placement, reduced-motion handling, and process-family attribution remain pending. These results do not authorize production integration or external-site testing.
 
 ## Build/test
 

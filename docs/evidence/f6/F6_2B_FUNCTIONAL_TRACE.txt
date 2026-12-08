@@ -1,0 +1,30 @@
+Sanitized excerpt from a Windows release run of the isolated synthetic F6.2B prototype.
+Process IDs, absolute profile roots, and unrelated user data are omitted.
+
+ready synthetic_only=true window_child_count=4 scale=1.50 asset_frames=91
+menu_event id=target-4
+layout scale=1.50 viewport_logical=1180x740 offset=500 selected=4 target_x=760 overlay_aligned=true
+target_selected=4
+menu_event id=run-extreme
+layout scale=1.50 viewport_logical=1180x740 offset=500 selected=4 target_x=760 overlay_aligned=true
+rewind_start op=1 target=4 level=extreme viewport_limit=60 generation=1 overlay_visible=true
+rewind_metrics op=1 viewport_css=740.0 initial_y_css=0.0 requested_distance_css=44400.0
+rewind_step op=1 call=1 requested_css=740.0 moved_css=740.0 scroll_y_css=740.0 callback_ms=3.22
+rewind_step op=1 call=60 requested_css=740.0 moved_css=740.0 scroll_y_css=44400.0 callback_ms=1.02
+rewind_finish op=1 target=4 outcome=complete calls=60 moved_css=44400.0 dispatch_total_ms=800.24 elapsed_ms=11577 cancel_button_hit=false
+
+A later run of the same native button path reached the bounded Cancel hit target:
+rewind_start op=4 target=4 level=extreme viewport_limit=60 generation=1 overlay_visible=true
+rewind_finish op=4 target=4 outcome=cancelled-or-stale calls=44 moved_css=32560.0 dispatch_total_ms=924.55 elapsed_ms=8950 cancel_button_hit=true
+exit=normal
+
+An independent native-menu cancellation run also logged `menu_event id=cancel` and
+`cancel_requested reason=native-menu`, then stopped after 44 calls / 32560 CSS pixels.
+
+Final rebuilt release verification (including explicit mouse capture on the button):
+target_selected=4
+layout scale=1.50 viewport_logical=1180x740 offset=500 selected=4 target_x=760 overlay_aligned=true
+menu_event id=run-extreme
+rewind_start op=1 target=4 level=extreme viewport_limit=60 generation=1 overlay_visible=true
+rewind_finish op=1 target=4 outcome=cancelled calls=44 moved_css=32560.0 dispatch_total_ms=883.07 elapsed_ms=8917 cancel_button_hit=true
+exit=normal
