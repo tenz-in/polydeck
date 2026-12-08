@@ -1,0 +1,658 @@
+#![cfg(windows)]
+
+use std::{
+    ffi::c_void,
+    mem,
+    path::Path,
+    ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT, SIZE},
+    Graphics::{
+        Gdi::{
+            AC_SRC_ALPHA, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC,
+            CreateDIBSection, DeleteDC, DeleteObject, SelectObject,
+        },
+        GdiPlus::{
+            FontStyleRegular, FrameDimensionTime, GdipCreateBitmapFromFile, GdipCreateFont,
+            GdipCreateFontFamilyFromName, GdipCreateFromHDC, GdipCreateSolidFill, GdipDeleteBrush,
+            GdipDeleteFont, GdipDeleteFontFamily, GdipDeleteGraphics, GdipDeleteStringFormat,
+            GdipDrawImageRectI, GdipDrawString, GdipFillRectangleI, GdipGraphicsClear,
+            GdipImageGetFrameCount, GdipImageSelectActiveFrame, GdipSetSmoothingMode,
+            GdipSetStringFormatAlign, GdipStringFormatGetGenericDefault, GdiplusShutdown,
+            GdiplusStartup, GdiplusStartupInput, GpBitmap, GpBrush, GpFont, GpFontFamily,
+            GpGraphics, GpImage, GpSolidFill, GpStringFormat, RectF, SmoothingModeAntiAlias,
+            StringAlignmentCenter, UnitPixel,
+        },
+    },
+    System::LibraryLoader::GetModuleHandleW,
+    UI::Input::KeyboardAndMouse::{GetFocus, SetFocus},
+    UI::WindowsAndMessaging::{
+        CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
+        GetWindowLongPtrW, HWND_TOP, KillTimer, MA_NOACTIVATE, PostMessageW, RegisterClassW,
+        SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, UpdateLayeredWindow, WM_APP, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCREATE,
+        WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE,
+    },
+};
+
+const CLASS_NAME: &[u16] = &[
+    80, 111, 108, 121, 100, 101, 99, 107, 70, 54, 50, 98, 79, 118, 101, 114, 108, 97, 121, 0,
+];
+const WM_OVERLAY_SHOW: u32 = WM_APP + 21;
+const WM_OVERLAY_HIDE: u32 = WM_APP + 22;
+const WM_OVERLAY_SCALE: u32 = WM_APP + 23;
+const TIMER: usize = 7;
+const TIMER_MS: u32 = 16;
+const OPERATION_MS: u128 = 5_000;
+const TRANSITION_MS: u128 = 150;
+const SCRIM_ALPHA: u32 = 115;
+
+pub struct OverlayHandle {
+    hwnd: isize,
+    state_ptr: isize,
+    cancel: Arc<AtomicBool>,
+}
+
+impl OverlayHandle {
+    pub unsafe fn create(
+        parent: HWND,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        scale: f32,
+        gif_path: &Path,
+    ) -> Result<Self, String> {
+        unsafe {
+            register_class()?;
+        }
+        let mut token = 0usize;
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            ..Default::default()
+        };
+        let status = unsafe { GdiplusStartup(&mut token, &input, ptr::null_mut()) };
+        if status != 0 {
+            return Err(format!("GDI+ startup status {status}"));
+        }
+
+        let path: Vec<u16> = gif_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut image: *mut GpBitmap = ptr::null_mut();
+        let status = unsafe { GdipCreateBitmapFromFile(path.as_ptr(), &mut image) };
+        if status != 0 || image.is_null() {
+            unsafe {
+                GdiplusShutdown(token);
+            }
+            return Err(format!("GIF load status {status}"));
+        }
+        let mut frame_count = 1u32;
+        let _ = unsafe {
+            GdipImageGetFrameCount(
+                image.cast::<GpImage>(),
+                &FrameDimensionTime,
+                &mut frame_count,
+            )
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let state = Box::new(OverlayState {
+            width: width.max(1),
+            height: height.max(1),
+            scale: scale.max(0.5),
+            image,
+            frame_count: frame_count.clamp(1, 128),
+            frame: 0,
+            gdiplus_token: token,
+            cancel: cancel.clone(),
+            focused_before: ptr::null_mut(),
+            active: false,
+            fading_out: false,
+            shown_at: None,
+            fade_at: None,
+            intensity: 0,
+            dc: ptr::null_mut(),
+            bitmap: ptr::null_mut(),
+            old_bitmap: ptr::null_mut(),
+            bits: ptr::null_mut(),
+        });
+        let state_ptr = Box::into_raw(state);
+        let instance = unsafe { GetModuleHandleW(ptr::null()) };
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                CLASS_NAME.as_ptr(),
+                ptr::null(),
+                WS_CHILD | WS_CLIPSIBLINGS,
+                x,
+                y,
+                width.max(1),
+                height.max(1),
+                parent,
+                ptr::null_mut(),
+                instance,
+                state_ptr.cast::<c_void>(),
+            )
+        };
+        if hwnd.is_null() {
+            unsafe {
+                let mut state = Box::from_raw(state_ptr);
+                cleanup(&mut state);
+            }
+            return Err("CreateWindowExW failed for layered child overlay".into());
+        }
+        let overlay = Self {
+            hwnd: hwnd as isize,
+            state_ptr: state_ptr as isize,
+            cancel,
+        };
+        overlay.reposition(x, y, width, height);
+        Ok(overlay)
+    }
+
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
+    pub fn show(&self, intensity: u32) {
+        self.cancel.store(false, Ordering::SeqCst);
+        unsafe {
+            PostMessageW(
+                self.hwnd as HWND,
+                WM_OVERLAY_SHOW,
+                intensity.min(3) as usize,
+                0,
+            );
+        }
+    }
+
+    pub fn hide(&self) {
+        unsafe {
+            PostMessageW(self.hwnd as HWND, WM_OVERLAY_HIDE, 0, 0);
+        }
+    }
+
+    pub fn reposition(&self, x: i32, y: i32, width: i32, height: i32) {
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd as HWND,
+                HWND_TOP,
+                x,
+                y,
+                width.max(1),
+                height.max(1),
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    pub fn update_scale(&self, scale: f32) {
+        unsafe {
+            let _ = PostMessageW(
+                self.hwnd as HWND,
+                WM_OVERLAY_SCALE,
+                scale.to_bits() as usize,
+                0,
+            );
+        }
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd as HWND
+    }
+}
+
+impl Drop for OverlayHandle {
+    fn drop(&mut self) {}
+}
+
+impl OverlayHandle {
+    pub fn destroy(&self) {
+        unsafe {
+            let _ = DestroyWindow(self.hwnd as HWND);
+            let state_ptr = self.state_ptr as *mut OverlayState;
+            if !state_ptr.is_null() {
+                cleanup(&mut *state_ptr);
+                drop(Box::from_raw(state_ptr));
+            }
+        }
+    }
+}
+
+struct OverlayState {
+    width: i32,
+    height: i32,
+    scale: f32,
+    image: *mut GpBitmap,
+    frame_count: u32,
+    frame: u32,
+    gdiplus_token: usize,
+    cancel: Arc<AtomicBool>,
+    focused_before: HWND,
+    active: bool,
+    fading_out: bool,
+    shown_at: Option<Instant>,
+    fade_at: Option<Instant>,
+    intensity: u32,
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP,
+    old_bitmap: windows_sys::Win32::Graphics::Gdi::HGDIOBJ,
+    bits: *mut c_void,
+}
+
+unsafe fn register_class() -> Result<(), String> {
+    let instance = unsafe { GetModuleHandleW(ptr::null()) };
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(window_proc),
+        hInstance: instance,
+        lpszClassName: CLASS_NAME.as_ptr(),
+        ..Default::default()
+    };
+    if unsafe { RegisterClassW(&class) } == 0 {
+        return Err("RegisterClassW failed".into());
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    unsafe {
+        if message == WM_NCCREATE {
+            let create = &*(lparam as *const CREATESTRUCTW);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+        }
+        let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlayState;
+        if state_ptr.is_null() {
+            return DefWindowProcW(hwnd, message, wparam, lparam);
+        }
+        let state = &mut *state_ptr;
+        match message {
+            WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
+            WM_OVERLAY_SHOW => {
+                state.intensity = wparam.min(3) as u32;
+                state.active = true;
+                state.fading_out = false;
+                state.shown_at = Some(Instant::now());
+                state.fade_at = Some(Instant::now());
+                state.focused_before = GetFocus();
+                let _ = SetTimer(hwnd, TIMER, TIMER_MS, None);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = render(hwnd, state, 0.0);
+                return 0;
+            }
+            WM_OVERLAY_HIDE => {
+                state.fading_out = true;
+                state.fade_at = Some(Instant::now());
+                return 0;
+            }
+            WM_OVERLAY_SCALE => {
+                state.scale = f32::from_bits(wparam as u32).clamp(0.5, 4.0);
+                if state.active {
+                    let _ = render(hwnd, state, 1.0);
+                }
+                return 0;
+            }
+            WM_LBUTTONUP => {
+                let x = (lparam as u16 as i16) as i32;
+                let y = ((lparam >> 16) as u16 as i16) as i32;
+                let (left, top, right, bottom) = button_rect(state);
+                if x >= left && x <= right && y >= top && y <= bottom {
+                    state.cancel.store(true, Ordering::SeqCst);
+                    if !state.focused_before.is_null() && GetFocus() != state.focused_before {
+                        let _ = SetFocus(state.focused_before);
+                    }
+                    return 0;
+                }
+                return 0;
+            }
+            windows_sys::Win32::UI::WindowsAndMessaging::WM_SIZE => {
+                let width = (lparam as u32 & 0xFFFF) as i32;
+                let height = ((lparam as u32 >> 16) & 0xFFFF) as i32;
+                if width > 0 && height > 0 && (width != state.width || height != state.height) {
+                    release_dib(state);
+                    state.width = width;
+                    state.height = height;
+                    if state.active {
+                        let _ = render(hwnd, state, 1.0);
+                    }
+                }
+                return 0;
+            }
+            WM_TIMER if wparam == TIMER => {
+                let now = Instant::now();
+                if state.active
+                    && (state.cancel.load(Ordering::SeqCst)
+                        || state
+                            .shown_at
+                            .is_some_and(|t| t.elapsed().as_millis() >= OPERATION_MS))
+                {
+                    state.fading_out = true;
+                    state.fade_at = Some(now);
+                }
+                if state.fading_out
+                    && state
+                        .fade_at
+                        .is_some_and(|t| t.elapsed().as_millis() >= TRANSITION_MS)
+                {
+                    state.active = false;
+                    state.fading_out = false;
+                    let _ = KillTimer(hwnd, TIMER);
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    return 0;
+                }
+                if !state.active {
+                    return 0;
+                }
+                let mut animated = 1i32;
+                let animations_enabled = SystemParametersInfoW(
+                    SPI_GETCLIENTAREAANIMATION,
+                    0,
+                    &mut animated as *mut _ as *mut c_void,
+                    0,
+                ) != 0
+                    && animated != 0;
+                if animations_enabled {
+                    state.frame = if state.frame_count > 1 {
+                        (state.frame + 1) % state.frame_count
+                    } else {
+                        0
+                    };
+                    let alpha = if state.fading_out {
+                        1.0 - state
+                            .fade_at
+                            .map(|t| t.elapsed().as_secs_f32() * 1000.0 / TRANSITION_MS as f32)
+                            .unwrap_or(1.0)
+                    } else {
+                        state
+                            .fade_at
+                            .map(|t| {
+                                (t.elapsed().as_secs_f32() * 1000.0 / TRANSITION_MS as f32).min(1.0)
+                            })
+                            .unwrap_or(1.0)
+                    };
+                    let _ = render(hwnd, state, alpha.clamp(0.0, 1.0));
+                } else if state.fading_out {
+                    state.active = false;
+                    let _ = KillTimer(hwnd, TIMER);
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    return 0;
+                } else {
+                    let _ = render(hwnd, state, 1.0);
+                }
+                return 0;
+            }
+            WM_NCDESTROY => {
+                cleanup(state);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                return DefWindowProcW(hwnd, message, wparam, lparam);
+            }
+            _ => {}
+        }
+        DefWindowProcW(hwnd, message, wparam, lparam)
+    }
+}
+
+unsafe fn ensure_dib(state: &mut OverlayState) -> Result<(), String> {
+    if !state.dc.is_null() && !state.bitmap.is_null() {
+        return Ok(());
+    }
+    let mut info: BITMAPINFO = unsafe { mem::zeroed() };
+    info.bmiHeader = BITMAPINFOHEADER {
+        biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: state.width,
+        biHeight: -state.height,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..Default::default()
+    };
+    state.dc = unsafe { CreateCompatibleDC(ptr::null_mut()) };
+    state.bitmap =
+        unsafe { CreateDIBSection(state.dc, &info, 0, &mut state.bits, ptr::null_mut(), 0) };
+    if state.dc.is_null() || state.bitmap.is_null() || state.bits.is_null() {
+        return Err("CreateDIBSection failed".into());
+    }
+    state.old_bitmap = unsafe { SelectObject(state.dc, state.bitmap) };
+    Ok(())
+}
+
+unsafe fn release_dib(state: &mut OverlayState) {
+    unsafe {
+        if !state.dc.is_null() && !state.old_bitmap.is_null() {
+            let _ = SelectObject(state.dc, state.old_bitmap);
+        }
+        if !state.bitmap.is_null() {
+            let _ = DeleteObject(state.bitmap);
+        }
+        if !state.dc.is_null() {
+            let _ = DeleteDC(state.dc);
+        }
+    }
+    state.dc = ptr::null_mut();
+    state.bitmap = ptr::null_mut();
+    state.old_bitmap = ptr::null_mut();
+    state.bits = ptr::null_mut();
+}
+
+unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), String> {
+    unsafe {
+        ensure_dib(state)?;
+    }
+    let mut graphics: *mut GpGraphics = ptr::null_mut();
+    if unsafe { GdipCreateFromHDC(state.dc, &mut graphics) } != 0 || graphics.is_null() {
+        return Err("GdipCreateFromHDC failed".into());
+    }
+    let _ = unsafe { GdipGraphicsClear(graphics, 0) };
+    let _ = unsafe { GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias) };
+    let mut scrim: *mut GpSolidFill = ptr::null_mut();
+    let _ = unsafe { GdipCreateSolidFill((SCRIM_ALPHA << 24) | 0x000000, &mut scrim) };
+    let _ = unsafe {
+        GdipFillRectangleI(
+            graphics,
+            scrim.cast::<GpBrush>(),
+            0,
+            0,
+            state.width,
+            state.height,
+        )
+    };
+
+    if state.frame_count > 1 {
+        let _ = unsafe {
+            GdipImageSelectActiveFrame(
+                state.image.cast::<GpImage>(),
+                &FrameDimensionTime,
+                state.frame,
+            )
+        };
+    }
+    let icon = (64.0 * state.scale) as i32;
+    let top = (32.0 * state.scale) as i32;
+    let _ = unsafe {
+        GdipDrawImageRectI(
+            graphics,
+            state.image.cast::<GpImage>(),
+            (state.width - icon) / 2,
+            top,
+            icon,
+            icon,
+        )
+    };
+
+    let mut family: *mut GpFontFamily = ptr::null_mut();
+    let name = [83u16, 101, 103, 111, 101, 32, 85, 73, 0];
+    let mut font: *mut GpFont = ptr::null_mut();
+    let _ = unsafe { GdipCreateFontFamilyFromName(name.as_ptr(), ptr::null_mut(), &mut family) };
+    let _ = unsafe {
+        GdipCreateFont(
+            family,
+            17.0 * state.scale,
+            FontStyleRegular,
+            UnitPixel,
+            &mut font,
+        )
+    };
+    let mut text: *mut GpSolidFill = ptr::null_mut();
+    let _ = unsafe { GdipCreateSolidFill(0xFFFFFFFF, &mut text) };
+    let mut format: *mut GpStringFormat = ptr::null_mut();
+    let _ = unsafe { GdipStringFormatGetGenericDefault(&mut format) };
+    if !format.is_null() {
+        let _ = unsafe { GdipSetStringFormatAlign(format, StringAlignmentCenter) };
+    }
+    let label = [82u16, 101, 119, 105, 110, 100, 105, 110, 103, 46, 46, 46];
+    let intensity: [&[u16]; 4] = [
+        &[83, 111, 102, 116],
+        &[77, 101, 100, 105, 117, 109],
+        &[83, 116, 114, 111, 110, 103],
+        &[69, 120, 116, 114, 101, 109, 101],
+    ];
+    let intensity_name = intensity[state.intensity as usize];
+    let y1 = top + icon + (16.0 * state.scale) as i32;
+    let label_rect = RectF {
+        X: 4.0,
+        Y: y1 as f32,
+        Width: (state.width - 8) as f32,
+        Height: 28.0 * state.scale,
+    };
+    let _ = unsafe {
+        GdipDrawString(
+            graphics,
+            label.as_ptr(),
+            label.len() as i32,
+            font,
+            &label_rect,
+            format,
+            text.cast::<GpBrush>(),
+        )
+    };
+    let y2 = y1 + (34.0 * state.scale) as i32;
+    let intensity_rect = RectF {
+        X: 4.0,
+        Y: y2 as f32,
+        Width: (state.width - 8) as f32,
+        Height: 25.0 * state.scale,
+    };
+    let _ = unsafe {
+        GdipDrawString(
+            graphics,
+            intensity_name.as_ptr(),
+            intensity_name.len() as i32,
+            font,
+            &intensity_rect,
+            format,
+            text.cast::<GpBrush>(),
+        )
+    };
+    let (left, button_top, right, bottom) = button_rect(state);
+    let mut button: *mut GpSolidFill = ptr::null_mut();
+    let _ = unsafe { GdipCreateSolidFill(0xFF25313F, &mut button) };
+    let _ = unsafe {
+        GdipFillRectangleI(
+            graphics,
+            button.cast::<GpBrush>(),
+            left,
+            button_top,
+            right - left,
+            bottom - button_top,
+        )
+    };
+    let cancel_text = [
+        67u16, 97, 110, 99, 101, 108, 32, 82, 101, 119, 105, 110, 100,
+    ];
+    let cancel_rect = RectF {
+        X: left as f32,
+        Y: (button_top + 7) as f32,
+        Width: (right - left) as f32,
+        Height: (bottom - button_top - 8) as f32,
+    };
+    let _ = unsafe {
+        GdipDrawString(
+            graphics,
+            cancel_text.as_ptr(),
+            cancel_text.len() as i32,
+            font,
+            &cancel_rect,
+            format,
+            text.cast::<GpBrush>(),
+        )
+    };
+
+    let _ = unsafe { GdipDeleteBrush(button.cast::<GpBrush>()) };
+    let _ = unsafe { GdipDeleteBrush(text.cast::<GpBrush>()) };
+    let _ = unsafe { GdipDeleteFont(font) };
+    let _ = unsafe { GdipDeleteFontFamily(family) };
+    if !format.is_null() {
+        let _ = unsafe { GdipDeleteStringFormat(format) };
+    }
+    let _ = unsafe { GdipDeleteBrush(scrim.cast::<GpBrush>()) };
+    let _ = unsafe { GdipDeleteGraphics(graphics) };
+
+    let blend = BLENDFUNCTION {
+        BlendOp: 0,
+        BlendFlags: 0,
+        SourceConstantAlpha: (fade.clamp(0.0, 1.0) * 255.0) as u8,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    let source = POINT { x: 0, y: 0 };
+    let size = SIZE {
+        cx: state.width,
+        cy: state.height,
+    };
+    let ok = unsafe {
+        UpdateLayeredWindow(
+            hwnd,
+            ptr::null_mut(),
+            ptr::null(),
+            &size,
+            state.dc,
+            &source,
+            0,
+            &blend,
+            2,
+        )
+    };
+    if ok == 0 {
+        return Err("UpdateLayeredWindow failed".into());
+    }
+    Ok(())
+}
+
+fn button_rect(state: &OverlayState) -> (i32, i32, i32, i32) {
+    let w = (160.0 * state.scale) as i32;
+    let h = (42.0 * state.scale) as i32;
+    let x = (state.width - w) / 2;
+    let y =
+        (32.0 * state.scale + 64.0 * state.scale + 16.0 * state.scale + 55.0 * state.scale) as i32;
+    (x, y, x + w, y + h)
+}
+
+unsafe fn cleanup(state: &mut OverlayState) {
+    unsafe {
+        release_dib(state);
+        if !state.image.is_null() {
+            let _ = windows_sys::Win32::Graphics::GdiPlus::GdipDisposeImage(
+                state.image.cast::<GpImage>(),
+            );
+            state.image = ptr::null_mut();
+        }
+        if state.gdiplus_token != 0 {
+            GdiplusShutdown(state.gdiplus_token);
+            state.gdiplus_token = 0;
+        }
+    }
+}
+
+use std::os::windows::ffi::OsStrExt;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+};

@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 15px/1.45 "Segoe UI", sans-serif; color: #e8edf4; background: #171b21; }
+body { overflow-y: auto; }
+header { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: center; justify-content: space-between; min-height: 48px; padding: 8px 12px; background: #202833; border-bottom: 1px solid #456; }
+header strong { color: #8db9ff; }
+#status { color: #c4d0df; font-variant-numeric: tabular-nums; }
+#feed { padding: 10px 14px 40px; }
+.post { min-height: 280px; max-width: 720px; margin: 10px auto; padding: 18px; border: 1px solid #3a4655; border-radius: 10px; background: #202833; }
+.post h2 { margin: 0 0 12px; font-size: 19px; }
+.nested { height: 62vh; overflow: auto; padding: 10px; border: 2px dashed #5591e8; }
+.nested .post { min-height: 150px; }
+body.nested-fixture { overflow: hidden; }
+header button { color: #e8edf4; background: #285c9e; border: 1px solid #5591e8; border-radius: 5px; padding: 5px 8px; cursor: pointer; }

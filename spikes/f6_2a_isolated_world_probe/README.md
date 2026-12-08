@@ -2,6 +2,8 @@
 
 This is a Windows-only, synthetic-only experiment. It is not linked into the Polydeck application and uses a required disposable WebView2 data root. It has no remote debugging port, Tauri invoke commands, host objects, or external navigation permission.
 
+The F6.2B callback gate is intentionally fail-closed: a one-second Rust wait timeout does not release the single outstanding-request lease. It is released only by the actual WebView2 completion callback. If that callback never arrives, further Rewind requests stay disabled until the process exits; there is no retry or guessed cancellation.
+
 ## Reproduce on a normal Windows host
 
 From the repository root, run:

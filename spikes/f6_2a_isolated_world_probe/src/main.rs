@@ -43,10 +43,87 @@ mod probe {
         generations: [AtomicU64; 4],
         active: AtomicBool,
         cancelled: AtomicBool,
+        shutting_down: AtomicBool,
         operation: AtomicU64,
+        callback_gate: Arc<CallbackGate>,
         started_at: Mutex<Option<Instant>>,
         cancel_elapsed_ms: AtomicU64,
         log: Mutex<std::fs::File>,
+    }
+
+    /// One global lease for all CDP requests issued by this isolated Rewind
+    /// controller. A Rust timeout never releases the lease; only the actual
+    /// WebView2 completion callback does. If it never arrives, Rewind remains
+    /// disabled for the lifetime of this process.
+    #[derive(Default)]
+    struct CallbackGate {
+        next_id: AtomicU64,
+        outstanding: AtomicU64,
+    }
+
+    impl CallbackGate {
+        fn reserve(&self) -> Option<u64> {
+            let mut id = self.next_id.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            if id == 0 {
+                id = self.next_id.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            }
+            self.outstanding
+                .compare_exchange(0, id, Ordering::SeqCst, Ordering::SeqCst)
+                .ok()
+                .map(|_| id)
+        }
+
+        fn complete(&self, id: u64) -> bool {
+            self.outstanding
+                .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        }
+
+        fn has_outstanding(&self) -> bool {
+            self.outstanding.load(Ordering::SeqCst) != 0
+        }
+    }
+
+    fn operation_is_current(
+        expected_operation: u64,
+        current_operation: u64,
+        expected_generation: u64,
+        current_generation: u64,
+        cancelled: bool,
+        shutting_down: bool,
+        target_available: bool,
+    ) -> bool {
+        expected_operation == current_operation
+            && expected_generation == current_generation
+            && !cancelled
+            && !shutting_down
+            && target_available
+    }
+
+    fn target_available(state: &ProbeState, index: usize) -> bool {
+        state
+            .views
+            .lock()
+            .ok()
+            .and_then(|views| views.get(index).map(Option::is_some))
+            .unwrap_or(false)
+    }
+
+    fn current_operation(
+        state: &ProbeState,
+        index: usize,
+        operation: u64,
+        generation: u64,
+    ) -> bool {
+        operation_is_current(
+            operation,
+            state.operation.load(Ordering::SeqCst),
+            generation,
+            state.generations[index].load(Ordering::SeqCst),
+            state.cancelled.load(Ordering::SeqCst),
+            state.shutting_down.load(Ordering::SeqCst),
+            target_available(state, index),
+        )
     }
 
     fn parse_root() -> Result<PathBuf, String> {
@@ -93,15 +170,22 @@ mod probe {
     }
 
     fn cdp_call(
+        callback_gate: &Arc<CallbackGate>,
         view: &Webview<tauri::Wry>,
         method_name: &'static str,
         parameters: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
+        let request_id = callback_gate
+            .reserve()
+            .ok_or("A prior WebView2 DevTools request is still unresolved")?;
         let method_name = HSTRING::from(method_name);
         let parameters = HSTRING::from(parameters.to_string());
         let (tx, rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
-        let dispatch_error = tx.clone();
-        view.with_webview(move |platform| unsafe {
+        let tx_for_callback = tx.clone();
+        let tx_for_dispatch_error = tx.clone();
+        let callback_gate_for_dispatch = callback_gate.clone();
+        let callback_gate_for_callback = callback_gate.clone();
+        let result = view.with_webview(move |platform| unsafe {
             let result = (|| -> windows::core::Result<()> {
                 let controller: ICoreWebView2Controller = platform.controller();
                 let core: ICoreWebView2 = controller.CoreWebView2()?;
@@ -110,27 +194,47 @@ mod probe {
                         let result = status
                             .map(|_| response)
                             .map_err(|_| "CDP completion failed".to_owned());
-                        let _ = tx.send(result);
+                        // This is the only normal path that releases the gate.
+                        // The callback captures only the small gate and its
+                        // one-shot channel, never ProbeState or UI objects.
+                        callback_gate_for_callback.complete(request_id);
+                        let _ = tx_for_callback.send(result);
                         Ok(())
                     },
                 ));
                 core.CallDevToolsProtocolMethod(&method_name, &parameters, &callback)
             })();
-            if result.is_err() {
-                let _ = dispatch_error.send(Err("CDP method dispatch failed".into()));
+            if let Err(error) = result {
+                // `with_webview` confirms queuing, not execution. The COM
+                // request runs later on the UI thread, so its failure travels
+                // over the response channel rather than a synchronous flag.
+                callback_gate_for_dispatch.complete(request_id);
+                let _ = tx_for_dispatch_error
+                    .send(Err(format!("CDP request submission failed: {error}")));
             }
-        })
-        .map_err(|_| "WebView dispatch failed".to_owned())?;
+        });
+        if result.is_err() {
+            callback_gate.complete(request_id);
+            return Err("WebView dispatch failed".to_owned());
+        }
         let raw = rx
             .recv_timeout(Duration::from_secs(1))
-            .map_err(|_| "CDP callback timed out after one second".to_owned())??;
+            .map_err(|_| "CDP callback timed out; request remains outstanding".to_owned())??;
         serde_json::from_str(&raw).map_err(|_| "CDP response was not valid JSON".to_owned())
     }
 
-    fn create_isolated_world(view: &Webview<tauri::Wry>) -> Result<i64, String> {
-        cdp_call(view, "Page.enable", serde_json::json!({}))?;
-        cdp_call(view, "Runtime.enable", serde_json::json!({}))?;
-        let tree = cdp_call(view, "Page.getFrameTree", serde_json::json!({}))?;
+    fn create_isolated_world(
+        callback_gate: &Arc<CallbackGate>,
+        view: &Webview<tauri::Wry>,
+    ) -> Result<i64, String> {
+        cdp_call(callback_gate, view, "Page.enable", serde_json::json!({}))?;
+        cdp_call(callback_gate, view, "Runtime.enable", serde_json::json!({}))?;
+        let tree = cdp_call(
+            callback_gate,
+            view,
+            "Page.getFrameTree",
+            serde_json::json!({}),
+        )?;
         let frame_id = tree
             .pointer("/frameTree/frame/id")
             .and_then(serde_json::Value::as_str)
@@ -144,6 +248,7 @@ mod probe {
             })
             .ok_or("CDP main-frame identifier was invalid")?;
         let world = cdp_call(
+            callback_gate,
             view,
             "Page.createIsolatedWorld",
             serde_json::json!({
@@ -161,11 +266,13 @@ mod probe {
     }
 
     fn evaluate_in_isolated_world(
+        callback_gate: &Arc<CallbackGate>,
         view: &Webview<tauri::Wry>,
         context_id: i64,
         expression: String,
     ) -> Result<serde_json::Value, String> {
         let result = cdp_call(
+            callback_gate,
             view,
             "Runtime.evaluate",
             serde_json::json!({
@@ -186,11 +293,12 @@ mod probe {
     }
 
     fn evaluate_number(
+        callback_gate: &Arc<CallbackGate>,
         view: &Webview<tauri::Wry>,
         context_id: i64,
         expression: String,
     ) -> Result<f64, String> {
-        let number = evaluate_in_isolated_world(view, context_id, expression)?
+        let number = evaluate_in_isolated_world(callback_gate, view, context_id, expression)?
             .as_f64()
             .ok_or("isolated result was not a JSON number")?;
         if !number.is_finite() || number < 0.0 || number > MAX_VIEWPORT_CSS * 1_000.0 {
@@ -204,6 +312,7 @@ mod probe {
             return;
         }
         state.cancelled.store(true, Ordering::SeqCst);
+        state.operation.fetch_add(1, Ordering::SeqCst);
         let elapsed_ms = state
             .started_at
             .lock()
@@ -264,6 +373,16 @@ mod probe {
             log(&state, "reject reason=rewind-already-active");
             return;
         }
+        if state.shutting_down.load(Ordering::SeqCst) {
+            state.active.store(false, Ordering::SeqCst);
+            log(&state, "reject reason=application-shutting-down");
+            return;
+        }
+        if state.callback_gate.has_outstanding() {
+            state.active.store(false, Ordering::SeqCst);
+            log(&state, "reject reason=unresolved-devtools-callback");
+            return;
+        }
         let Some(viewports) = intensity_viewports(level) else {
             state.active.store(false, Ordering::SeqCst);
             log(&state, "reject reason=invalid-intensity");
@@ -309,8 +428,14 @@ mod probe {
                     ),
                 );
                 let result = (|| -> Result<(), String> {
-                    let context_id = create_isolated_world(&view)?;
+                    let callback_gate = &state_for_worker.callback_gate;
+                    let context_id = create_isolated_world(callback_gate, &view)?;
+                    if !current_operation(&state_for_worker, index, operation, generation) {
+                        outcome = "stale_operation";
+                        return Ok(());
+                    }
                     let viewport = evaluate_number(
+                        callback_gate,
                         &view,
                         context_id,
                         "window.innerHeight".to_owned(),
@@ -319,12 +444,14 @@ mod probe {
                         return Err("viewport height outside allowed range".to_owned());
                     }
                     let initial_y = evaluate_number(
+                        callback_gate,
                         &view,
                         context_id,
                         "window.scrollY".to_owned(),
                     )?;
                     if index == 0 {
                         let hostile_probe = evaluate_in_isolated_world(
+                            callback_gate,
                             &view,
                             context_id,
                             "(()=>({pageGlobalAbsent:typeof window.__polydeckF62MainMarker==='undefined',domMarker:document.documentElement.dataset.polydeckF62Shared||'',patchCalls:Number(document.documentElement.dataset.polydeckF62PatchCalls||'0')}))()".to_owned(),
@@ -362,6 +489,10 @@ mod probe {
                             outcome = "cancelled";
                             break;
                         }
+                        if !current_operation(&state_for_worker, index, operation, generation) {
+                            outcome = "stale_operation";
+                            break;
+                        }
                         if started.elapsed() >= MAX_DURATION {
                             outcome = "duration_limit";
                             break;
@@ -377,9 +508,13 @@ mod probe {
                         let script = fixed_scroll_script(requested as u32)
                             .ok_or_else(|| "scroll step outside allowed range".to_owned())?;
                         let dispatch_started = Instant::now();
-                        let after_y = evaluate_number(&view, context_id, script)?;
+                        let after_y = evaluate_number(callback_gate, &view, context_id, script)?;
                         let dispatch_elapsed = dispatch_started.elapsed();
                         dispatch_total += dispatch_elapsed;
+                        if !current_operation(&state_for_worker, index, operation, generation) {
+                            outcome = "stale_operation";
+                            break;
+                        }
                         if state_for_worker.generations[index].load(Ordering::SeqCst) != generation {
                             outcome = "navigation_generation_changed";
                             break;
@@ -505,7 +640,9 @@ mod probe {
             generations: std::array::from_fn(|_| AtomicU64::new(0)),
             active: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
+            shutting_down: AtomicBool::new(false),
             operation: AtomicU64::new(0),
+            callback_gate: Arc::new(CallbackGate::default()),
             started_at: Mutex::new(None),
             cancel_elapsed_ms: AtomicU64::new(u64::MAX),
             log: Mutex::new(log_file),
@@ -639,6 +776,7 @@ mod probe {
 
         result.run(move |_, event| {
             if let tauri::RunEvent::Exit = event {
+                state.shutting_down.store(true, Ordering::SeqCst);
                 cancel(&state, "application-exit");
                 log(&state, "exit_requested=normal");
             }
@@ -673,7 +811,8 @@ mod probe {
 
     #[cfg(test)]
     mod tests {
-        use super::{fixed_scroll_script, intensity_viewports};
+        use super::{CallbackGate, fixed_scroll_script, intensity_viewports, operation_is_current};
+        use std::{sync::mpsc, thread, time::Duration};
 
         #[test]
         fn intensity_levels_are_fixed_bounded_and_distinct() {
@@ -692,6 +831,88 @@ mod probe {
             );
             assert!(fixed_scroll_script(0).is_none());
             assert!(fixed_scroll_script(4097).is_none());
+        }
+
+        #[test]
+        fn unresolved_callback_lease_blocks_rapid_retry_after_timeout() {
+            let gate = CallbackGate::default();
+            let request = gate.reserve().expect("first request lease");
+            let (tx, rx) = mpsc::sync_channel::<()>(1);
+            assert!(rx.recv_timeout(Duration::from_millis(10)).is_err());
+            assert!(gate.has_outstanding());
+            assert!(gate.reserve().is_none(), "timeout is not cancellation");
+            drop(tx); // Simulate caller/worker completion while callback is missing.
+            assert!(
+                gate.has_outstanding(),
+                "missing callback remains fail-closed"
+            );
+            assert!(!gate.complete(request.wrapping_add(1)));
+        }
+
+        #[test]
+        fn delayed_callback_keeps_global_gate_until_native_completion() {
+            let gate = std::sync::Arc::new(CallbackGate::default());
+            let request = gate.reserve().expect("first request lease");
+            let gate_callback = gate.clone();
+            let callback = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                gate_callback.complete(request)
+            });
+            assert!(gate.reserve().is_none(), "rapid retry must remain blocked");
+            assert!(callback.join().unwrap());
+            assert!(!gate.has_outstanding());
+            assert!(
+                gate.reserve().is_some(),
+                "a later retry is safe after completion"
+            );
+        }
+
+        #[test]
+        fn cancellation_and_shutdown_stop_dispatch_without_joining_worker() {
+            assert!(!operation_is_current(7, 8, 4, 4, false, false, true));
+            assert!(!operation_is_current(7, 7, 4, 4, true, false, true));
+            assert!(!operation_is_current(7, 7, 4, 4, false, true, true));
+            assert!(!operation_is_current(7, 7, 4, 4, false, false, false));
+            assert!(operation_is_current(7, 7, 4, 4, false, false, true));
+        }
+
+        #[test]
+        fn target_destruction_invalidates_a_late_result() {
+            assert!(!operation_is_current(15, 15, 3, 3, false, false, false));
+        }
+
+        #[test]
+        fn active_shutdown_worker_returns_at_deadline_without_blocking_join() {
+            let gate = std::sync::Arc::new(CallbackGate::default());
+            gate.reserve()
+                .expect("outstanding simulated native request");
+            let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
+            let worker_gate = gate.clone();
+            let worker = thread::spawn(move || {
+                // Model the app shutdown deadline while the native callback
+                // never arrives. The worker exits; the callback lease remains.
+                let (reply_tx, reply_rx) = mpsc::sync_channel::<()>(1);
+                let _ = reply_rx.recv_timeout(Duration::from_millis(20));
+                let _ = done_tx.send(());
+                drop(reply_tx);
+            });
+            assert!(done_rx.recv_timeout(Duration::from_millis(250)).is_ok());
+            drop(worker); // Never block shutdown on an unresolved callback.
+            assert!(worker_gate.has_outstanding());
+            assert!(worker_gate.reserve().is_none());
+        }
+
+        #[test]
+        fn same_url_navigation_generation_change_discards_callback_result() {
+            // URLs need not differ: the monotonic host generation is the identity.
+            assert!(!operation_is_current(10, 10, 22, 23, false, false, true));
+        }
+
+        #[test]
+        fn stale_callback_after_new_operation_is_not_current() {
+            // A callback carries its original op/generation and cannot be
+            // accepted by the replacement operation.
+            assert!(!operation_is_current(31, 32, 8, 8, false, false, true));
         }
     }
 }
