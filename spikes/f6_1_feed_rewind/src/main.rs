@@ -24,23 +24,23 @@ mod probe {
         LogicalPosition, LogicalSize, Webview, WebviewBuilder, WebviewUrl, Window, WindowBuilder,
         menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     };
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
-        ICoreWebView2CompositionController, ICoreWebView2Controller,
-    };
-    use windows::{Win32::Foundation::POINT, core::Interface};
-
-    const BATCH_SIZE: usize = 12;
-    const MAX_WHEEL_INPUTS: usize = 900;
+    const MAX_SCROLL_CALLS: u32 = 60;
+    const MAX_VIEWPORT_CSS: f64 = 4096.0;
+    const MAX_STEP_CSS: f64 = 4096.0;
+    const LOADING_PAUSE: Duration = Duration::from_millis(180);
     const MAX_DURATION: Duration = Duration::from_secs(35);
 
     struct ProbeState {
         root: PathBuf,
-        views: Mutex<Vec<Webview<tauri::Wry>>>,
+        views: Mutex<Vec<Option<Webview<tauri::Wry>>>>,
         selected: AtomicUsize,
+        active_target: AtomicUsize,
+        generations: [AtomicU64; 4],
         active: AtomicBool,
         cancelled: AtomicBool,
         operation: AtomicU64,
+        started_at: Mutex<Option<Instant>>,
+        cancel_elapsed_ms: AtomicU64,
         log: Mutex<std::fs::File>,
     }
 
@@ -68,59 +68,94 @@ mod probe {
         }
     }
 
-    fn intensity_steps(level: &str, viewport_height_dip: f64) -> Option<(usize, f64)> {
-        let heights = match level {
-            "soft" => 5.0,
-            "medium" => 15.0,
-            "strong" => 30.0,
-            "extreme" => 60.0,
+    fn intensity_viewports(level: &str) -> Option<u32> {
+        match level {
+            "soft" => Some(5),
+            "medium" => Some(15),
+            "strong" => Some(30),
+            "extreme" => Some(60),
             _ => return None,
-        };
-        // Provisional calibration: one wheel notch is estimated as 54 CSS px
-        // (three system lines at 18 px). Owner calibration is still required.
-        let steps = ((heights * viewport_height_dip) / 54.0).ceil() as usize;
-        Some((steps.clamp(1, MAX_WHEEL_INPUTS), heights))
+        }
     }
 
-    fn send_one_wheel(view: &Webview<tauri::Wry>) -> Result<&'static str, String> {
+    fn fixed_scroll_script(delta_css: u32) -> Option<String> {
+        if delta_css == 0 || f64::from(delta_css) > MAX_STEP_CSS {
+            return None;
+        }
+        Some(format!(
+            "(()=>{{window.scrollBy(0,{delta_css});return window.scrollY}})()"
+        ))
+    }
+
+    fn evaluate_number(view: &Webview<tauri::Wry>, script: String) -> Result<f64, String> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        view.with_webview(move |platform| unsafe {
-            let controller: ICoreWebView2Controller = platform.controller();
-            let composition: Result<ICoreWebView2CompositionController, _> = controller.cast();
-            let result = composition
-                .map_err(|_| {
-                    "windowed Wry controller does not expose ICoreWebView2CompositionController"
-                        .to_owned()
-                })
-                .and_then(|composition| {
-                    let mut bounds = windows::Win32::Foundation::RECT::default();
-                    controller.Bounds(&mut bounds).map_err(|e| e.to_string())?;
-                    let point = POINT {
-                        x: (bounds.right - bounds.left) / 2,
-                        y: (bounds.bottom - bounds.top) / 2,
-                    };
-                    composition
-                        .SendMouseInput(
-                            COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL,
-                            COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS(0),
-                            (-120i32) as u32,
-                            point,
-                        )
-                        .map_err(|e| e.to_string())?;
-                    Ok("ICoreWebView2CompositionController.SendMouseInput")
-                });
-            let _ = tx.send(result);
+        view.eval_with_callback(script, move |value| {
+            let _ = tx.send(value);
         })
         .map_err(|e| e.to_string())?;
-        Ok(rx
+        let raw = rx
             .recv_timeout(Duration::from_secs(1))
-            .map_err(|_| "native input dispatch did not complete within one second".to_owned())?
-            .map_err(|e| e)?)
+            .map_err(|_| "script result callback timed out after one second".to_owned())?;
+        let number = raw
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| "script result was not a JSON number".to_owned())?;
+        if !number.is_finite() || number < 0.0 || number > MAX_VIEWPORT_CSS * 1_000.0 {
+            return Err("script result was outside numeric bounds".to_owned());
+        }
+        Ok(number)
     }
 
     fn cancel(state: &ProbeState, why: &str) {
+        if !state.active.load(Ordering::SeqCst) {
+            return;
+        }
         state.cancelled.store(true, Ordering::SeqCst);
-        log(state, &format!("cancel_requested reason={why}"));
+        let elapsed_ms = state
+            .started_at
+            .lock()
+            .ok()
+            .and_then(|started| {
+                started
+                    .as_ref()
+                    .map(|instant| instant.elapsed().as_millis())
+            })
+            .unwrap_or(0) as u64;
+        state.cancel_elapsed_ms.store(elapsed_ms, Ordering::SeqCst);
+        log(
+            state,
+            &format!("cancel_requested reason={why} elapsed_ms={elapsed_ms}"),
+        );
+    }
+
+    fn close_target(state: &ProbeState, index: usize) {
+        if index >= 4 {
+            return;
+        }
+        if state.active_target.load(Ordering::SeqCst) == index {
+            cancel(state, "target-view-closed");
+        }
+        let view = state
+            .views
+            .lock()
+            .ok()
+            .and_then(|mut views| views.get_mut(index).and_then(Option::take));
+        match view {
+            Some(view) => match view.close() {
+                Ok(()) => log(state, &format!("target_view_closed column={}", index + 1)),
+                Err(error) => log(
+                    state,
+                    &format!(
+                        "target_view_close_failure column={} error={error}",
+                        index + 1
+                    ),
+                ),
+            },
+            None => log(
+                state,
+                &format!("target_view_already_closed column={}", index + 1),
+            ),
+        }
     }
 
     fn start_rewind(state: Arc<ProbeState>, index: usize, level: &str) {
@@ -136,14 +171,22 @@ mod probe {
             log(&state, "reject reason=rewind-already-active");
             return;
         }
+        let Some(viewports) = intensity_viewports(level) else {
+            state.active.store(false, Ordering::SeqCst);
+            log(&state, "reject reason=invalid-intensity");
+            return;
+        };
         state.cancelled.store(false, Ordering::SeqCst);
+        state.cancel_elapsed_ms.store(u64::MAX, Ordering::SeqCst);
         state.selected.store(index, Ordering::SeqCst);
+        state.active_target.store(index, Ordering::SeqCst);
         let operation = state.operation.fetch_add(1, Ordering::SeqCst) + 1;
+        let generation = state.generations[index].load(Ordering::SeqCst);
         let view = match state
             .views
             .lock()
             .ok()
-            .and_then(|views| views.get(index).cloned())
+            .and_then(|views| views.get(index).and_then(Option::as_ref).cloned())
         {
             Some(view) => view,
             None => {
@@ -154,30 +197,121 @@ mod probe {
         };
         let state_for_worker = state.clone();
         let level = level.to_owned();
-        let (steps, height_count) = intensity_steps(&level, 760.0).expect("menu levels are fixed");
-        let _ = thread::Builder::new().name("f6-1-rewind-fixture".into()).spawn(move || {
-            let started = Instant::now();
-            let mut sent = 0usize;
-            log(&state_for_worker, &format!("start op={operation} target={} level={level} provisional_viewports={height_count} inputs={steps}", index + 1));
-            for batch_start in (0..steps).step_by(BATCH_SIZE) {
-                if state_for_worker.cancelled.load(Ordering::SeqCst) || started.elapsed() >= MAX_DURATION {
-                    break;
-                }
-                let end = (batch_start + BATCH_SIZE).min(steps);
-                for _ in batch_start..end {
-                    if state_for_worker.cancelled.load(Ordering::SeqCst) || started.elapsed() >= MAX_DURATION { break; }
-                    match send_one_wheel(&view) {
-                        Ok(path) => { sent += 1; if sent == 1 { log(&state_for_worker, &format!("input_path={path}")); } }
-                        Err(error) => { log(&state_for_worker, &format!("dispatch_failure op={operation} error={error}")); state_for_worker.cancelled.store(true, Ordering::SeqCst); break; }
+        if let Ok(mut started) = state.started_at.lock() {
+            *started = Some(Instant::now());
+        }
+        let worker_result = thread::Builder::new()
+            .name("f6-1-document-scroll".into())
+            .spawn(move || {
+                let started = Instant::now();
+                let mut calls = 0u32;
+                let mut total_moved = 0.0f64;
+                let mut dispatch_total = Duration::ZERO;
+                let mut outcome = "complete";
+                log(
+                    &state_for_worker,
+                    &format!(
+                        "start op={operation} target={} level={level} viewport_count={viewports} generation={generation}",
+                        index + 1
+                    ),
+                );
+                let result = (|| -> Result<(), String> {
+                    let viewport = evaluate_number(&view, "window.innerHeight".to_owned())?;
+                    if !(1.0..=MAX_VIEWPORT_CSS).contains(&viewport) {
+                        return Err("viewport height outside allowed range".to_owned());
                     }
+                    let initial_y = evaluate_number(&view, "window.scrollY".to_owned())?;
+                    let target_distance = viewport * f64::from(viewports);
+                    if target_distance > MAX_VIEWPORT_CSS * f64::from(MAX_SCROLL_CALLS) {
+                        return Err("total scroll distance outside allowed range".to_owned());
+                    }
+                    log(
+                        &state_for_worker,
+                        &format!(
+                            "metrics op={operation} viewport_css={viewport:.1} initial_y={initial_y:.1} requested_distance_css={target_distance:.1}"
+                        ),
+                    );
+                    let mut last_y = initial_y;
+                    while total_moved + 0.5 < target_distance && calls < MAX_SCROLL_CALLS {
+                        if state_for_worker.cancelled.load(Ordering::SeqCst) {
+                            outcome = "cancelled";
+                            break;
+                        }
+                        if started.elapsed() >= MAX_DURATION {
+                            outcome = "duration_limit";
+                            break;
+                        }
+                        if state_for_worker.generations[index].load(Ordering::SeqCst) != generation {
+                            outcome = "navigation_generation_changed";
+                            break;
+                        }
+                        let requested = (target_distance - total_moved)
+                            .min(viewport)
+                            .min(MAX_STEP_CSS)
+                            .max(1.0);
+                        let script = fixed_scroll_script(requested as u32)
+                            .ok_or_else(|| "scroll step outside allowed range".to_owned())?;
+                        let dispatch_started = Instant::now();
+                        let after_y = evaluate_number(&view, script)?;
+                        let dispatch_elapsed = dispatch_started.elapsed();
+                        dispatch_total += dispatch_elapsed;
+                        if state_for_worker.generations[index].load(Ordering::SeqCst) != generation {
+                            outcome = "navigation_generation_changed";
+                            break;
+                        }
+                        let moved = after_y - last_y;
+                        if !moved.is_finite() || moved < -0.5 || moved > requested + 2.0 {
+                            return Err("scroll delta outside validated bounds".to_owned());
+                        }
+                        let moved = moved.max(0.0);
+                        total_moved += moved;
+                        calls += 1;
+                        last_y = after_y;
+                        log(
+                            &state_for_worker,
+                            &format!(
+                                "step op={operation} call={calls} requested_css={requested:.1} moved_css={moved:.1} y_css={after_y:.1} dispatch_ms={:.2} elapsed_ms={}",
+                                dispatch_elapsed.as_secs_f64() * 1000.0,
+                                started.elapsed().as_millis()
+                            ),
+                        );
+                        if moved < requested - 1.0 {
+                            outcome = "end_of_content";
+                            break;
+                        }
+                        if total_moved + 0.5 < target_distance {
+                            thread::sleep(LOADING_PAUSE);
+                        }
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    outcome = "script_or_result_error";
+                    log(&state_for_worker, &format!("error op={operation} message={error}"));
                 }
-                if end < steps && !state_for_worker.cancelled.load(Ordering::SeqCst) {
-                    thread::sleep(Duration::from_millis(160));
-                }
-            }
-            log(&state_for_worker, &format!("finish op={operation} target={} sent={sent} elapsed_ms={} cancelled={}", index + 1, started.elapsed().as_millis(), state_for_worker.cancelled.load(Ordering::SeqCst)));
-            state_for_worker.active.store(false, Ordering::SeqCst);
-        });
+                let cancel_elapsed = state_for_worker.cancel_elapsed_ms.load(Ordering::SeqCst);
+                let cancel_latency = if cancel_elapsed == u64::MAX {
+                    "not_cancelled".to_owned()
+                } else {
+                    format!("{}", started.elapsed().as_millis().saturating_sub(cancel_elapsed as u128))
+                };
+                log(
+                    &state_for_worker,
+                    &format!(
+                        "finish op={operation} target={} outcome={outcome} calls={calls} total_moved_css={total_moved:.1} dispatch_total_ms={:.2} elapsed_ms={} cancel_latency_ms={cancel_latency}",
+                        index + 1,
+                        dispatch_total.as_secs_f64() * 1000.0,
+                        started.elapsed().as_millis()
+                    ),
+                );
+                state_for_worker.active_target.store(4, Ordering::SeqCst);
+                state_for_worker.active.store(false, Ordering::SeqCst);
+            });
+        if let Err(error) = worker_result {
+            state.active_target.store(4, Ordering::SeqCst);
+            state.active.store(false, Ordering::SeqCst);
+            log(&state, &format!("worker_start_failure error={error}"));
+        }
     }
 
     fn make_fixture(
@@ -189,10 +323,12 @@ mod probe {
         w: f64,
         h: f64,
         state: Arc<Mutex<Vec<String>>>,
+        probe: Arc<ProbeState>,
     ) -> tauri::Result<Webview<tauri::Wry>> {
         let profile = root.join(format!("view-{}", index + 1));
         fs::create_dir_all(&profile).map_err(tauri::Error::Io)?;
         let ready_state = state.clone();
+        let navigation_state = probe.clone();
         let builder = WebviewBuilder::new(
             format!("fixture-{}", index + 1),
             WebviewUrl::App(format!("rewind_fixture.html?view={}", index + 1).into()),
@@ -200,7 +336,18 @@ mod probe {
         .use_https_scheme(true)
         .data_directory(profile)
         .devtools(false)
-        .on_navigation(|url| {
+        .on_navigation(move |url| {
+            let generation = navigation_state.generations[index].fetch_add(1, Ordering::SeqCst) + 1;
+            if navigation_state.active_target.load(Ordering::SeqCst) == index {
+                cancel(&navigation_state, "navigation-started");
+            }
+            log(
+                &navigation_state,
+                &format!(
+                    "navigation_started column={} generation={generation}",
+                    index + 1
+                ),
+            );
             url.scheme() == "https"
                 && url.host_str() == Some("tauri.localhost")
                 && url.path() == "/rewind_fixture.html"
@@ -229,9 +376,13 @@ mod probe {
             root: root.clone(),
             views: Mutex::new(Vec::new()),
             selected: AtomicUsize::new(0),
+            active_target: AtomicUsize::new(4),
+            generations: std::array::from_fn(|_| AtomicU64::new(0)),
             active: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
             operation: AtomicU64::new(0),
+            started_at: Mutex::new(None),
+            cancel_elapsed_ms: AtomicU64::new(u64::MAX),
             log: Mutex::new(log_file),
         });
         let setup_state = state.clone();
@@ -261,6 +412,7 @@ mod probe {
                         w,
                         h,
                         titles_for_setup.clone(),
+                        setup_state.clone(),
                     )?;
                     view_storage.push(view);
                 }
@@ -297,15 +449,30 @@ mod probe {
                 let separator = PredefinedMenuItem::separator(app)?;
                 let cancel_item =
                     MenuItem::with_id(app, "cancel-rewind", "Cancel Rewind", true, None::<&str>)?;
-                let menu =
-                    Menu::with_items(app, &[&target_menu, &rewind_menu, &separator, &cancel_item])?;
+                let close_item = MenuItem::with_id(
+                    app,
+                    "close-target",
+                    "Close selected fixture view",
+                    true,
+                    None::<&str>,
+                )?;
+                let menu = Menu::with_items(
+                    app,
+                    &[
+                        &target_menu,
+                        &rewind_menu,
+                        &separator,
+                        &cancel_item,
+                        &close_item,
+                    ],
+                )?;
                 window.set_menu(menu)?;
                 let _ = window.set_size(tauri::Size::Logical(LogicalSize::new(1440.0, 900.0)));
                 setup_state
                     .views
                     .lock()
                     .map_err(|_| std::io::Error::other("view list unavailable"))?
-                    .extend(view_storage.drain(..));
+                    .extend(view_storage.drain(..).map(Some));
                 setup_state.selected.store(0, Ordering::SeqCst);
                 log(
                     &setup_state,
@@ -337,6 +504,8 @@ mod probe {
                         );
                     } else if id == "cancel-rewind" {
                         cancel(&menu_state, "native-menu-cancel");
+                    } else if id == "close-target" {
+                        close_target(&menu_state, menu_state.selected.load(Ordering::SeqCst));
                     }
                     let _ = app;
                 }
@@ -379,21 +548,25 @@ mod probe {
 
     #[cfg(test)]
     mod tests {
-        use super::intensity_steps;
+        use super::{fixed_scroll_script, intensity_viewports};
 
         #[test]
-        fn provisional_levels_map_to_bounded_viewport_distances() {
-            let height = 760.0;
-            assert_eq!(intensity_steps("soft", height), Some((71, 5.0)));
-            assert_eq!(intensity_steps("medium", height), Some((212, 15.0)));
-            assert_eq!(intensity_steps("strong", height), Some((423, 30.0)));
-            assert_eq!(intensity_steps("extreme", height), Some((845, 60.0)));
-            assert_eq!(intensity_steps("unknown", height), None);
+        fn intensity_levels_are_fixed_bounded_and_distinct() {
+            assert_eq!(intensity_viewports("soft"), Some(5));
+            assert_eq!(intensity_viewports("medium"), Some(15));
+            assert_eq!(intensity_viewports("strong"), Some(30));
+            assert_eq!(intensity_viewports("extreme"), Some(60));
+            assert_eq!(intensity_viewports("unknown"), None);
         }
 
         #[test]
-        fn excessive_viewport_estimate_is_capped() {
-            assert_eq!(intensity_steps("extreme", 10_000.0), Some((900, 60.0)));
+        fn generated_script_contains_only_a_bounded_number_and_root_scroll_api() {
+            assert_eq!(
+                fixed_scroll_script(720).as_deref(),
+                Some("(()=>{window.scrollBy(0,720);return window.scrollY})()")
+            );
+            assert!(fixed_scroll_script(0).is_none());
+            assert!(fixed_scroll_script(4097).is_none());
         }
     }
 }

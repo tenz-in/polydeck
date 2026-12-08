@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F4.2B source implementation review gate active 2026-12-07
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.1B synthetic feasibility complete, external-page security review pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -190,9 +190,9 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Use a bounded rapid downward-scroll action to let the website reveal older feed content when its own dynamic loading permits it.
 - Keep a clear cancel/stop action and prefer native user-input mechanisms.
 - Do not identify posts, inspect/extract feed content, store reading state, or claim exact recovery to a historic post. Do not add read/unread tracking.
-- Conduct a separate technical and provider-policy review before implementation. Any input-routing mechanism must preserve normal website scrolling and must not use page script injection, scraping, APIs, or security bypasses.
+- Conduct a separate technical and security review before implementation. The F6.1B proposal uses only a fixed, bounded root-document scroll function; it is synthetic-fixture-only until external-page execution is explicitly approved. No scraping, APIs, persistent scripts, arbitrary code, or security bypasses.
 
-**Status:** F6.1 is complete with a **NO-GO recommendation for F6.2 on the current Tauri/Wry windowed controller path**. The isolated native prototype ran four local synthetic WebViews and showed its native menus, but runtime interface negotiation failed: Wry's ordinary WebView2 controller could not be cast to `ICoreWebView2CompositionController`, so the first input attempt sent zero scroll events. Static/dynamic/nested scrolling, cancellation during execution, responsiveness and resource behavior therefore remain unverified. Do not integrate Feed Rewind in production. Any further work would first require owner authorization for a focused architecture test of a supported host-owned input route or WebView2 composition hosting. Modifier-wheel navigation is a separate backlog enhancement to reconsider near the end of Windows development; it is not coupled to F6. See the [F6.1 feasibility report](evidence/f6/F6_1_FEED_REWIND_FEASIBILITY.md) and [runtime trace](evidence/f6/F6_1_RUNTIME_TRACE.jsonl).
+**F6.1 result:** NO-GO for the tested native CompositionController input path; the Wry windowed controller did not expose `ICoreWebView2CompositionController`, and no input was sent. **F6.1B result:** the separate isolated Windows harness demonstrated bounded root-document `window.scrollBy()` calls in four native synthetic views, dynamic fixture loading, end-of-content behavior, and cancellation on explicit cancel, same-URL reload, and target close. The recommendation is **CONDITIONAL GO for a separate security review and owner decision only**. The fixed function is not approved for external pages; no production code/dependencies changed and F6.2 remains unauthorized. Nested scrollers, focus assertion, active-operation shutdown, process-family attribution, and CPU/memory profiles remain pending or unsupported as detailed in the [F6.1B report](evidence/f6/F6_1B_DOCUMENT_SCROLLING_FEASIBILITY.md). Modifier-wheel navigation remains separate and unimplemented. See also the [F6.1 report](evidence/f6/F6_1_FEED_REWIND_FEASIBILITY.md), [historical F6.1 trace](evidence/f6/F6_1_RUNTIME_TRACE.jsonl), and [F6.1B trace](evidence/f6/F6_1B_RUNTIME_TRACE.txt).
 
 ## F7 — Windows distribution and release readiness
 

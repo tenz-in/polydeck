@@ -5,6 +5,8 @@
   document.getElementById("kind").textContent = `VIEW ${view} — ${kind}`;
   const feed = document.getElementById("feed");
   const nested = view === 3;
+  document.body.classList.toggle("nested-fixture", nested);
+  document.getElementById("reload").addEventListener("click", () => location.reload());
   const append = (number, parent = feed) => {
     const item = document.createElement("article");
     item.className = "post";
@@ -19,7 +21,8 @@
     nestedBox.setAttribute("aria-label", "Nested synthetic scrolling area");
     feed.append(nestedBox);
   }
-  for (let n = 1; n <= (view === 2 ? 28 : 160); n++) append(n, nestedBox || feed);
+  const initialCount = view === 1 ? 80 : view === 2 ? 28 : 160;
+  for (let n = 1; n <= initialCount; n++) append(n, nestedBox || feed);
 
   let appended = 28;
   let scrollEvents = 0;

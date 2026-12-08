@@ -1,0 +1,207 @@
+navigation_started column=1 generation=1
+navigation_started column=2 generation=1
+navigation_started column=3 generation=1
+ready window=f6-1-rewind views=4 isolated_root=<disposable-root>
+navigation_started column=4 generation=1
+fixture_title_events=4 elapsed_ms=250
+start op=1 target=1 level=soft viewport_count=5 generation=1
+metrics op=1 viewport_css=426.0 initial_y=0.0 requested_distance_css=2130.0
+step op=1 call=1 requested_css=426.0 moved_css=426.0 y_css=426.0 dispatch_ms=1.26 elapsed_ms=4
+fixture_title_events=1 elapsed_ms=69360
+step op=1 call=2 requested_css=426.0 moved_css=426.0 y_css=852.0 dispatch_ms=1.04 elapsed_ms=186
+fixture_title_events=1 elapsed_ms=69611
+step op=1 call=3 requested_css=426.0 moved_css=426.0 y_css=1278.0 dispatch_ms=1.02 elapsed_ms=369
+fixture_title_events=1 elapsed_ms=69861
+step op=1 call=4 requested_css=426.0 moved_css=426.0 y_css=1704.0 dispatch_ms=2.50 elapsed_ms=552
+step op=1 call=5 requested_css=426.0 moved_css=426.0 y_css=2130.0 dispatch_ms=1.31 elapsed_ms=733
+finish op=1 target=1 outcome=complete calls=5 total_moved_css=2130.0 dispatch_total_ms=7.13 elapsed_ms=733 cancel_latency_ms=not_cancelled
+fixture_title_events=2 elapsed_ms=70111
+target_selected=1
+start op=2 target=1 level=soft viewport_count=5 generation=1
+metrics op=2 viewport_css=426.0 initial_y=2130.0 requested_distance_css=2130.0
+step op=2 call=1 requested_css=426.0 moved_css=426.0 y_css=2556.0 dispatch_ms=0.67 elapsed_ms=2
+fixture_title_events=1 elapsed_ms=104419
+step op=2 call=2 requested_css=426.0 moved_css=426.0 y_css=2982.0 dispatch_ms=1.01 elapsed_ms=183
+fixture_title_events=1 elapsed_ms=104670
+step op=2 call=3 requested_css=426.0 moved_css=426.0 y_css=3408.0 dispatch_ms=1.15 elapsed_ms=365
+step op=2 call=4 requested_css=426.0 moved_css=426.0 y_css=3834.0 dispatch_ms=1.71 elapsed_ms=547
+fixture_title_events=2 elapsed_ms=104920
+step op=2 call=5 requested_css=426.0 moved_css=426.0 y_css=4260.0 dispatch_ms=0.63 elapsed_ms=729
+finish op=2 target=1 outcome=complete calls=5 total_moved_css=2130.0 dispatch_total_ms=5.17 elapsed_ms=729 cancel_latency_ms=not_cancelled
+fixture_title_events=1 elapsed_ms=105171
+target_selected=2
+start op=3 target=2 level=medium viewport_count=15 generation=1
+metrics op=3 viewport_css=426.0 initial_y=0.0 requested_distance_css=6390.0
+step op=3 call=1 requested_css=426.0 moved_css=426.0 y_css=426.0 dispatch_ms=0.84 elapsed_ms=2
+step op=3 call=2 requested_css=426.0 moved_css=426.0 y_css=852.0 dispatch_ms=7.72 elapsed_ms=191
+fixture_title_events=2 elapsed_ms=265448
+step op=3 call=3 requested_css=426.0 moved_css=426.0 y_css=1278.0 dispatch_ms=1.11 elapsed_ms=372
+fixture_title_events=1 elapsed_ms=265698
+step op=3 call=4 requested_css=426.0 moved_css=426.0 y_css=1704.0 dispatch_ms=1.31 elapsed_ms=554
+fixture_title_events=1 elapsed_ms=265949
+step op=3 call=5 requested_css=426.0 moved_css=426.0 y_css=2130.0 dispatch_ms=6.26 elapsed_ms=741
+step op=3 call=6 requested_css=426.0 moved_css=426.0 y_css=2556.0 dispatch_ms=1.05 elapsed_ms=923
+fixture_title_events=2 elapsed_ms=266199
+step op=3 call=7 requested_css=426.0 moved_css=426.0 y_css=2982.0 dispatch_ms=1.30 elapsed_ms=1105
+fixture_title_events=1 elapsed_ms=266449
+step op=3 call=8 requested_css=426.0 moved_css=426.0 y_css=3408.0 dispatch_ms=5.53 elapsed_ms=1291
+step op=3 call=9 requested_css=426.0 moved_css=426.0 y_css=3834.0 dispatch_ms=1.20 elapsed_ms=1472
+fixture_title_events=2 elapsed_ms=266700
+step op=3 call=10 requested_css=426.0 moved_css=426.0 y_css=4260.0 dispatch_ms=0.94 elapsed_ms=1654
+fixture_title_events=1 elapsed_ms=266950
+step op=3 call=11 requested_css=426.0 moved_css=426.0 y_css=4686.0 dispatch_ms=0.85 elapsed_ms=1835
+fixture_title_events=1 elapsed_ms=267200
+step op=3 call=12 requested_css=426.0 moved_css=426.0 y_css=5112.0 dispatch_ms=1.30 elapsed_ms=2016
+step op=3 call=13 requested_css=426.0 moved_css=426.0 y_css=5538.0 dispatch_ms=0.70 elapsed_ms=2197
+fixture_title_events=2 elapsed_ms=267451
+step op=3 call=14 requested_css=426.0 moved_css=426.0 y_css=5964.0 dispatch_ms=5.18 elapsed_ms=2383
+fixture_title_events=1 elapsed_ms=267701
+step op=3 call=15 requested_css=426.0 moved_css=426.0 y_css=6390.0 dispatch_ms=0.75 elapsed_ms=2564
+finish op=3 target=2 outcome=complete calls=15 total_moved_css=6390.0 dispatch_total_ms=36.04 elapsed_ms=2564 cancel_latency_ms=not_cancelled
+fixture_title_events=1 elapsed_ms=267952
+target_selected=3
+start op=4 target=3 level=strong viewport_count=30 generation=1
+metrics op=4 viewport_css=426.0 initial_y=0.0 requested_distance_css=12780.0
+step op=4 call=1 requested_css=426.0 moved_css=0.0 y_css=0.0 dispatch_ms=0.56 elapsed_ms=3
+finish op=4 target=3 outcome=end_of_content calls=1 total_moved_css=0.0 dispatch_total_ms=0.56 elapsed_ms=3 cancel_latency_ms=not_cancelled
+target_selected=2
+start op=5 target=2 level=extreme viewport_count=60 generation=1
+metrics op=5 viewport_css=426.0 initial_y=6390.0 requested_distance_css=25560.0
+step op=5 call=1 requested_css=426.0 moved_css=426.0 y_css=6816.0 dispatch_ms=1.08 elapsed_ms=3
+fixture_title_events=1 elapsed_ms=360862
+step op=5 call=2 requested_css=426.0 moved_css=426.0 y_css=7242.0 dispatch_ms=1.62 elapsed_ms=185
+fixture_title_events=1 elapsed_ms=361112
+step op=5 call=3 requested_css=426.0 moved_css=426.0 y_css=7668.0 dispatch_ms=1.19 elapsed_ms=367
+step op=5 call=4 requested_css=426.0 moved_css=426.0 y_css=8094.0 dispatch_ms=0.89 elapsed_ms=548
+fixture_title_events=2 elapsed_ms=361362
+step op=5 call=5 requested_css=426.0 moved_css=426.0 y_css=8520.0 dispatch_ms=0.92 elapsed_ms=730
+fixture_title_events=1 elapsed_ms=361613
+step op=5 call=6 requested_css=426.0 moved_css=426.0 y_css=8946.0 dispatch_ms=1.09 elapsed_ms=911
+fixture_title_events=1 elapsed_ms=361863
+step op=5 call=7 requested_css=426.0 moved_css=426.0 y_css=9372.0 dispatch_ms=1.52 elapsed_ms=1093
+cancel_requested reason=native-menu-cancel elapsed_ms=1171
+finish op=5 target=2 outcome=cancelled calls=7 total_moved_css=2982.0 dispatch_total_ms=8.31 elapsed_ms=1274 cancel_latency_ms=103
+fixture_title_events=1 elapsed_ms=362114
+target_selected=1
+start op=6 target=1 level=extreme viewport_count=60 generation=1
+metrics op=6 viewport_css=426.0 initial_y=4260.0 requested_distance_css=25560.0
+step op=6 call=1 requested_css=426.0 moved_css=426.0 y_css=4686.0 dispatch_ms=1.00 elapsed_ms=4
+step op=6 call=2 requested_css=426.0 moved_css=426.0 y_css=5112.0 dispatch_ms=1.50 elapsed_ms=186
+fixture_title_events=2 elapsed_ms=380895
+step op=6 call=3 requested_css=426.0 moved_css=426.0 y_css=5538.0 dispatch_ms=1.07 elapsed_ms=367
+fixture_title_events=1 elapsed_ms=381145
+step op=6 call=4 requested_css=426.0 moved_css=426.0 y_css=5964.0 dispatch_ms=1.35 elapsed_ms=549
+fixture_title_events=1 elapsed_ms=381395
+step op=6 call=5 requested_css=426.0 moved_css=426.0 y_css=6390.0 dispatch_ms=31.04 elapsed_ms=760
+step op=6 call=6 requested_css=426.0 moved_css=426.0 y_css=6816.0 dispatch_ms=0.65 elapsed_ms=941
+fixture_title_events=2 elapsed_ms=381646
+step op=6 call=7 requested_css=426.0 moved_css=426.0 y_css=7242.0 dispatch_ms=1.26 elapsed_ms=1123
+fixture_title_events=1 elapsed_ms=381896
+step op=6 call=8 requested_css=426.0 moved_css=426.0 y_css=7668.0 dispatch_ms=1.05 elapsed_ms=1304
+fixture_title_events=1 elapsed_ms=382146
+step op=6 call=9 requested_css=426.0 moved_css=426.0 y_css=8094.0 dispatch_ms=0.88 elapsed_ms=1485
+step op=6 call=10 requested_css=426.0 moved_css=426.0 y_css=8520.0 dispatch_ms=1.25 elapsed_ms=1667
+fixture_title_events=2 elapsed_ms=382397
+step op=6 call=11 requested_css=426.0 moved_css=426.0 y_css=8946.0 dispatch_ms=1.79 elapsed_ms=1849
+fixture_title_events=1 elapsed_ms=382647
+step op=6 call=12 requested_css=426.0 moved_css=426.0 y_css=9372.0 dispatch_ms=1.26 elapsed_ms=2031
+fixture_title_events=1 elapsed_ms=382898
+step op=6 call=13 requested_css=426.0 moved_css=426.0 y_css=9798.0 dispatch_ms=1.18 elapsed_ms=2213
+step op=6 call=14 requested_css=426.0 moved_css=426.0 y_css=10224.0 dispatch_ms=0.71 elapsed_ms=2394
+fixture_title_events=2 elapsed_ms=383148
+step op=6 call=15 requested_css=426.0 moved_css=426.0 y_css=10650.0 dispatch_ms=0.58 elapsed_ms=2574
+fixture_title_events=1 elapsed_ms=383399
+step op=6 call=16 requested_css=426.0 moved_css=426.0 y_css=11076.0 dispatch_ms=1.19 elapsed_ms=2756
+step op=6 call=17 requested_css=426.0 moved_css=426.0 y_css=11502.0 dispatch_ms=0.64 elapsed_ms=2937
+fixture_title_events=2 elapsed_ms=383649
+step op=6 call=18 requested_css=426.0 moved_css=426.0 y_css=11928.0 dispatch_ms=1.25 elapsed_ms=3119
+fixture_title_events=1 elapsed_ms=383899
+step op=6 call=19 requested_css=426.0 moved_css=426.0 y_css=12354.0 dispatch_ms=1.28 elapsed_ms=3301
+fixture_title_events=1 elapsed_ms=384149
+step op=6 call=20 requested_css=426.0 moved_css=426.0 y_css=12780.0 dispatch_ms=2.06 elapsed_ms=3483
+step op=6 call=21 requested_css=426.0 moved_css=426.0 y_css=13206.0 dispatch_ms=1.05 elapsed_ms=3665
+fixture_title_events=2 elapsed_ms=384399
+step op=6 call=22 requested_css=426.0 moved_css=426.0 y_css=13632.0 dispatch_ms=1.70 elapsed_ms=3847
+fixture_title_events=1 elapsed_ms=384649
+step op=6 call=23 requested_css=426.0 moved_css=426.0 y_css=14058.0 dispatch_ms=0.82 elapsed_ms=4028
+step op=6 call=24 requested_css=426.0 moved_css=426.0 y_css=14484.0 dispatch_ms=0.70 elapsed_ms=4209
+fixture_title_events=2 elapsed_ms=384900
+step op=6 call=25 requested_css=426.0 moved_css=426.0 y_css=14910.0 dispatch_ms=1.01 elapsed_ms=4390
+fixture_title_events=1 elapsed_ms=385150
+step op=6 call=26 requested_css=426.0 moved_css=426.0 y_css=15336.0 dispatch_ms=0.82 elapsed_ms=4571
+fixture_title_events=1 elapsed_ms=385401
+step op=6 call=27 requested_css=426.0 moved_css=426.0 y_css=15762.0 dispatch_ms=1.86 elapsed_ms=4753
+step op=6 call=28 requested_css=426.0 moved_css=426.0 y_css=16188.0 dispatch_ms=1.03 elapsed_ms=4935
+fixture_title_events=2 elapsed_ms=385651
+step op=6 call=29 requested_css=426.0 moved_css=426.0 y_css=16614.0 dispatch_ms=1.30 elapsed_ms=5117
+fixture_title_events=1 elapsed_ms=385901
+step op=6 call=30 requested_css=426.0 moved_css=426.0 y_css=17040.0 dispatch_ms=1.41 elapsed_ms=5298
+fixture_title_events=1 elapsed_ms=386151
+step op=6 call=31 requested_css=426.0 moved_css=426.0 y_css=17466.0 dispatch_ms=1.37 elapsed_ms=5480
+step op=6 call=32 requested_css=426.0 moved_css=426.0 y_css=17892.0 dispatch_ms=0.70 elapsed_ms=5661
+fixture_title_events=2 elapsed_ms=386402
+step op=6 call=33 requested_css=426.0 moved_css=426.0 y_css=18318.0 dispatch_ms=1.56 elapsed_ms=5844
+fixture_title_events=1 elapsed_ms=386652
+step op=6 call=34 requested_css=426.0 moved_css=426.0 y_css=18744.0 dispatch_ms=0.66 elapsed_ms=6025
+step op=6 call=35 requested_css=426.0 moved_css=426.0 y_css=19170.0 dispatch_ms=0.99 elapsed_ms=6207
+fixture_title_events=2 elapsed_ms=386903
+step op=6 call=36 requested_css=426.0 moved_css=426.0 y_css=19596.0 dispatch_ms=0.98 elapsed_ms=6388
+fixture_title_events=1 elapsed_ms=387153
+step op=6 call=37 requested_css=426.0 moved_css=426.0 y_css=20022.0 dispatch_ms=0.96 elapsed_ms=6569
+fixture_title_events=1 elapsed_ms=387404
+step op=6 call=38 requested_css=426.0 moved_css=426.0 y_css=20448.0 dispatch_ms=1.56 elapsed_ms=6751
+step op=6 call=39 requested_css=426.0 moved_css=426.0 y_css=20874.0 dispatch_ms=1.73 elapsed_ms=6933
+fixture_title_events=2 elapsed_ms=387654
+step op=6 call=40 requested_css=426.0 moved_css=426.0 y_css=21300.0 dispatch_ms=1.13 elapsed_ms=7115
+fixture_title_events=1 elapsed_ms=387904
+step op=6 call=41 requested_css=426.0 moved_css=426.0 y_css=21726.0 dispatch_ms=0.86 elapsed_ms=7296
+fixture_title_events=1 elapsed_ms=388155
+step op=6 call=42 requested_css=426.0 moved_css=426.0 y_css=22152.0 dispatch_ms=0.74 elapsed_ms=7477
+step op=6 call=43 requested_css=426.0 moved_css=426.0 y_css=22578.0 dispatch_ms=0.66 elapsed_ms=7658
+fixture_title_events=2 elapsed_ms=388405
+step op=6 call=44 requested_css=426.0 moved_css=316.0 y_css=22894.0 dispatch_ms=1.31 elapsed_ms=7840
+finish op=6 target=1 outcome=end_of_content calls=44 total_moved_css=18634.0 dispatch_total_ms=79.89 elapsed_ms=7840 cancel_latency_ms=not_cancelled
+fixture_title_events=1 elapsed_ms=388656
+fixture_title_events=4 elapsed_ms=414951
+fixture_title_events=6 elapsed_ms=415201
+target_selected=2
+start op=7 target=2 level=extreme viewport_count=60 generation=1
+metrics op=7 viewport_css=426.0 initial_y=0.0 requested_distance_css=25560.0
+step op=7 call=1 requested_css=426.0 moved_css=426.0 y_css=426.0 dispatch_ms=0.56 elapsed_ms=4
+fixture_title_events=1 elapsed_ms=435489
+step op=7 call=2 requested_css=426.0 moved_css=426.0 y_css=852.0 dispatch_ms=1.56 elapsed_ms=186
+fixture_title_events=1 elapsed_ms=435739
+step op=7 call=3 requested_css=426.0 moved_css=426.0 y_css=1278.0 dispatch_ms=1.12 elapsed_ms=368
+fixture_title_events=1 elapsed_ms=435989
+step op=7 call=4 requested_css=426.0 moved_css=426.0 y_css=1704.0 dispatch_ms=1.46 elapsed_ms=550
+step op=7 call=5 requested_css=426.0 moved_css=426.0 y_css=2130.0 dispatch_ms=1.37 elapsed_ms=732
+fixture_title_events=2 elapsed_ms=436240
+step op=7 call=6 requested_css=426.0 moved_css=426.0 y_css=2556.0 dispatch_ms=7.92 elapsed_ms=921
+fixture_title_events=1 elapsed_ms=436490
+step op=7 call=7 requested_css=426.0 moved_css=426.0 y_css=2982.0 dispatch_ms=1.86 elapsed_ms=1103
+fixture_title_events=1 elapsed_ms=436741
+step op=7 call=8 requested_css=426.0 moved_css=426.0 y_css=3408.0 dispatch_ms=1.12 elapsed_ms=1285
+step op=7 call=9 requested_css=426.0 moved_css=426.0 y_css=3834.0 dispatch_ms=5.47 elapsed_ms=1471
+fixture_title_events=2 elapsed_ms=436991
+cancel_requested reason=navigation-started elapsed_ms=1556
+navigation_started column=2 generation=2
+finish op=7 target=2 outcome=cancelled calls=9 total_moved_css=3834.0 dispatch_total_ms=22.46 elapsed_ms=1651 cancel_latency_ms=95
+fixture_title_events=2 elapsed_ms=437241
+start op=8 target=2 level=extreme viewport_count=60 generation=2
+metrics op=8 viewport_css=426.0 initial_y=3834.0 requested_distance_css=25560.0
+step op=8 call=1 requested_css=426.0 moved_css=426.0 y_css=4260.0 dispatch_ms=0.84 elapsed_ms=4
+step op=8 call=2 requested_css=426.0 moved_css=426.0 y_css=4686.0 dispatch_ms=1.15 elapsed_ms=186
+fixture_title_events=2 elapsed_ms=451263
+step op=8 call=3 requested_css=426.0 moved_css=426.0 y_css=5112.0 dispatch_ms=3.83 elapsed_ms=370
+fixture_title_events=1 elapsed_ms=451514
+step op=8 call=4 requested_css=426.0 moved_css=426.0 y_css=5538.0 dispatch_ms=1.06 elapsed_ms=552
+fixture_title_events=1 elapsed_ms=451764
+step op=8 call=5 requested_css=426.0 moved_css=426.0 y_css=5964.0 dispatch_ms=7.56 elapsed_ms=740
+step op=8 call=6 requested_css=426.0 moved_css=426.0 y_css=6390.0 dispatch_ms=1.44 elapsed_ms=921
+fixture_title_events=2 elapsed_ms=452015
+step op=8 call=7 requested_css=426.0 moved_css=426.0 y_css=6816.0 dispatch_ms=1.08 elapsed_ms=1103
+cancel_requested reason=target-view-closed elapsed_ms=1152
+fixture_title_events=1 elapsed_ms=452265
+target_view_closed column=2
+finish op=8 target=2 outcome=cancelled calls=7 total_moved_css=2982.0 dispatch_total_ms=16.97 elapsed_ms=1283 cancel_latency_ms=131
+exit_requested=normal
