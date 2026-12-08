@@ -161,12 +161,32 @@ function showSettings() {
   const checkbox = el("input", { type: "checkbox", id: "toolbar-visible" }); checkbox.checked = layout.toolbarVisible;
   toolbar.append(checkbox, el("span", {}, "Show workspace toolbar"));
   form.append(themeLabel, theme, toolbar);
+  const filteringHeading = el("h2", {}, "Optional network blocking");
+  const filteringHelp = el("p", {}, "EasyList blocks advertising requests; EasyPrivacy blocks known tracking requests. Both are off by default. Changes apply to new requests. Use a column menu to pause blocking for that column and reload it if a site stops working.");
+  const filtering = layout.filtering || { blockAds: false, blockTrackers: false, siteExceptions: [] };
+  const adsRow = el("label", { class: "check-row", for: "block-ads" });
+  const ads = el("input", { type: "checkbox", id: "block-ads" }); ads.checked = Boolean(filtering.blockAds);
+  adsRow.append(ads, el("span", {}, "Block advertising requests"));
+  const trackersRow = el("label", { class: "check-row", for: "block-trackers" });
+  const trackers = el("input", { type: "checkbox", id: "block-trackers" }); trackers.checked = Boolean(filtering.blockTrackers);
+  trackersRow.append(trackers, el("span", {}, "Block known tracking requests"));
+  const exceptionLabel = el("label", { for: "filter-site-exceptions" }, "Allowed site origins");
+  const exceptions = el("textarea", { id: "filter-site-exceptions", rows: "4", spellcheck: "false", "aria-describedby": "filter-exception-help" });
+  exceptions.value = Array.isArray(filtering.siteExceptions) ? filtering.siteExceptions.join("\n") : "";
+  const exceptionHelp = el("p", { id: "filter-exception-help" }, "One exact HTTP(S) origin per line (for example, https://example.com). No paths are accepted. An exception allows requests from that site when the page is reloaded.");
+  const metricStatus = el("p", { id: "filter-session-status", role: "status" }, "Session blocking counts are local to this run and are not saved.");
+  form.append(filteringHeading, filteringHelp, adsRow, trackersRow, exceptionLabel, exceptions, exceptionHelp, metricStatus);
+  invoke("get_filter_metrics").then(metrics => {
+    metricStatus.textContent = `This session: ${metrics.blockedAds} advertising requests and ${metrics.blockedTrackers} tracking requests blocked. Counts stay on this device and reset when Polydeck+ closes.`;
+  }).catch(() => { metricStatus.textContent = "Session blocking counts are currently unavailable."; });
   const save = actions(form, closeDialog, "Save settings");
   form.addEventListener("submit", async event => {
     event.preventDefault(); error.hidden = true; save.disabled = true;
     try {
       let result = await invoke("set_theme", { theme: theme.value });
       result = await invoke("set_toolbar_visibility", { visible: checkbox.checked });
+      const siteExceptions = exceptions.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      result = await invoke("set_filtering_preferences", { preferences: { blockAds: ads.checked, blockTrackers: trackers.checked, siteExceptions } });
       setTheme(theme.value); await publishLayout(result); await closeDialog();
     } catch (failure) { showError(failure); save.disabled = false; }
   });

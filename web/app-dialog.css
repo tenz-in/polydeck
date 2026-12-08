@@ -5,6 +5,11 @@ body { background: var(--canvas); }
 .app-dialog form { gap: 7px; }
 .app-dialog select { width: 100%; min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); }
 .app-dialog select:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.app-dialog textarea { width: 100%; min-height: 86px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); color: var(--text); font: inherit; resize: vertical; }
+.app-dialog textarea:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.app-dialog #filter-exception-help, .app-dialog #filter-session-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.app-dialog #filter-session-status { padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--accent-wash); }
+.app-dialog h2 { margin: 16px 0 0; font-size: 16px; }
 .app-dialog .compact-note { margin: 6px 0 0; font-size: 12px; }
 .app-dialog .dialog-actions-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .app-dialog .dialog-actions-grid .button { flex: 1 1 auto; }

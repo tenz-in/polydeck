@@ -1,3 +1,4 @@
+mod adblock_filter;
 mod instance_guard;
 mod native_views;
 mod profile_catalog;
@@ -44,6 +45,8 @@ struct Column {
     profile_id: String,
     kind: String,
     refresh_minutes: Option<u16>,
+    #[serde(default = "default_column_filter_policy")]
+    filter_policy: String,
     article_active: bool,
     #[serde(skip)]
     view_label: String,
@@ -71,6 +74,7 @@ struct LayoutSnapshot {
     review_mode: bool,
     column_limit: usize,
     can_add_column: bool,
+    filtering: workspace::FilterPreferences,
 }
 
 #[derive(Clone, Serialize)]
@@ -112,6 +116,7 @@ struct LayoutState {
     active_workspace_id: String,
     theme: String,
     toolbar_visible: bool,
+    filtering: workspace::FilterPreferences,
     theme_migration_pending: bool,
     config_path: PathBuf,
     profile_catalog_path: PathBuf,
@@ -141,7 +146,12 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         review_mode: state.review_mode,
         column_limit: column_limit(state),
         can_add_column: can_add_columns(state),
+        filtering: state.filtering.clone(),
     }
+}
+
+fn default_column_filter_policy() -> String {
+    "inherit".to_owned()
 }
 
 fn column_limit(state: &LayoutState) -> usize {
@@ -825,6 +835,7 @@ fn initial_column(
         profile_id: profile.to_owned(),
         kind: "website".into(),
         refresh_minutes: None,
+        filter_policy: "inherit".into(),
         article_active: false,
         view_label: format!("site-{}", char::from(b'a' + index as u8)),
         article_view_label: format!("article-site-{}", char::from(b'a' + index as u8)),
@@ -867,6 +878,7 @@ fn workspace_from_layout(
                 profile_id: column.profile_id.clone(),
                 kind: column.kind.clone(),
                 refresh_minutes: column.refresh_minutes,
+                filter_policy: column.filter_policy.clone(),
             })
             .collect(),
         selected_id: selected_id.to_owned(),
@@ -897,6 +909,7 @@ fn persist_state(state: &mut LayoutState) -> Result<(), String> {
         format_version: workspace::CONFIG_VERSION,
         theme: state.theme.clone(),
         toolbar_visible: state.toolbar_visible,
+        filtering: state.filtering.clone(),
         workspaces: state.workspaces.clone(),
         active_workspace_id: state.active_workspace_id.clone(),
     };
@@ -922,6 +935,7 @@ fn runtime_columns(saved: &[workspace::SavedColumn], next_view_id: &mut u64) -> 
                 profile_id: item.profile_id.clone(),
                 kind: item.kind.clone(),
                 refresh_minutes: item.refresh_minutes,
+                filter_policy: item.filter_policy.clone(),
                 article_active: false,
                 view_label: if index < 4 {
                     format!("workspace-view-{}", *next_view_id - 1)
@@ -1036,6 +1050,7 @@ fn new_column_state(
         profile_id,
         kind: "website".into(),
         refresh_minutes: None,
+        filter_policy: "inherit".into(),
         article_active: false,
         article_view_label: format!("article-{view_label}"),
         rss_generation: 0,
@@ -1097,6 +1112,7 @@ fn create_column_view(
         &column.profile_id,
         root,
         initialization_script(&column.id, &column.profile_id, &new_boot_id()),
+        &column.filter_policy,
     )
 }
 
@@ -1656,6 +1672,10 @@ fn parse_column_menu_action(id: &str) -> Option<ColumnMenuAction> {
         "rename" | "url" | "external" | "article-back" | "feed-refresh" | "feed-interval"
         | "focus" | "duplicate" | "close" => value.is_none(),
         "profile" => value.is_some_and(|profile| profile_identifier_is_valid(profile)),
+        "filter-policy" => {
+            value.is_some_and(|policy| matches!(policy, "inherit" | "enabled" | "disabled"))
+        }
+        "allow-site" => value.is_none(),
         _ => false,
     };
     valid.then(|| ColumnMenuAction {
@@ -1681,7 +1701,7 @@ fn open_column_menu(
     {
         return Err("The menu anchor is outside the workspace.".into());
     }
-    let (focused, kind, article_active) = {
+    let (focused, kind, article_active, filter_policy, filter_preferences, view_label, stored_url) = {
         let state = state
             .lock()
             .map_err(|_| "Workspace state is unavailable.")?;
@@ -1694,8 +1714,15 @@ fn open_column_menu(
             state.focused_id.as_deref() == Some(&column_id),
             column.kind.clone(),
             column.article_active,
+            column.filter_policy.clone(),
+            state.filtering.clone(),
+            column.view_label.clone(),
+            column.url.clone(),
         )
     };
+    let column_url = native_views::current_url(&window, &view_label)
+        .map(|url| url.to_string())
+        .unwrap_or(stored_url);
 
     let make_item = |action: &str, value: Option<&str>, label: &str| {
         let value_part = value.map(|value| format!("|{value}")).unwrap_or_default();
@@ -1723,7 +1750,35 @@ fn open_column_menu(
     .map_err(|e| e.to_string())?;
     let duplicate = make_item("duplicate", None, "Duplicate column").map_err(|e| e.to_string())?;
     let close = make_item("close", None, "Close column").map_err(|e| e.to_string())?;
+    let policy_label = |value: &str, label: &str| {
+        let prefix = if filter_policy == value {
+            "✓ "
+        } else {
+            "   "
+        };
+        make_item("filter-policy", Some(value), &format!("{prefix}{label}"))
+    };
+    let filter_inherit =
+        policy_label("inherit", "Blocking: use global setting").map_err(|e| e.to_string())?;
+    let filter_enabled =
+        policy_label("enabled", "Blocking: enable for this column").map_err(|e| e.to_string())?;
+    let filter_disabled =
+        policy_label("disabled", "Blocking: pause for this column").map_err(|e| e.to_string())?;
+    let site_exception = if kind == "website"
+        && Url::parse(&column_url)
+            .ok()
+            .and_then(|url| adblock_filter::canonical_origin(&url.origin().ascii_serialization()))
+            .is_some_and(|origin| !filter_preferences.site_exceptions.contains(&origin))
+    {
+        Some(
+            make_item("allow-site", None, "Allow this site and reload")
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
     let separator = PredefinedMenuItem::separator(&window).map_err(|e| e.to_string())?;
+    let filter_separator = PredefinedMenuItem::separator(&window).map_err(|e| e.to_string())?;
     let article_back = if article_active {
         Some(make_item("article-back", None, "Back to feed").map_err(|e| e.to_string())?)
     } else {
@@ -1754,6 +1809,13 @@ fn open_column_menu(
         items.push(item);
     }
     items.push(&separator);
+    items.push(&filter_inherit);
+    items.push(&filter_enabled);
+    items.push(&filter_disabled);
+    if let Some(item) = &site_exception {
+        items.push(item);
+    }
+    items.push(&filter_separator);
     items.push(&focus);
     items.push(&duplicate);
     let profile_catalog = state
@@ -2260,7 +2322,7 @@ async fn open_app_dialog(
             "add-column" => (520.0, 520.0, "Add column — Polydeck+"),
             "workspaces" => (560.0, 460.0, "Manage workspaces — Polydeck+"),
             "profiles" => (560.0, 520.0, "Manage profiles — Polydeck+"),
-            _ => (480.0, 390.0, "Settings — Polydeck+"),
+            _ => (520.0, 590.0, "Settings — Polydeck+"),
         };
         let label = app_dialog_label(&kind).ok_or("Unknown dialog type.")?;
         let route = format!("app-dialog.html?kind={kind}&theme={theme}");
@@ -2342,6 +2404,158 @@ fn get_app_dialog_layout(
     validate_app_dialog(&webview)?;
     let state = state.lock().map_err(|_| "Layout state unavailable.")?;
     Ok(snapshot(&state))
+}
+
+async fn ensure_filter_engine() -> Result<(), String> {
+    let runtime = adblock_filter::global();
+    if runtime.has_engines() {
+        return Ok(());
+    }
+    let engines = tauri::async_runtime::spawn_blocking(adblock_filter::compile_engines)
+        .await
+        .map_err(|error| format!("Filter initialization task failed: {error}"))??;
+    runtime.install_engines(engines)
+}
+
+#[tauri::command]
+async fn set_filtering_preferences(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    preferences: workspace::FilterPreferences,
+) -> Result<LayoutSnapshot, String> {
+    if validate_app_dialog(&webview)? != "settings" {
+        return Err("Filtering preferences are available only in Settings.".into());
+    }
+    adblock_filter::validate_preferences(&preferences)?;
+    let active_override = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        state
+            .columns
+            .iter()
+            .any(|column| column.filter_policy == "enabled")
+    };
+    if preferences.block_ads || preferences.block_trackers || active_override {
+        ensure_filter_engine().await?;
+    }
+    let runtime = adblock_filter::global();
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let previous = state.filtering.clone();
+    state.filtering = preferences.clone();
+    if let Err(error) = persist_state(&mut state) {
+        state.filtering = previous;
+        return Err(error);
+    }
+    runtime.set_preferences(preferences)?;
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn get_filter_metrics(
+    webview: tauri::Webview,
+) -> Result<adblock_filter::FilterMetricsSnapshot, String> {
+    if validate_app_dialog(&webview)? != "settings" {
+        return Err("Filter diagnostics are available only in Settings.".into());
+    }
+    Ok(adblock_filter::global().metrics())
+}
+
+#[tauri::command]
+async fn set_column_filter_policy(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+    policy: String,
+) -> Result<LayoutSnapshot, String> {
+    if !matches!(policy.as_str(), "inherit" | "enabled" | "disabled") {
+        return Err("Unknown column filtering policy.".into());
+    }
+    let (view_label, kind, url) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let column = state
+            .columns
+            .iter()
+            .find(|column| column.id == id)
+            .ok_or("Column no longer exists.")?;
+        (
+            column.view_label.clone(),
+            column.kind.clone(),
+            column.url.clone(),
+        )
+    };
+    if policy == "enabled" {
+        ensure_filter_engine().await?;
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let index = find_column(&state, &id)?;
+    let previous = state.columns[index].filter_policy.clone();
+    state.columns[index].filter_policy = policy.clone();
+    if let Err(error) = persist_state(&mut state) {
+        state.columns[index].filter_policy = previous;
+        return Err(error);
+    }
+    let external =
+        kind == "website" && Url::parse(&url).is_ok_and(|target| !is_local_fixture(&target));
+    if external {
+        adblock_filter::global().set_view_policy(&view_label, &policy)?;
+        if let Some(window) = app.get_window("workspace") {
+            native_views::reload(&window, &view_label).map_err(|error| {
+                format!("Policy saved, but the column could not reload: {error}")
+            })?;
+        }
+    }
+    Ok(snapshot(&state))
+}
+
+#[tauri::command]
+fn add_filter_site_exception(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+) -> Result<LayoutSnapshot, String> {
+    let (view_label, kind, stored_url) = {
+        let state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        let column = state
+            .columns
+            .iter()
+            .find(|column| column.id == id)
+            .ok_or("Column no longer exists.")?;
+        (
+            column.view_label.clone(),
+            column.kind.clone(),
+            column.url.clone(),
+        )
+    };
+    if kind != "website" {
+        return Err("Site exceptions apply only to website columns.".into());
+    }
+    let url = app
+        .get_window("workspace")
+        .and_then(|window| native_views::current_url(&window, &view_label).ok())
+        .unwrap_or_else(|| Url::parse(&stored_url).expect("validated workspace URL"));
+    let origin = adblock_filter::canonical_origin(&url.origin().ascii_serialization())
+        .ok_or("The current page does not have a safe HTTP(S) origin.")?;
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    if !state.filtering.site_exceptions.contains(&origin) {
+        state.filtering.site_exceptions.push(origin);
+        state.filtering.site_exceptions.sort();
+        adblock_filter::validate_preferences(&state.filtering)?;
+        if let Err(error) = persist_state(&mut state) {
+            state
+                .filtering
+                .site_exceptions
+                .retain(|entry| entry != &url.origin().ascii_serialization());
+            return Err(error);
+        }
+        adblock_filter::global().set_preferences(state.filtering.clone())?;
+    }
+    let layout = snapshot(&state);
+    drop(state);
+    if let Some(window) = app.get_window("workspace") {
+        native_views::reload(&window, &view_label).map_err(|error| {
+            format!("Site exception saved, but the column could not reload: {error}")
+        })?;
+    }
+    Ok(layout)
 }
 
 #[tauri::command]
@@ -3159,6 +3373,7 @@ fn create_workspace(
             profile_id: selected.profile_id,
             kind: selected.kind,
             refresh_minutes: selected.refresh_minutes,
+            filter_policy: selected.filter_policy,
         }],
         selected_id: column_id,
         horizontal_viewport: workspace::HorizontalViewport::default(),
@@ -3500,6 +3715,7 @@ fn main() {
     let mut active_workspace_id = default_id.clone();
     let mut theme = "system".to_owned();
     let mut toolbar_visible = true;
+    let mut filtering = workspace::FilterPreferences::default();
     let mut theme_migration_pending = true;
     let mut columns = default_columns;
     let mut selected_id = default_selected_id.to_owned();
@@ -3508,6 +3724,7 @@ fn main() {
         Ok(config) => {
             theme = config.theme;
             toolbar_visible = config.toolbar_visible;
+            filtering = config.filtering;
             theme_migration_pending = false;
             workspaces = config.workspaces;
             active_workspace_id = config.active_workspace_id;
@@ -3575,6 +3792,7 @@ fn main() {
         active_workspace_id,
         theme,
         toolbar_visible,
+        filtering,
         theme_migration_pending,
         config_path,
         profile_catalog_path,
@@ -3585,6 +3803,40 @@ fn main() {
         scale_factor: 1.0,
         review_mode,
     }));
+    let filter_runtime = adblock_filter::global();
+    let (filtering, active_filter_enabled) = {
+        let state = state.lock().expect("workspace state");
+        (
+            state.filtering.clone(),
+            state
+                .columns
+                .iter()
+                .any(|column| column.filter_policy == "enabled"),
+        )
+    };
+    filter_runtime
+        .set_preferences(filtering.clone())
+        .unwrap_or_else(|error| eprintln!("Filtering settings were rejected: {error}"));
+    if filtering.block_ads || filtering.block_trackers || active_filter_enabled {
+        let started = Instant::now();
+        match adblock_filter::compile_engines() {
+            Ok(engines) => {
+                let _ = filter_runtime.install_engines(engines);
+            }
+            Err(_) => {
+                if let Ok(mut state) = state.lock() {
+                    state.recovery_notice = Some(
+                        "Local network filtering could not initialize; requests are currently allowed.".into(),
+                    );
+                }
+            }
+        }
+        startup_diagnostics::StartupDiagnostics::record_stage(
+            "network-filter-engine-initialization",
+            started.elapsed(),
+            None,
+        );
+    }
     let rss_runtime = Arc::new(rss::RssRuntime::new(
         rss_cache_root().expect("RSS cache path"),
     ));
@@ -3629,6 +3881,10 @@ fn main() {
             create_app_dialog_profile,
             rename_app_dialog_profile,
             set_toolbar_visibility,
+            set_filtering_preferences,
+            get_filter_metrics,
+            set_column_filter_policy,
+            add_filter_site_exception,
             select_column,
             get_column_defaults,
             refresh_feed,
@@ -3879,6 +4135,18 @@ mod tests {
         assert_eq!(action.action, "profile");
         assert_eq!(action.value.as_deref(), Some("isolated"));
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|close").is_some());
+        assert_eq!(
+            parse_column_menu_action("polydeck-column-menu|column-7|filter-policy|disabled")
+                .unwrap()
+                .value
+                .as_deref(),
+            Some("disabled")
+        );
+        assert!(
+            parse_column_menu_action("polydeck-column-menu|column-7|filter-policy|remote")
+                .is_none()
+        );
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|allow-site").is_some());
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|close|extra").is_none());
         assert!(
             parse_column_menu_action("polydeck-column-menu|column-7|profile|custom-123abc-1")
@@ -3952,6 +4220,7 @@ mod tests {
             profile_id: "shared".into(),
             kind: "website".into(),
             refresh_minutes: None,
+            filter_policy: "inherit".into(),
             article_active: false,
             view_label: id.into(),
             article_view_label: format!("article-{id}"),
@@ -3977,6 +4246,7 @@ mod tests {
                 profile_id: column.profile_id.clone(),
                 kind: column.kind.clone(),
                 refresh_minutes: None,
+                filter_policy: column.filter_policy.clone(),
             })
             .collect::<Vec<_>>();
         let selected_id = columns[0].id.clone();
@@ -3997,6 +4267,7 @@ mod tests {
             active_workspace_id: "ws-1".into(),
             theme: "system".into(),
             toolbar_visible: true,
+            filtering: workspace::FilterPreferences::default(),
             theme_migration_pending: false,
             config_path: PathBuf::new(),
             profile_catalog_path: PathBuf::new(),

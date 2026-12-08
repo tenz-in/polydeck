@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "source": "https://easylist.to/",
+  "upstreamCommit": "52f28469625ce6378005af595cd8afbecfbd0b56",
+  "snapshotVersion": "202612080935",
+  "lastModifiedUtc": "2026-12-08T09:35:00Z",
+  "license": "CC-BY-SA-3.0",
+  "attribution": "The EasyList authors (https://easylist.to/)",
+  "lists": [
+    {
+      "name": "EasyList",
+      "path": "easylist.txt",
+      "url": "https://easylist.to/easylist/easylist.txt",
+      "bytes": 2145147,
+      "sha256": "00978917cf730f4a3051ff919df06d1b159e3732df7c31480811e79d17f12dc1"
+    },
+    {
+      "name": "EasyPrivacy",
+      "path": "easyprivacy.txt",
+      "url": "https://easylist.to/easylist/easyprivacy.txt",
+      "bytes": 1527917,
+      "sha256": "0e7de6c69640549a1740c7185351f69ff12e24a0fdbf4a6a992585297beedb3b"
+    }
+  ]
+}

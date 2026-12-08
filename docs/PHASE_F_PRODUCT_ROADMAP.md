@@ -18,11 +18,11 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 2 | F2 — Professional UI/UX | Compact, accessible menus and refined application controls | Owner-approved visual/interaction review; native layering, keyboard, scale and monitor checks pass |
 | 3 | F4 — Extended multi-column workspace | More than four columns, overflow and horizontal navigation | Geometry, reorder, persistence, memory, CPU and lifecycle tests pass at the approved maximum |
 | Deferred | F3 — Persistent Reading Position | GitHub Issue #2; semantic continuity remains the goal | Resume only after separate owner reprioritization; all existing F3 evidence remains preserved |
-| 5 | F5 — Ad and tracker blocking | Separate reviewed evaluation/implementation of GitHub Issue #1 | Security/privacy review, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
+| 5 | F5 — Ad and tracker blocking | Local opt-in network filtering for GitHub Issue #1 | Security/privacy review, controlled runtime, site compatibility and performance gates pass; opt-in behavior and rollback reviewed |
 | 6 | F6 — Feed Rewind (approved future exploration) | Explicit per-column bounded downward browsing aid | Separate technical/provider review and opt-in UX approval; no post harvesting or reading-state tracking |
 | 7 | F7 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4.2B adds production horizontal geometry while keeping the production cap at four; eight columns are available only in an isolated evaluation mode. Physical interaction, restart persistence, resource and lifecycle gates remain pending. Alt+wheel remains unresolved. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7. Neither F6 nor F7 is implementation authorization in this F4.2B package.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility was accepted for implementation; F5.2A is at owner review with production callback behavior, current advisory refresh, compatibility, lifecycle, and resource validation pending. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7.
 
 ## F1 — Product foundation and reliability
 
@@ -164,16 +164,20 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ## F5 — Ad and tracker blocking (GitHub Issue #1)
 
+**Current status:** F5.1 feasibility was owner-accepted for scoped integration. F5.2A pins a network-only engine, includes licensed EasyList/EasyPrivacy snapshots, and adds opt-in global/per-column settings and exact-origin exceptions. Automated matcher/config/capability tests and a Windows release build pass. The production WebView2 callback’s controlled loopback test and enabled/disabled resource measurements remain pending because loopback networking is blocked in the agent host; no F5 acceptance is claimed. See [F5.2A evidence](evidence/f5/F5_2A_PRODUCTION_ADBLOCK_INTEGRATION.md).
+
 ### Work
 
-- Start with a separate threat model and WebView2 capability review. Evaluate local block-list storage and update provenance without adding a backend or changing site identity.
-- Define opt-in defaults, exceptions, diagnostics, list update behavior and a one-step disable/rollback path.
-- Test with controlled fixtures before live-site compatibility checks.
+- Complete the F5.2A controlled local WebView2 callback test before external website compatibility. Keep blocking off by default, with global and per-column enable/pause, exact-origin exceptions, aggregate local counters, and an immediate per-column recovery path.
+- Audit each supported WebView2 resource type and first-party/source context. Preserve fail-open behavior for unknown types/context and the fixed empty blocking response.
+- Keep pinned list snapshots separate from application code, with provenance, attribution, checksum validation, and no automatic downloads. A secure updater remains a separate review item.
+- Measure matcher and COM callback latency, startup, memory, idle/active CPU, and lifecycle with filtering on and off, including four and eight instantiated WebViews where feasible.
+- Run a fresh advisory audit and controlled live-site compatibility checks only after the owner has reviewed the loopback result and recovery behavior.
 
 ### Exit criteria
 
-- Separate owner approval of the implementation proposal and dependency/list sources.
-- Security review covers URL matching, redirects, DNS/network behavior, local-file access, update integrity and privacy.
+- Owner review accepts the F5.2A controls and controlled runtime behavior.
+- Security review covers URL matching, redirects, resource types, source context, local-file handling, list integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 
 ## F6 — Feed Rewind (approved future exploration; not authorized in F4.2B)
@@ -188,7 +192,7 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Do not identify posts, inspect/extract feed content, store reading state, or claim exact recovery to a historic post. Do not add read/unread tracking.
 - Conduct a separate technical and provider-policy review before implementation. Any input-routing mechanism must preserve normal website scrolling and must not use page script injection, scraping, APIs, or security bypasses.
 
-**Status:** approved as roadmap scope only; no implementation authorized here.
+**Status:** approved as roadmap scope only; no implementation authorized here. Modifier-wheel navigation is a separate backlog enhancement to reconsider near the end of Windows development; it is not coupled to F6.
 
 ## F7 — Windows distribution and release readiness
 

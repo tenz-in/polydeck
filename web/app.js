@@ -371,6 +371,15 @@ async function performColumnAction(action, id, value = null) {
   if (action === "duplicate") { await updateLayout("duplicate_column", { id }, "Duplicated column."); return; }
   if (action === "close") { await updateLayout("close_column", { id }, "Closed column. You can restore it from the workspace bar."); return; }
   if (action === "profile") { await updateLayout("set_profile", { id, profileId: value }, "Updated browser profile. This reloads only the selected column."); return; }
+  if (action === "filter-policy") {
+    const labels = { inherit: "Global network-blocking policy", enabled: "Network blocking enabled for this column", disabled: "Network blocking paused for this column" };
+    await updateLayout("set_column_filter_policy", { id, policy: value }, `${labels[value] || "Network-blocking policy updated"}. The column reloads to apply it.`);
+    return;
+  }
+  if (action === "allow-site") {
+    await updateLayout("add_filter_site_exception", { id }, "Added an exact-origin site exception and reloaded this column.");
+    return;
+  }
   if (action === "focus") {
     const next = layout.focusedId === id ? null : id;
     await updateLayout("set_focus_mode", { id: next }, next ? "Focused selected column. Other views remain open." : "Restored all columns.");

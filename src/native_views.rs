@@ -4,10 +4,14 @@
 //! creates and operates native views under the fixed shell-only security policy.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use tauri::webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuilder};
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window};
 use url::Url;
+
+#[cfg(windows)]
+static FILTER_TOKENS: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
 
 #[cfg(windows)]
 fn install_external_popup_policy(view: &Webview, window: Window) {
@@ -146,18 +150,29 @@ fn is_allowed_shell_navigation(url: &Url) -> bool {
 }
 
 fn is_allowed_navigation(url: &Url) -> bool {
+    let bootstrap = is_filter_bootstrap(url);
     let fixture = url.scheme() == "https"
         && url.host_str() == Some("tauri.localhost")
         && url.port().is_none()
         && url.path() == "/site-probe.html"
         && url.username().is_empty()
         && url.password().is_none();
-    fixture
+    bootstrap
+        || fixture
         || (matches!(url.scheme(), "http" | "https")
             && url.host_str().is_some()
             && url.username().is_empty()
             && url.password().is_none()
             && !is_shell_origin(url))
+}
+
+fn is_filter_bootstrap(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none()
+        && url.path() == "/filter-bootstrap.html"
+        && url.username().is_empty()
+        && url.password().is_none()
 }
 
 fn deny_new_window(_: Url, _: tauri::webview::NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
@@ -199,16 +214,33 @@ pub fn create(
     profile: &str,
     data_directory: &Path,
     initialization_script: String,
+    filter_policy: &str,
 ) -> tauri::Result<()> {
     let profile_identifier = profile_identifier(profile).map_err(std::io::Error::other)?;
+    let pending_external = match &initial_url {
+        WebviewUrl::External(url) => Some(url.clone()),
+        _ => None,
+    };
+    let start_url = if pending_external.is_some() {
+        WebviewUrl::App("filter-bootstrap.html".into())
+    } else {
+        initial_url
+    };
     let diagnostic_label = label.to_owned();
-    let builder = WebviewBuilder::new(label, initial_url)
+    let bootstrap_seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let bootstrap_guard = bootstrap_seen.clone();
+    let builder = WebviewBuilder::new(label, start_url)
         .use_https_scheme(true)
         .profile_identifier(profile_identifier)
         .data_directory(data_directory.to_path_buf())
         .initialization_script(initialization_script)
         .devtools(false)
-        .on_navigation(is_allowed_navigation)
+        .on_navigation(move |url| {
+            if is_filter_bootstrap(url) {
+                return !bootstrap_guard.swap(true, std::sync::atomic::Ordering::AcqRel);
+            }
+            is_allowed_navigation(url)
+        })
         .on_page_load(move |_, payload| {
             crate::record_startup_page_load(&diagnostic_label, payload.event());
         })
@@ -223,6 +255,138 @@ pub fn create(
         LogicalSize::new(1120.0, 686.0),
     )?;
     install_external_popup_policy(&view, window.clone());
+    if let Some(url) = pending_external {
+        if let Err(error) = install_request_filter(&view, label, filter_policy) {
+            let _ = view.close();
+            return Err(error);
+        }
+        if let Err(error) = view.navigate(url) {
+            let _ = remove_request_filter(window, label);
+            let _ = view.close();
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn install_request_filter(view: &Webview, label: &str, policy: &str) -> tauri::Result<()> {
+    use crate::adblock_filter;
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET,
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, ICoreWebView2, ICoreWebView2_2,
+        },
+        WebResourceRequestedEventHandler,
+    };
+    use windows::core::{HSTRING, Interface, PCWSTR, w};
+
+    let runtime = adblock_filter::global();
+    let policy_ref = runtime
+        .register_view(label, policy)
+        .map_err(std::io::Error::other)?;
+    let label_owned = label.to_owned();
+    let runtime_for_handler = runtime.clone();
+    let handler_label = label_owned.clone();
+    let install_error = std::sync::Arc::new(Mutex::new(None::<String>));
+    let error_sink = install_error.clone();
+    let registration = view.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let core: ICoreWebView2 = match controller.CoreWebView2() {
+            Ok(core) => core,
+            Err(error) => {
+                *error_sink.lock().unwrap() = Some(format!("controller:{:#x}", error.code().0));
+                return;
+            }
+        };
+        let environment = match core
+            .cast::<ICoreWebView2_2>()
+            .and_then(|core2| core2.Environment())
+        {
+            Ok(environment) => environment,
+            Err(error) => {
+                *error_sink.lock().unwrap() = Some(format!("environment:{:#x}", error.code().0));
+                return;
+            }
+        };
+        let wildcard = HSTRING::from("*");
+        if core
+            .AddWebResourceRequestedFilter(
+                PCWSTR(wildcard.as_ptr()),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            )
+            .is_err()
+        {
+            *error_sink.lock().unwrap() = Some("filter-registration".into());
+            return;
+        }
+        let core_for_source = core.clone();
+        let policy_for_handler = policy_ref.clone();
+        let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let _active_column_policy =
+                policy_for_handler.load(std::sync::atomic::Ordering::Acquire);
+            let request = args.Request()?;
+            let mut raw_uri = Default::default();
+            let mut raw_method = Default::default();
+            request.Uri(&mut raw_uri)?;
+            request.Method(&mut raw_method)?;
+            let uri = webview2_com::take_pwstr(raw_uri);
+            let method = webview2_com::take_pwstr(raw_method);
+            let mut raw_source = Default::default();
+            core_for_source.Source(&mut raw_source)?;
+            let source = webview2_com::take_pwstr(raw_source);
+            let mut resource_context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut resource_context)?;
+            let context = match resource_context {
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "document",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => "stylesheet",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => "font",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA => "media",
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST => "xmlhttprequest",
+                _ => return Ok(()),
+            };
+            if !runtime_for_handler.should_block(&handler_label, &uri, &source, context, &method) {
+                return Ok(());
+            }
+            let response = environment.CreateWebResourceResponse(
+                None,
+                204,
+                w!("No Content"),
+                w!("Content-Length: 0\r\nCache-Control: no-store"),
+            )?;
+            args.SetResponse(&response)?;
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if core.add_WebResourceRequested(&handler, &mut token).is_err() {
+            *error_sink.lock().unwrap() = Some("event-registration".into());
+            return;
+        }
+        if let Ok(mut tokens) = FILTER_TOKENS.get_or_init(Default::default).lock() {
+            tokens.insert(label_owned.clone(), token);
+        }
+    });
+    if let Err(error) = registration {
+        runtime.unregister_view(label);
+        return Err(std::io::Error::other(error).into());
+    }
+    if let Some(error) = install_error.lock().ok().and_then(|mut error| error.take()) {
+        runtime.unregister_view(label);
+        return Err(
+            std::io::Error::other(format!("WebView2 request filter failed: {error}")).into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn install_request_filter(_: &Webview, _: &str, _: &str) -> tauri::Result<()> {
     Ok(())
 }
 
@@ -501,9 +665,56 @@ mod tests {
 }
 
 pub fn close(window: &Window, label: &str) -> Result<(), String> {
-    view(window, label)?
+    #[cfg(windows)]
+    let cleanup = remove_request_filter(window, label);
+    let close = view(window, label)?
         .close()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    #[cfg(windows)]
+    {
+        close.and(cleanup)
+    }
+    #[cfg(not(windows))]
+    {
+        close
+    }
+}
+
+#[cfg(windows)]
+fn remove_request_filter(window: &Window, label: &str) -> Result<(), String> {
+    use crate::adblock_filter;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+    use windows::core::Interface;
+
+    let token = FILTER_TOKENS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "Request filter registry is unavailable.")?
+        .remove(label);
+    if let Some(token) = token
+        && let Some(webview) = window.get_webview(label)
+    {
+        webview
+            .with_webview(move |platform| unsafe {
+                let controller = platform.controller();
+                let Ok(core): Result<ICoreWebView2, _> = controller.CoreWebView2() else {
+                    return;
+                };
+                let _ = core.remove_WebResourceRequested(token);
+                if let Ok(core2) = core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2>()
+                    && let Ok(_environment) = core2.Environment()
+                {
+                    let wildcard = windows::core::HSTRING::from("*");
+                    let _ = core.RemoveWebResourceRequestedFilter(
+                        windows::core::PCWSTR(wildcard.as_ptr()),
+                        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    );
+                }
+            })
+            .map_err(|error| error.to_string())?;
+    }
+    adblock_filter::global().unregister_view(label);
+    Ok(())
 }
 
 pub fn navigate(window: &Window, label: &str, url: Url) -> Result<(), String> {

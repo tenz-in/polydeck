@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const CONFIG_VERSION: u32 = 4;
+pub const CONFIG_VERSION: u32 = 5;
 pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_COLUMNS: usize = 4;
 pub const REVIEW_MAX_COLUMNS: usize = 8;
@@ -35,10 +35,37 @@ pub struct SavedColumn {
     pub kind: String,
     #[serde(default)]
     pub refresh_minutes: Option<u16>,
+    #[serde(default = "default_filter_policy")]
+    pub filter_policy: String,
 }
 
 fn default_kind() -> String {
     "website".to_owned()
+}
+
+fn default_filter_policy() -> String {
+    "inherit".to_owned()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterPreferences {
+    #[serde(default)]
+    pub block_ads: bool,
+    #[serde(default)]
+    pub block_trackers: bool,
+    #[serde(default)]
+    pub site_exceptions: Vec<String>,
+}
+
+impl Default for FilterPreferences {
+    fn default() -> Self {
+        Self {
+            block_ads: false,
+            block_trackers: false,
+            site_exceptions: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -75,6 +102,8 @@ pub struct Config {
     pub theme: String,
     #[serde(default = "default_toolbar_visible")]
     pub toolbar_visible: bool,
+    #[serde(default)]
+    pub filtering: FilterPreferences,
     pub workspaces: Vec<Workspace>,
     pub active_workspace_id: String,
 }
@@ -96,6 +125,25 @@ impl Config {
         }
         if !matches!(self.theme.as_str(), "light" | "dark" | "system") {
             return Err("Invalid theme preference.".into());
+        }
+        if self.filtering.site_exceptions.len() > 256 {
+            return Err("Too many site filtering exceptions.".into());
+        }
+        let mut exception_origins = HashSet::new();
+        for exception in &self.filtering.site_exceptions {
+            let url = Url::parse(exception).map_err(|_| "Invalid site exception origin.")?;
+            if !matches!(url.scheme(), "http" | "https")
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || (url.path() != "/" && !url.path().is_empty())
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || url.origin().ascii_serialization() != *exception
+                || !exception_origins.insert(exception)
+            {
+                return Err("Site exceptions must be unique canonical HTTP(S) origins.".into());
+            }
         }
         if self.workspaces.is_empty() || self.workspaces.len() > MAX_WORKSPACES {
             return Err("Workspace count is outside the supported range.".into());
@@ -157,6 +205,12 @@ impl Config {
                 }
                 if !matches!(column.kind.as_str(), "website" | "rss") {
                     return Err("Unknown column type.".into());
+                }
+                if !matches!(
+                    column.filter_policy.as_str(),
+                    "inherit" | "enabled" | "disabled"
+                ) {
+                    return Err("Unknown column filtering policy.".into());
                 }
                 if column.kind == "rss" {
                     if column.url.len() > 2048
@@ -268,11 +322,18 @@ pub fn load_with_column_limit(path: &Path, column_limit: usize) -> Result<Config
             }
         }
     }
-    if version == 1 || version == 2 || version == 3 {
+    if version == 1 || version == 2 || version == 3 || version == 4 {
         let object = value.as_object_mut().expect("configuration object");
         object
             .entry("toolbarVisible")
             .or_insert(serde_json::Value::Bool(true));
+        object.entry("filtering").or_insert_with(|| {
+            serde_json::json!({
+                "blockAds": false,
+                "blockTrackers": false,
+                "siteExceptions": []
+            })
+        });
         if let Some(workspaces) = object
             .get_mut("workspaces")
             .and_then(serde_json::Value::as_array_mut)
@@ -382,11 +443,13 @@ mod tests {
             profile_id: "shared".into(),
             kind: "website".into(),
             refresh_minutes: None,
+            filter_policy: "inherit".into(),
         };
         Config {
             format_version: CONFIG_VERSION,
             theme: "system".into(),
             toolbar_visible: true,
+            filtering: FilterPreferences::default(),
             workspaces: vec![Workspace {
                 id: "ws-1".into(),
                 name: "Personal".into(),
@@ -512,6 +575,28 @@ mod tests {
             migrated.workspaces[0].horizontal_viewport,
             HorizontalViewport::default()
         );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn migrates_version_four_with_filtering_off_and_inherit_policy() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("polydeck-filter-migration-{unique}.json"));
+        let mut value = serde_json::to_value(sample()).unwrap();
+        value["formatVersion"] = serde_json::Value::from(4);
+        value.as_object_mut().unwrap().remove("filtering");
+        value["workspaces"][0]["columns"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("filterPolicy");
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let migrated = load(&path).unwrap();
+        assert_eq!(migrated.format_version, CONFIG_VERSION);
+        assert_eq!(migrated.filtering, FilterPreferences::default());
+        assert_eq!(migrated.workspaces[0].columns[0].filter_policy, "inherit");
         let _ = fs::remove_file(path);
     }
     #[test]
