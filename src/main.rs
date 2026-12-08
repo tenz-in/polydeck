@@ -2420,6 +2420,7 @@ async fn ensure_filter_engine(config_path: PathBuf) -> Result<(), String> {
 
 #[tauri::command]
 async fn set_filtering_preferences(
+    app: AppHandle,
     webview: tauri::Webview,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
     preferences: workspace::FilterPreferences,
@@ -2450,7 +2451,22 @@ async fn set_filtering_preferences(
         return Err(error);
     }
     runtime.set_preferences(preferences)?;
-    Ok(snapshot(&state))
+    let active_views = state
+        .columns
+        .iter()
+        .filter(|column| column.kind == "website")
+        .map(|column| column.view_label.clone())
+        .collect::<Vec<_>>();
+    let result = snapshot(&state);
+    drop(state);
+    if let Some(window) = app.get_window("workspace") {
+        for label in active_views {
+            if let Some(view) = window.get_webview(&label) {
+                native_views::refresh_cosmetic_filter(&view, &label);
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]

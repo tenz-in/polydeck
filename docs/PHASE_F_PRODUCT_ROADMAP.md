@@ -22,7 +22,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 6 | F6 — Feed Rewind (approved future exploration) | Explicit per-column bounded downward browsing aid | Separate technical/provider review and opt-in UX approval; no post harvesting or reading-state tracking |
 | 7 | F7 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility was accepted for implementation; F5.2A is at owner review with production callback behavior, current advisory refresh, compatibility, lifecycle, and resource validation pending. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility and the limited F5.2A loopback cases were accepted. F5.2B matcher-only performance passed; broad compatibility, updater runtime, lifecycle, resource and advisory checks remain pending. F5.2D integrates CSS cosmetics under the existing Block Ads setting, but live Reddit/WebView2 acceptance remains pending. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; the former distribution/release package is renumbered F7.
 
 ## F1 — Product foundation and reliability
 
@@ -164,19 +164,19 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ## F5 — Ad and tracker blocking (GitHub Issue #1)
 
-**Current status:** F5.1 feasibility was owner-accepted for scoped integration. F5.2A pins a network-only engine, includes licensed EasyList/EasyPrivacy snapshots, and adds opt-in global/per-column settings and exact-origin exceptions. Automated matcher/config/capability tests and a Windows release build pass. The production WebView2 callback’s controlled loopback test and enabled/disabled resource measurements remain pending because loopback networking is blocked in the agent host; no F5 acceptance is claimed. See [F5.2A evidence](evidence/f5/F5_2A_PRODUCTION_ADBLOCK_INTEGRATION.md).
+**Current status:** F5.1 feasibility was owner-accepted for scoped integration. F5.2A's controlled production WebView2 loopback cases were owner-confirmed. F5.2B release matcher verification passed its five-sample microbenchmark. The owner approved a CSS-only exception in F5.2C; F5.2D now integrates cosmetic hide selectors under the existing Block Ads preference. The app defaults off, runs no scriptlets/procedural actions, and introduces no new commands or dependencies. Automated application validation passes. Actual Reddit/WebView2 visual comparison, CSP behavior and several broader F5 performance/update/security checks remain pending. F5 is not accepted at this gate. See [F5.2D evidence](evidence/f5/F5_2D_SECURE_COSMETIC_INTEGRATION.md), [F5.2C evidence](evidence/f5/F5_2C_COSMETIC_FEASIBILITY.md), [F5.2B evidence](evidence/f5/F5_2B_COMPATIBILITY_AND_UPDATES.md), and [F5.2A evidence](evidence/f5/F5_2A_PRODUCTION_ADBLOCK_INTEGRATION.md).
 
 ### Work
 
-- Complete the F5.2A controlled local WebView2 callback test before external website compatibility. Keep blocking off by default, with global and per-column enable/pause, exact-origin exceptions, aggregate local counters, and an immediate per-column recovery path.
+- Complete the owner-side F5.2D CSS-disabled/enabled Reddit comparison using fresh disposable roots. Keep blocking off by default and preserve global/per-column policy and exact-origin exceptions; verify that toggling Block Ads removes/reapplies only Polydeck's owned fixed-action stylesheet without unnecessary page reload.
 - Audit each supported WebView2 resource type and first-party/source context. Preserve fail-open behavior for unknown types/context and the fixed empty blocking response.
 - Keep pinned list snapshots separate from application code, with provenance, attribution, checksum validation, and no automatic downloads. A secure updater remains a separate review item.
 - Measure matcher and COM callback latency, startup, memory, idle/active CPU, and lifecycle with filtering on and off, including four and eight instantiated WebViews where feasible.
-- Run a fresh advisory audit and controlled live-site compatibility checks only after the owner has reviewed the loopback result and recovery behavior.
+- Run controlled live-site compatibility checks, a fresh advisory audit, WebView2 callback/multiview performance, update runtime, and shutdown checks before closing F5.
 
 ### Exit criteria
 
-- Owner review accepts the F5.2A controls and controlled runtime behavior.
+- Owner review accepts the F5.2D WebView2 cosmetic behavior and controlled Reddit compatibility; the earlier F5.2A loopback behavior remains accepted.
 - Security review covers URL matching, redirects, resource types, source context, local-file handling, list integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 

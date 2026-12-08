@@ -1,5 +1,5 @@
-//! Local, network-only request filtering. This module never logs request URLs,
-//! headers, cookies, page bodies or rule-match details.
+//! Local network filtering and bounded cosmetic CSS selection. This module
+//! never logs request URLs, headers, cookies, page bodies or rule-match details.
 
 use std::{
     collections::HashMap,
@@ -37,6 +37,17 @@ const EASYPRIVACY_URL: &str = "https://easylist.to/easylist/easyprivacy.txt";
 const LIST_CACHE_DIR: &str = "filter-lists";
 const MANIFEST_NAME: &str = "current.json";
 const LATENCY_BUCKETS: usize = 16;
+// Bounds for CSS generated from filter-list selectors. Candidate-count or
+// aggregate-output overflow fails open for the document. Unsupported
+// individual selectors are omitted as whole rules, never truncated.
+const COSMETIC_MAX_SELECTORS: usize = 512;
+const COSMETIC_MAX_SELECTOR_BYTES: usize = 2 * 1024;
+const COSMETIC_MAX_STYLESHEET_BYTES: usize = 64 * 1024;
+const COSMETIC_STYLE_ID: &str = "polydeck-filtered-elements";
+
+pub(crate) fn cosmetic_style_id() -> &'static str {
+    COSMETIC_STYLE_ID
+}
 static UPDATE_LOCK: Mutex<()> = Mutex::new(());
 static ENGINE_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
@@ -64,6 +75,7 @@ impl Drop for CallbackTimer {
 pub(crate) struct CompiledEngines {
     ads: Engine,
     trackers: Engine,
+    ads_cosmetic: Engine,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -294,6 +306,36 @@ impl FilterRuntime {
         blocked_ads || blocked_trackers
     }
 
+    /// Build a bounded stylesheet from EasyList's hide selectors only.
+    /// Procedural rules, scriptlets, page-derived selectors, and CSS
+    /// declarations from filter-list data are deliberately never used.
+    pub fn cosmetic_stylesheet_for(&self, column_id: &str, document_url: &str) -> Option<String> {
+        let document = validated_cosmetic_document_url(document_url)?;
+        let preferences = self.preferences();
+        let policy = self
+            .policies
+            .lock()
+            .ok()
+            .and_then(|policies| policies.get(column_id).and_then(Weak::upgrade))
+            .map(|policy| policy.load(Ordering::Acquire))
+            .unwrap_or(0);
+        if policy == 2 || (policy != 1 && !preferences.block_ads) {
+            return None;
+        }
+        let origin = document.origin().ascii_serialization();
+        if preferences
+            .site_exceptions
+            .iter()
+            .any(|item| item == &origin)
+        {
+            return None;
+        }
+        let engines = self.engines.read().ok()?;
+        let engines = engines.as_ref()?;
+        let resources = engines.ads_cosmetic.url_cosmetic_resources(document_url);
+        build_cosmetic_stylesheet(resources.hide_selectors)
+    }
+
     pub fn metrics(&self) -> FilterMetricsSnapshot {
         FilterMetricsSnapshot {
             checked: self.metrics.checked.load(Ordering::Relaxed),
@@ -370,6 +412,7 @@ fn engines_from_text(easylist: &str, easyprivacy: &str) -> CompiledEngines {
     CompiledEngines {
         ads: engine_for_list(easylist),
         trackers: engine_for_list(easyprivacy),
+        ads_cosmetic: cosmetic_engine_for_list(easylist),
     }
 }
 
@@ -743,6 +786,77 @@ fn engine_for_list(text: &str) -> Engine {
     Engine::new_with_filter_set(set)
 }
 
+fn cosmetic_engine_for_list(text: &str) -> Engine {
+    let mut set = FilterSet::new(false);
+    set.add_filter_list(
+        text.to_owned(),
+        ParseOptions {
+            rule_types: RuleTypes::CosmeticOnly,
+            ..ParseOptions::default()
+        },
+    );
+    Engine::new_with_filter_set(set)
+}
+
+fn validated_cosmetic_document_url(value: &str) -> Option<Url> {
+    let url = Url::parse(value).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port_or_known_default() != Some(443)
+    {
+        return None;
+    }
+    let url::Host::Domain(host) = url.host()? else {
+        return None;
+    };
+    let host = host.to_ascii_lowercase();
+    if !host.contains('.')
+        || [".localhost", ".local", ".test", ".invalid", ".example"]
+            .iter()
+            .any(|suffix| host == suffix.trim_start_matches('.') || host.ends_with(suffix))
+        || matches!(host.as_str(), "localhost" | "tauri.localhost")
+    {
+        return None;
+    }
+    Some(url)
+}
+
+fn build_cosmetic_stylesheet(selectors: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut selectors = selectors.into_iter().collect::<Vec<_>>();
+    selectors.sort_unstable();
+    selectors.dedup();
+    if selectors.is_empty() || selectors.len() > COSMETIC_MAX_SELECTORS {
+        return None;
+    }
+
+    let mut css = String::new();
+    for selector in selectors {
+        // Fixed declaration is the only action. Reject delimiters and control
+        // characters that could escape the selector position or create extra
+        // rules. An unsupported selector is omitted; aggregate overflow
+        // below fails open for the complete document.
+        if selector.is_empty()
+            || selector.len() > COSMETIC_MAX_SELECTOR_BYTES
+            || selector.trim() != selector
+            || selector.starts_with('@')
+            || selector.contains("/*")
+            || selector.contains("*/")
+            || selector
+                .chars()
+                .any(|ch| ch.is_control() || matches!(ch, '{' | '}' | ';' | '\\'))
+        {
+            continue;
+        }
+        let rule = format!("{selector} {{ display: none !important; }}\n");
+        if css.len().saturating_add(rule.len()) > COSMETIC_MAX_STYLESHEET_BYTES {
+            return None;
+        }
+        css.push_str(&rule);
+    }
+    (!css.is_empty()).then_some(css)
+}
+
 fn verified_list<'a>(
     name: &str,
     bytes: &'a [u8],
@@ -858,6 +972,141 @@ mod tests {
         assert!(validate_remote_list("EasyPrivacy", &easylist).is_err());
         assert!(validate_remote_list("EasyList", b"<html>not a list</html>").is_err());
         assert!(validate_remote_list("EasyList", &vec![b'x'; SNAPSHOT_MAX_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn cosmetic_filtering_follows_block_ads_policy_and_origin_exceptions() {
+        let runtime = FilterRuntime::new();
+        let list = test_list("EasyList", "reddit.com##.promoted-card");
+        let text = std::str::from_utf8(&list).unwrap();
+        runtime
+            .install_engines(engines_from_text(text, "[Adblock Plus 2.0]\n"))
+            .unwrap();
+        let _policy = runtime.register_view("reddit-column", "inherit").unwrap();
+        let url = "https://www.reddit.com/r/popular/";
+
+        // Disabled baseline: neither network preference implies CSS insertion.
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", url)
+                .is_none()
+        );
+        runtime
+            .set_preferences(FilterPreferences {
+                block_ads: false,
+                block_trackers: true,
+                site_exceptions: Vec::new(),
+            })
+            .unwrap();
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", url)
+                .is_none()
+        );
+
+        runtime
+            .set_preferences(FilterPreferences {
+                block_ads: true,
+                block_trackers: false,
+                site_exceptions: Vec::new(),
+            })
+            .unwrap();
+        let stylesheet = runtime
+            .cosmetic_stylesheet_for("reddit-column", url)
+            .unwrap();
+        assert!(stylesheet.contains(".promoted-card { display: none !important; }"));
+        assert!(!stylesheet.contains("<script"));
+        assert!(!stylesheet.contains("url("));
+
+        runtime
+            .set_view_policy("reddit-column", "disabled")
+            .unwrap();
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", url)
+                .is_none()
+        );
+        runtime.set_view_policy("reddit-column", "enabled").unwrap();
+        runtime
+            .set_preferences(FilterPreferences {
+                block_ads: false,
+                block_trackers: false,
+                site_exceptions: vec!["https://www.reddit.com".into()],
+            })
+            .unwrap();
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", url)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn cosmetic_filtering_only_targets_safe_external_https_documents() {
+        for url in [
+            "http://news.example/",
+            "https://localhost/",
+            "https://test/",
+            "https://127.0.0.1/",
+            "https://tauri.localhost/",
+            "https://user@news.example/",
+            "https://news.example:444/",
+        ] {
+            assert!(validated_cosmetic_document_url(url).is_none(), "{url}");
+        }
+        assert!(validated_cosmetic_document_url("https://www.reddit.com/").is_some());
+    }
+
+    #[test]
+    fn cosmetic_stylesheet_has_fixed_action_and_fails_open_at_bounds() {
+        let stylesheet = build_cosmetic_stylesheet([".ad-card".to_owned()]).unwrap();
+        assert_eq!(stylesheet, ".ad-card { display: none !important; }\n");
+        assert!(build_cosmetic_stylesheet([".x { color:red }".to_owned()]).is_none());
+        assert!(
+            build_cosmetic_stylesheet(["@import url(https://bad.example/x)".to_owned()]).is_none()
+        );
+        assert!(build_cosmetic_stylesheet([".x;body".to_owned()]).is_none());
+        assert!(build_cosmetic_stylesheet([".x/*".to_owned()]).is_none());
+        assert!(build_cosmetic_stylesheet(["x".repeat(COSMETIC_MAX_SELECTOR_BYTES + 1)]).is_none());
+        assert_eq!(
+            build_cosmetic_stylesheet([".valid".to_owned(), "\\unsafe".to_owned()]).unwrap(),
+            ".valid { display: none !important; }\n"
+        );
+        assert!(
+            build_cosmetic_stylesheet(
+                (0..=COSMETIC_MAX_SELECTORS).map(|index| format!(".ad-{index}"))
+            )
+            .is_none()
+        );
+        assert!(
+            build_cosmetic_stylesheet(
+                (0..40).map(|index| { format!(".ad-{index}{}", "x".repeat(1_800)) })
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn bundled_easylist_produces_bounded_reddit_stylesheet() {
+        let runtime = FilterRuntime::new();
+        runtime.install_engines(compile_engines().unwrap()).unwrap();
+        runtime
+            .set_preferences(FilterPreferences {
+                block_ads: true,
+                block_trackers: false,
+                site_exceptions: Vec::new(),
+            })
+            .unwrap();
+        let _policy = runtime
+            .register_view("reddit-live-test", "inherit")
+            .unwrap();
+        let css = runtime
+            .cosmetic_stylesheet_for("reddit-live-test", "https://www.reddit.com/r/popular/")
+            .expect("bundled EasyList should provide bounded Reddit selectors");
+        assert!(!css.is_empty());
+        assert!(css.len() <= COSMETIC_MAX_STYLESHEET_BYTES);
+        assert!(css.contains("display: none !important"));
+        assert!(css.contains("promoted") || css.contains("shreddit-ad-post"));
     }
 
     #[test]

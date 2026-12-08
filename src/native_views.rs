@@ -241,8 +241,16 @@ pub fn create(
             }
             is_allowed_navigation(url)
         })
-        .on_page_load(move |_, payload| {
+        .on_page_load(move |webview, payload| {
             crate::record_startup_page_load(&diagnostic_label, payload.event());
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                let loaded_url = payload.url().clone();
+                // A delayed Finished event must not install CSS into a newer
+                // document after a fast redirect or navigation.
+                if webview.url().is_ok_and(|current| current == loaded_url) {
+                    apply_cosmetic_filter(&webview, &diagnostic_label, &loaded_url);
+                }
+            }
         })
         .on_new_window(deny_new_window)
         .on_permission_request(deny_permissions);
@@ -267,6 +275,35 @@ pub fn create(
         }
     }
     Ok(())
+}
+
+/// Refresh only Polydeck's bounded cosmetic stylesheet in the current
+/// top-level HTTPS document. No page data is read and no page-to-host channel
+/// is created. A stale URL check is repeated inside the evaluated code to
+/// protect against navigation between the native check and evaluation.
+pub(crate) fn refresh_cosmetic_filter(view: &Webview, label: &str) {
+    let Ok(url) = view.url() else { return };
+    apply_cosmetic_filter(view, label, &url);
+}
+
+fn apply_cosmetic_filter(view: &Webview, label: &str, expected_url: &Url) {
+    if !matches!(view.url(), Ok(current) if current == *expected_url) {
+        return;
+    }
+    let css = crate::adblock_filter::global()
+        .cosmetic_stylesheet_for(label, expected_url.as_str())
+        .unwrap_or_default();
+    let (Ok(expected_json), Ok(css_json), Ok(style_id_json)) = (
+        serde_json::to_string(expected_url.as_str()),
+        serde_json::to_string(&css),
+        serde_json::to_string(crate::adblock_filter::cosmetic_style_id()),
+    ) else {
+        return;
+    };
+    let script = format!(
+        "(()=>{{if(window.top!==window||window.location.href!=={expected_json})return;const id={style_id_json};const old=document.getElementById(id);const css={css_json};if(!css){{if(old&&old instanceof HTMLStyleElement)old.remove();return}}let node=old;if(node&&!(node instanceof HTMLStyleElement)){{node.remove();node=null}}if(!node){{node=document.createElement('style');node.id=id;node.setAttribute('data-polydeck-owned','');(document.head||document.documentElement).appendChild(node)}}if(node.textContent!==css)node.textContent=css;}})();"
+    );
+    let _ = view.eval(script);
 }
 
 #[cfg(windows)]
