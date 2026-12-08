@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F5.2C — Synthetic cosmetic-filter probe</title>
+  <link rel="stylesheet" href="probe.css">
+  <script defer src="probe.js"></script>
+</head>
+<body>
+  <header><p class="eyebrow">ISOLATED SYNTHETIC FIXTURE</p><h1>Cosmetic CSS probe</h1>
+    <p>Bundled local content only. No live sites, user profiles, accounts or external requests.</p></header>
+  <main>
+    <section><h2>Static and delayed content</h2>
+      <article class="fixture-card" id="ordinary">Ordinary synthetic post <span class="status">should remain visible</span></article>
+      <article class="fixture-card synthetic-promoted" id="promoted-static">Synthetic sponsored post A</article>
+      <article class="fixture-card" data-sponsored="true" id="promoted-attribute">Synthetic sponsored post B</article>
+      <div id="delayed" aria-live="polite">A matching item will be inserted after one second.</div>
+    </section>
+    <section><h2>Shadow DOM boundary</h2><div id="shadow-host" class="fixture-card">A synthetic shadow-root item is added after one second.</div></section>
+    <section><h2>Probe status</h2><pre id="results">Waiting for fixture checks…</pre></section>
+  </main>
+</body>
+</html>

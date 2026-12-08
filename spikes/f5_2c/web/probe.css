@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 16px "Segoe UI", sans-serif; background: #171b21; color: #eaf1fa; }
+* { box-sizing: border-box; }
+body { max-width: 840px; margin: 0 auto; padding: 30px; }
+header, section { border: 1px solid #394554; border-radius: 12px; padding: 18px; margin-bottom: 16px; background: #202731; }
+h1 { margin: 4px 0 8px; color: #9fc5ff; } h2 { margin-top: 0; font-size: 17px; }
+.eyebrow { color: #80adf2; font-size: 12px; letter-spacing: .12em; font-weight: 700; }
+.fixture-card { padding: 14px; margin: 8px 0; border-radius: 8px; background: #303b49; }
+.status { color: #b6cfec; margin-left: 10px; }
+#results { white-space: pre-wrap; color: #b8d6ff; }

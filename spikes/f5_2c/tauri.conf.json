@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Polydeck F5.2C Cosmetic Probe",
+  "version": "0.1.0",
+  "identifier": "local.polydeck.f5_2c.cosmetic_probe",
+  "build": { "frontendDist": "web" },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": [],
+      "csp": "default-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; connect-src 'none'"
+    }
+  },
+  "bundle": { "active": false }
+}
