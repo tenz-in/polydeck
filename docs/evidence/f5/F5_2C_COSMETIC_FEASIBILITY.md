@@ -32,7 +32,7 @@ The release prototype compiles the bundled EasyList cosmetic rules for the Reddi
 
 The bundled page has two static synthetic sponsored elements, a delayed element inserted after load, an ordinary visible item, and an element inside an open Shadow DOM. CSS selector matching is expected to hide the two static elements and delayed item. Document CSS cannot cross a Shadow DOM boundary, so its inner sponsored element is expected to remain visible. This demonstrates both the useful dynamic-CSS property and the platform boundary once the Windows runtime fixture is visually confirmed.
 
-**Runtime status:** the release executable built and was launched as a uniquely titled window with its disposable profile path. The UI inspection bridge failed twice while capturing window state; therefore actual computed styles, dynamic insertion rendering, Shadow DOM results, and screenshot evidence are **PENDING**, not PASS. Do not treat process/window creation as rendering validation. There is no live-site evidence.
+**Owner runtime status: PASS — synthetic WebView2 fixture.** The owner ran the fixture and reported these computed values: ordinary `block`; `promoted-static`, `promoted-attribute`, and delayed `promoted-dynamic` all `none`; `shadow-inner` `block`; `shadow-host` `block`. This confirms the intended CSS-only behavior for static and dynamically inserted synthetic content and the expected Shadow DOM limitation. No live Reddit page was involved. The earlier agent-side UI inspection timeout remains part of the history, but is superseded by this owner-executed fixture result. A disabled-CSS baseline comparison has not yet been recorded and remains **PENDING for F5.2D**.
 
 Run from the repository root:
 
@@ -92,8 +92,9 @@ The separate F5.2B requirement is already satisfied for the **matcher-only relea
 | Network-only architecture explains inline sponsored items | LIKELY / EVIDENCE-BASED | Cannot establish whether current live cards make separate requests; no live DOM accessed |
 | CSS-only fixed declaration and isolated synthetic engine | PASS — source/automated | Three Rust tests pass; no production source or dependency changes |
 | Windows/Tauri release prototype builds | PASS | `target/f5_2c_cosmetic_build/release/polydeck-f5-2c-cosmetic-probe.exe` |
-| Actual CSS rendered in WebView2 and dynamic synthetic item hidden | PENDING | Window enumerated, but UI bridge state capture timed out twice |
-| Shadow DOM boundary visually confirmed | PENDING | Expected limitation from CSS model; fixture runtime not observed |
+| Enabled CSS rendered in WebView2; ordinary element remained visible; static and delayed synthetic sponsored elements hidden | PASS — owner-executed | Computed display values: ordinary `block`; static, attribute and delayed promoted elements `none` |
+| Shadow DOM boundary confirmed | PASS — owner-executed | Internal matching element and host remained `block`, as expected for document-level CSS that does not pierce the shadow root |
+| Disabled-CSS baseline comparison | PENDING — F5.2D | Not yet documented; keep distinct from the enabled fixture PASS |
 | CSS-validation feature expanded dependency tree/build | PENDING — environment-blocked | Optional crates absent; crates.io DNS failed; production graph unchanged |
 | Real-site Reddit compatibility/effectiveness | PENDING | Not authorized or attempted in this isolated package |
 | CSP, navigation-race, exception removal, multi-view/style performance | PENDING | Requires focused later security/runtime validation |
@@ -101,4 +102,4 @@ The separate F5.2B requirement is already satisfied for the **matcher-only relea
 
 ## Recommendation
 
-**F5.2C recommendation: CONDITIONAL GO for architecture review only; NO production integration authorization.** Evidence supports a generic EasyList-driven CSS-only path as a plausible way to hide first-party sponsored cards and confirms relevant Reddit selectors exist in the bundled snapshot. Before any production exception to the external-site-injection prohibition, review the origin/generation gating and stylesheet removal model, resolve the optional CSS-validation dependency review, and obtain actual synthetic WebView2 rendering evidence. Live Reddit effectiveness remains unproven. Keep cosmetics disabled/unimplemented in Polydeck until that boundary is explicitly approved.
+**F5.2C recommendation: CONDITIONAL GO for architecture review only; NO production integration authorization.** Evidence supports a generic EasyList-driven CSS-only path as a plausible way to hide first-party sponsored cards, confirms relevant Reddit selectors exist in the bundled snapshot, and now includes owner-verified synthetic WebView2 rendering. Before production integration, the owner must explicitly approve the narrowly scoped CSS-only external-page exception, and the design review must settle origin/navigation-generation gating, stylesheet removal, CSS validation dependency handling, and the disabled-baseline comparison. Live Reddit effectiveness remains unproven. Keep cosmetics disabled/unimplemented in Polydeck until those gates pass.
