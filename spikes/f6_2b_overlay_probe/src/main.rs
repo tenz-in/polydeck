@@ -89,10 +89,19 @@ mod app {
         window: &Window,
         root: &PathBuf,
         index: usize,
+        state: &ProbeState,
     ) -> tauri::Result<Webview<tauri::Wry>> {
+        log(
+            state,
+            &format!("fixture_stage=profile-create column={}", index + 1),
+        );
         let profile = root.join(format!("view-{}", index + 1));
         fs::create_dir_all(&profile).map_err(tauri::Error::Io)?;
         let expected_query = format!("view={}", index + 1);
+        log(
+            state,
+            &format!("fixture_stage=builder-create column={}", index + 1),
+        );
         let builder = WebviewBuilder::new(
             format!("overlay-fixture-{}", index + 1),
             WebviewUrl::App(format!("rewind_fixture.html?{expected_query}").into()),
@@ -106,11 +115,22 @@ mod app {
                 && url.path() == "/rewind_fixture.html"
                 && url.query() == Some(expected_query.as_str())
         });
-        window.add_child(
+        log(
+            state,
+            &format!("fixture_stage=add-child column={}", index + 1),
+        );
+        let result = window.add_child(
             builder,
             LogicalPosition::new(index as f64 * COLUMN_WIDTH as f64, HEADER_HEIGHT as f64),
             LogicalSize::new(COLUMN_WIDTH as f64, 600.0),
-        )
+        );
+        if let Err(error) = &result {
+            log(
+                state,
+                &format!("fixture_error column={} error={error}", index + 1),
+            );
+        }
+        result
     }
 
     fn layout(window: &Window, state: &ProbeState) -> Result<(), String> {
@@ -309,11 +329,28 @@ mod app {
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let (root, demo_on_start) = parse_root().map_err(std::io::Error::other)?;
+        let log_path = root.join("f6-2b-overlay-runtime.jsonl");
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(root.join("f6-2b-overlay-runtime.jsonl"))?;
-        let _ = writeln!(file, "run_start synthetic_only=true");
+            .open(&log_path)?;
+        let _ = writeln!(
+            file,
+            "run_start synthetic_only=true pid={}",
+            std::process::id()
+        );
+        let _ = file.flush();
+        let panic_log_path = log_path.clone();
+        std::panic::set_hook(Box::new(move |_| {
+            if let Ok(mut panic_log) = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&panic_log_path)
+            {
+                let _ = writeln!(panic_log, "panic_detected=true");
+                let _ = panic_log.flush();
+            }
+        }));
         let state = Arc::new(ProbeState {
             root: root.clone(),
             log: Mutex::new(file),
@@ -324,59 +361,77 @@ mod app {
             active: AtomicBool::new(false),
         });
         let state_setup = state.clone();
+        let startup_failure = Arc::new(Mutex::new(None::<String>));
+        let startup_failure_setup = startup_failure.clone();
         let result = tauri::Builder::default()
             .setup(move |app| {
-                log(&state_setup, "setup stage=window-create");
-                let window = WindowBuilder::new(app, "f6-2b-overlay")
-                    .title("F6.2B — Synthetic Native Overlay Prototype")
-                    .inner_size(1180.0, 760.0)
-                    .build()?;
-                let mut views = Vec::new();
-                for index in 0..VIEW_COUNT {
-                    log(&state_setup, &format!("setup stage=fixture-create column={}", index + 1));
-                    views.push(make_fixture(&window, &state_setup.root, index)?);
-                    log(&state_setup, &format!("setup stage=fixture-created column={}", index + 1));
-                }
-                let scale = window.scale_factor()? as f32;
-                let physical = window.inner_size()?;
-                let logical_height = physical.height as f32 / scale;
-                let hwnd = window.hwnd()?.0 as HWND;
-                let asset = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/icon_rewind.gif");
-                log(&state_setup, "setup stage=overlay-create");
-                let overlay = unsafe { OverlayHandle::create(hwnd, 0, 0, (COLUMN_WIDTH as f32 * scale) as i32, (logical_height * scale) as i32, scale, &asset) }.map_err(std::io::Error::other)?;
-                log(&state_setup, "setup stage=overlay-created");
-                let overlay = Arc::new(overlay);
-                state_setup.views.lock().unwrap().extend(views);
-                *state_setup.overlay.lock().unwrap() = Some(overlay);
-                state_setup.horizontal_offset.store(0, Ordering::SeqCst);
-                layout(&window, &state_setup).map_err(std::io::Error::other)?;
-                let mut child = unsafe { GetWindow(hwnd, GW_CHILD) };
-                let mut child_count = 0usize;
-                while !child.is_null() && child_count < 128 {
-                    child_count += 1;
-                    child = unsafe { GetWindow(child, GW_HWNDNEXT) };
-                }
-                log(&state_setup, &format!("ready window_child_count={child_count} overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated scale={scale:.2} asset_frames=91"));
+                let mut stage = String::from("window-create");
+                let setup_result: Result<(), Box<dyn std::error::Error>> = (|| {
+                    log(&state_setup, "setup stage=window-create");
+                    let window = WindowBuilder::new(app, "f6-2b-overlay")
+                        .title("F6.2B — Synthetic Native Overlay Prototype")
+                        .inner_size(1180.0, 760.0)
+                        .build()?;
+                    let mut views = Vec::new();
+                    for index in 0..VIEW_COUNT {
+                        stage = format!("fixture-create column={}", index + 1);
+                        log(&state_setup, &format!("setup stage={stage}"));
+                        views.push(make_fixture(&window, &state_setup.root, index, &state_setup)?);
+                        log(&state_setup, &format!("setup stage=fixture-created column={}", index + 1));
+                    }
+                    stage = String::from("overlay-create");
+                    let scale = window.scale_factor()? as f32;
+                    let physical = window.inner_size()?;
+                    let logical_height = physical.height as f32 / scale;
+                    let hwnd = window.hwnd()?.0 as HWND;
+                    let asset = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/icon_rewind.gif");
+                    log(&state_setup, &format!("setup stage=overlay-create gif_present={}", asset.is_file()));
+                    let overlay = unsafe { OverlayHandle::create(hwnd, 0, 0, (COLUMN_WIDTH as f32 * scale) as i32, (logical_height * scale) as i32, scale, &asset) }.map_err(std::io::Error::other)?;
+                    log(&state_setup, "setup stage=overlay-created");
+                    let frame_count = overlay.frame_count();
+                    let overlay = Arc::new(overlay);
+                    state_setup.views.lock().unwrap().extend(views);
+                    *state_setup.overlay.lock().unwrap() = Some(overlay);
+                    state_setup.horizontal_offset.store(0, Ordering::SeqCst);
+                    stage = String::from("initial-layout");
+                    layout(&window, &state_setup).map_err(std::io::Error::other)?;
+                    let mut child = unsafe { GetWindow(hwnd, GW_CHILD) };
+                    let mut child_count = 0usize;
+                    while !child.is_null() && child_count < 128 {
+                        child_count += 1;
+                        child = unsafe { GetWindow(child, GW_HWNDNEXT) };
+                    }
+                    log(&state_setup, &format!("ready window_child_count={child_count} overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated scale={scale:.2} asset_frames={frame_count}"));
 
-                log(&state_setup, "setup stage=menu-create");
-                let target_items: Vec<MenuItem<tauri::Wry>> = (1..=4).map(|n| MenuItem::with_id(app, format!("target-{n}"), format!("Target synthetic column {n}"), true, None::<&str>)).collect::<tauri::Result<_>>()?;
-                let target_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = target_items.iter().map(|x| x as _).collect();
-                let target_menu = Submenu::with_items(app, "Target", true, &target_refs)?;
-                let levels = [("soft", "Soft"), ("medium", "Medium"), ("strong", "Strong"), ("extreme", "Extreme")];
-                let level_items: Vec<MenuItem<tauri::Wry>> = levels.iter().map(|(id, label)| MenuItem::with_id(app, format!("run-{id}"), *label, true, None::<&str>)).collect::<tauri::Result<_>>()?;
-                let level_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = level_items.iter().map(|x| x as _).collect();
-                let rewind_menu = Submenu::with_items(app, "Run bounded synthetic rewind", true, &level_refs)?;
-                let prev = MenuItem::with_id(app, "previous", "Previous workspace segment", true, None::<&str>)?;
-                let next = MenuItem::with_id(app, "next", "Next workspace segment", true, None::<&str>)?;
-                let cancel = MenuItem::with_id(app, "cancel", "Cancel Rewind", true, None::<&str>)?;
-                let sep = PredefinedMenuItem::separator(app)?;
-                let menu = Menu::with_items(app, &[&target_menu, &rewind_menu, &sep, &prev, &next, &cancel])?;
-                window.set_menu(menu)?;
-                if demo_on_start {
-                    start_overlay_demo(state_setup.clone());
+                    stage = String::from("menu-create");
+                    log(&state_setup, &format!("setup stage={stage}"));
+                    let target_items: Vec<MenuItem<tauri::Wry>> = (1..=4).map(|n| MenuItem::with_id(app, format!("target-{n}"), format!("Target synthetic column {n}"), true, None::<&str>)).collect::<tauri::Result<_>>()?;
+                    let target_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = target_items.iter().map(|x| x as _).collect();
+                    let target_menu = Submenu::with_items(app, "Target", true, &target_refs)?;
+                    let levels = [("soft", "Soft"), ("medium", "Medium"), ("strong", "Strong"), ("extreme", "Extreme")];
+                    let level_items: Vec<MenuItem<tauri::Wry>> = levels.iter().map(|(id, label)| MenuItem::with_id(app, format!("run-{id}"), *label, true, None::<&str>)).collect::<tauri::Result<_>>()?;
+                    let level_refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = level_items.iter().map(|x| x as _).collect();
+                    let rewind_menu = Submenu::with_items(app, "Run bounded synthetic rewind", true, &level_refs)?;
+                    let prev = MenuItem::with_id(app, "previous", "Previous workspace segment", true, None::<&str>)?;
+                    let next = MenuItem::with_id(app, "next", "Next workspace segment", true, None::<&str>)?;
+                    let cancel = MenuItem::with_id(app, "cancel", "Cancel Rewind", true, None::<&str>)?;
+                    let sep = PredefinedMenuItem::separator(app)?;
+                    let menu = Menu::with_items(app, &[&target_menu, &rewind_menu, &sep, &prev, &next, &cancel])?;
+                    stage = String::from("menu-attach");
+                    window.set_menu(menu)?;
+                    if demo_on_start {
+                        start_overlay_demo(state_setup.clone());
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = &setup_result {
+                    let detail = format!("startup_error stage={stage} error={error}");
+                    log(&state_setup, &detail);
+                    if let Ok(mut failure) = startup_failure_setup.lock() {
+                        *failure = Some(detail);
+                    }
                 }
-                let _ = app;
-                Ok(())
+                setup_result
             })
             .on_window_event({
                 let state = state.clone();
@@ -420,11 +475,16 @@ mod app {
         let result = match result {
             Ok(app) => app,
             Err(error) => {
-                log(
-                    &state,
-                    &format!("startup_error stage=tauri-build error={error}"),
-                );
-                return Err(Box::new(error));
+                let detail = startup_failure
+                    .lock()
+                    .ok()
+                    .and_then(|failure| failure.clone())
+                    .unwrap_or_else(|| format!("startup_error stage=tauri-build error={error}"));
+                log(&state, &detail);
+                return Err(Box::new(std::io::Error::other(format!(
+                    "{detail}\nDiagnostic trace: {}",
+                    log_path.display()
+                ))));
             }
         };
 
@@ -442,6 +502,25 @@ mod app {
             }
         });
         Ok(())
+    }
+
+    pub fn show_startup_error(error: &str) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let title: Vec<u16> = "F6.2B Overlay Prototype\0".encode_utf16().collect();
+        let message: Vec<u16> = format!(
+            "The synthetic overlay prototype could not start.\n\n{error}\n\nCheck the indicated runtime trace for the failed startup stage."
+        )
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                message.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
     }
 
     #[cfg(test)]
@@ -474,6 +553,7 @@ mod app {
 fn main() {
     if let Err(error) = app::run() {
         eprintln!("F6.2B overlay probe error: {error}");
+        app::show_startup_error(&error.to_string());
         std::process::exit(1);
     }
 }

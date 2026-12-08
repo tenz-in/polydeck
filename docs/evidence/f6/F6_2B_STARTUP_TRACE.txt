@@ -1,0 +1,35 @@
+# Sanitized F6.2B release startup and normal-close trace
+# Local synthetic fixtures only. PID and disposable path omitted.
+
+run_start synthetic_only=true
+setup stage=window-create
+setup stage=fixture-create column=1
+fixture_stage=profile-create column=1
+fixture_stage=builder-create column=1
+fixture_stage=add-child column=1
+setup stage=fixture-created column=1
+setup stage=fixture-create column=2
+fixture_stage=profile-create column=2
+fixture_stage=builder-create column=2
+fixture_stage=add-child column=2
+setup stage=fixture-created column=2
+setup stage=fixture-create column=3
+fixture_stage=profile-create column=3
+fixture_stage=builder-create column=3
+fixture_stage=add-child column=3
+setup stage=fixture-created column=3
+setup stage=fixture-create column=4
+fixture_stage=profile-create column=4
+fixture_stage=builder-create column=4
+fixture_stage=add-child column=4
+setup stage=fixture-created column=4
+setup stage=overlay-create gif_present=true
+setup stage=overlay-created
+layout scale=1.50 viewport_logical=1180x760 offset=0 selected=1 target_x=0 overlay_aligned=true
+ready window_child_count=4 overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated scale=1.50 asset_frames=91
+setup stage=menu-create
+layout scale=1.50 viewport_logical=1180x740 offset=0 selected=1 target_x=0 overlay_aligned=true
+exit=normal
+
+[measurement]
+The launch used `run-overlay-probe.ps1` with its fresh generated root. The visible synthetic window remained open until Alt+F4, then the launcher reported process exit code 0. This confirms the prototype startup and main-process close path in the agent Windows environment; it does not validate cleanup of every WebView2 child process or the owner's machine.

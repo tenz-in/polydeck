@@ -3,6 +3,12 @@
 **Baseline:** `528fc4b`  
 **Status:** isolated synthetic feasibility work only; production Feed Rewind remains unauthorized.
 
+## Startup follow-up — 2026-12-08
+
+The owner reported an immediate exit/crash from the release prototype. A bounded diagnosis found no repeatable application startup failure: a monitored launch from a different working directory stayed alive for at least 12 seconds and completed four synthetic WebView2 creations, layered overlay/GIF initialization (91 frames), layout, and menu attachment. The incomplete direct-launch trace produced by the agent command harness is inconclusive because detached GUI processes are not reliably retained after the parent command returns. The initial source weakness was that release errors were written only to `eprintln!`, which is invisible in the Windows GUI subsystem, and the trace did not identify the exact Wry child creation stage.
+
+The probe now displays startup errors, logs process ID and finer profile/builder/`add_child` stages, reports the exact setup failure stage, records GIF presence/frame count, and logs a privacy-minimal panic marker. The fresh-root PowerShell launcher was tested end to end: it displayed all synthetic fixture columns, returned process exit code 0 after a normal Alt+F4 close, and printed the trace ending in `exit=normal`. See [F6_2B_STARTUP_FIX.md](F6_2B_STARTUP_FIX.md) and [sanitized startup trace](F6_2B_STARTUP_TRACE.txt). Release tests pass 3/3 and the release executable rebuilds. Owner review and WebView2 process-family cleanup remain **PENDING**. The reported owner's original command and exit code are still unavailable, so that specific failure is not conclusively attributed. No production code or security boundary changed.
+
 ## Current evidence update — 2026-12-08
 
 This update supersedes only the runtime-pending statements below where it records new evidence. Earlier failures and the original baseline remain part of the history.

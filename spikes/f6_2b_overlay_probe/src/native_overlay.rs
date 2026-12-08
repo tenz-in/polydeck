@@ -52,12 +52,7 @@ const OPERATION_MS: u128 = 30_000;
 const TRANSITION_MS: u128 = 150;
 const SCRIM_ALPHA: u32 = 115;
 
-fn should_begin_fade(
-    active: bool,
-    cancelled: bool,
-    elapsed_ms: u128,
-    fading_out: bool,
-) -> bool {
+fn should_begin_fade(active: bool, cancelled: bool, elapsed_ms: u128, fading_out: bool) -> bool {
     active && (cancelled || elapsed_ms >= OPERATION_MS) && !fading_out
 }
 
@@ -65,6 +60,7 @@ pub struct OverlayHandle {
     hwnd: isize,
     state_ptr: isize,
     cancel: Arc<AtomicBool>,
+    frame_count: u32,
 }
 
 impl OverlayHandle {
@@ -104,13 +100,14 @@ impl OverlayHandle {
                 &mut frame_count,
             )
         };
+        let frame_count = frame_count.clamp(1, 128);
         let cancel = Arc::new(AtomicBool::new(false));
         let state = Box::new(OverlayState {
             width: width.max(1),
             height: height.max(1),
             scale: scale.max(0.5),
             image,
-            frame_count: frame_count.clamp(1, 128),
+            frame_count,
             frame: 0,
             gdiplus_token: token,
             cancel: cancel.clone(),
@@ -169,6 +166,7 @@ impl OverlayHandle {
             hwnd: hwnd as isize,
             state_ptr: state_ptr as isize,
             cancel,
+            frame_count,
         };
         overlay.reposition(x, y, width, height);
         Ok(overlay)
@@ -176,6 +174,10 @@ impl OverlayHandle {
 
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
+    }
+
+    pub fn frame_count(&self) -> u32 {
+        self.frame_count
     }
 
     pub fn show(&self, intensity: u32) {
@@ -238,7 +240,6 @@ impl OverlayHandle {
             );
         }
     }
-
 }
 
 impl Drop for OverlayHandle {
@@ -350,13 +351,9 @@ unsafe extern "system" fn window_proc(
                 if should_begin_fade(
                     state.active,
                     state.cancel.load(Ordering::SeqCst),
-                    state
-                        .shown_at
-                        .map(|t| t.elapsed().as_millis())
-                        .unwrap_or(0),
+                    state.shown_at.map(|t| t.elapsed().as_millis()).unwrap_or(0),
                     state.fading_out,
-                )
-                {
+                ) {
                     state.fading_out = true;
                     state.fade_at = Some(now);
                 }
