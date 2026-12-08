@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.2C integrated synthetic runtime complete, owner review pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete, combined owner review pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -180,7 +180,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 - Security review covers URL matching, redirects, resource types, source context, local-file handling, list integrity and privacy.
 - Performance and compatibility remain within approved limits; false positives are recoverable.
 
-## F6 — Feed Rewind (F6.2C integrated synthetic owner review gate)
+## F6 — Feed Rewind (F6.3 synthetic stabilization complete; combined owner review pending)
 
 The owner approved Feed Rewind as a future product package. This package is separate from GitHub Issue #2 and must not be conflated with persistent semantic reading-position restoration.
 
@@ -199,6 +199,8 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 **F6.2B functional stabilization update (2026-12-08):** the non-moving operation was traced to main-world `window.scrollBy` interception by the hostile synthetic fixture plus dispatch-only success accounting. A Tauri menu-event registration mismatch also prevented menu commands from reaching the operation, and selecting an off-screen target could leave a stale overlay rectangle. These have focused fixes. Agent Windows release runtime demonstrates actual isolated-world movement, target reveal/alignment, animated clock, and cancellation through both the overlay button and native menu, followed by normal close. This is synthetic-only evidence; no external site was opened and production Rewind remains unauthorized. Focus, active geometry changes, monitor/DPI edges, reduced motion and process-family criteria remain pending. See [F6.2B functional stabilization](evidence/f6/F6_2B_FUNCTIONAL_STABILIZATION.md).
 
 **F6.2C integration update (2026-12-08):** Feed Rewind is now wired into the production native column menu and application command path. The fixed, bounded scroll function remains isolated from the website main world; only the specific start/cancel commands are granted to the privileged shell. The controller-wide callback lease remains held until the native callback actually completes. A Windows release run against two fresh local fixtures exercised all four intensities, target-only overlay rendering, actual scrolling, overlay-button cancellation, neighboring-column interaction, overlay cleanup and normal application exit. A fixture-only `overflow:hidden` issue was corrected after the first zero-movement run; the successful retry demonstrated actual movement. The owner-reported F6.2B prototype acceptance is recorded separately. Combined integration is awaiting owner review. Public Bluesky/Reddit tests, non-button cancellation modes, DPI/monitor-edge and active geometry changes, GIF/reduced-motion verification, pending callback shutdown and process-family cleanup remain pending. See [F6.2C integration report](evidence/f6/F6_2C_PRODUCTION_INTEGRATION.md) and [sanitized trace](evidence/f6/F6_2C_RUNTIME_TRACE.txt). This does not establish Full Technical GO or Product GO; F7 criteria remain mandatory. F3 remains deferred.
+
+**F6.3 practical stabilization (2026-12-08):** bounded waits now check cancellation/generation frequently; partial end movement receives one bounded dynamic-load wait and at most two zero-progress probes; root scrolling that never moves reports that nested scrollers are unsupported. The call ceiling is 64 for 60 requested viewport steps plus bounded boundary probes; the operation remains capped at 35 seconds. The GIF timer follows its 30 ms average frame interval. Release-mode synthetic Windows runs exercised Soft, Medium, Strong and Extreme, including dynamic content past the prior static boundary, end-of-content, native Cancel, and a nested-only fixture. The target-only overlay disappeared after each terminal result; normal application-window exit returned code 0. The agent's owned-dialog input limitation prevented loading any public test site, so Reddit, Bluesky, news, and generic live-site compatibility remain PENDING. Owner review of the combined build, isolated Cancel latency, focus/geometry transitions, Escape/navigation/workspace/shutdown races, mixed-DPI/monitor placement, 64-call/35-second exhaustion, missing-callback recovery and process-family cleanup also remain PENDING. Live screenshots were inspected but not exported; no owner acceptance, Full Technical GO, Product GO, or F7 start is claimed. See [F6.3 report](evidence/f6/F6_3_PRACTICAL_ACCEPTANCE.md) and [sanitized runtime trace](evidence/f6/F6_3_RUNTIME_TRACE.txt). F3 remains deferred; F7 criteria remain mandatory.
 
 ## F7 — Windows distribution and release readiness
 

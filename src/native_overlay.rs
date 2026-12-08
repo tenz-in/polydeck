@@ -48,8 +48,10 @@ const WM_OVERLAY_HIDE: u32 = WM_APP + 22;
 const WM_OVERLAY_SCALE: u32 = WM_APP + 23;
 const WM_OVERLAY_POSITION: u32 = WM_APP + 24;
 const TIMER: usize = 7;
-const TIMER_MS: u32 = 16;
-const OPERATION_MS: u128 = 30_000;
+// The bundled 91-frame GIF uses 30 ms per frame. The operation limit is 35 s;
+// this watchdog leaves margin for one bounded 1.2 s native callback and UI scheduling.
+const TIMER_MS: u32 = 30;
+const OPERATION_MS: u128 = 40_000;
 const TRANSITION_MS: u128 = 150;
 const SCRIM_ALPHA: u32 = 115;
 
@@ -751,15 +753,16 @@ mod tests {
 
     #[test]
     fn expired_operation_starts_one_fade_and_does_not_restart_it() {
-        assert!(should_begin_fade(true, false, 30_000, false));
-        assert!(!should_begin_fade(true, false, 30_016, true));
+        assert!(!should_begin_fade(true, false, 35_000, false));
+        assert!(should_begin_fade(true, false, 40_000, false));
+        assert!(!should_begin_fade(true, false, 40_030, true));
     }
 
     #[test]
     fn cancellation_starts_fade_once_and_inactive_overlay_does_not() {
         assert!(should_begin_fade(true, true, 10, false));
         assert!(!should_begin_fade(true, true, 26, true));
-        assert!(!should_begin_fade(false, true, 30_000, false));
-        assert!(!should_begin_fade(true, false, 29_999, false));
+        assert!(!should_begin_fade(false, true, 40_000, false));
+        assert!(!should_begin_fade(true, false, 39_999, false));
     }
 }

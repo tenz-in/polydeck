@@ -550,7 +550,10 @@ window.__TAURI__.event.listen("feed-rewind-finished", request => {
   const { outcome, level } = request.payload;
   if (outcome === "complete") announce(`Feed Rewind finished (${level}).`);
   else if (outcome === "end-of-content") announce("Reached the end of this column.");
+  else if (outcome === "unsupported-root-scroll") announce("This page has no scrollable root area. Nested website scrollers are not supported.");
   else if (outcome === "cancelled") announce("Feed Rewind cancelled.");
+  else if (outcome === "call-limit" || outcome === "duration-limit") announce("Feed Rewind stopped at its safety limit.");
+  else if (outcome === "document-not-ready") announce("This page did not finish loading in time for Rewind.");
   else if (outcome === "callback-timeout") announce("Feed Rewind stopped safely; the page did not respond. Further runs are paused until WebView2 completes its request.");
   else if (outcome !== "shutdown") announce("Feed Rewind stopped because the page or column changed.");
 });

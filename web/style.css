@@ -157,3 +157,9 @@ body.is-narrow.has-horizontal-overflow .shell, body.focus-mode.has-horizontal-ov
 /* The synthetic Rewind fixture exercises root-document scrolling. The normal
    fixture remains viewport-bounded; only the isolated review slot opts in. */
 html.rewind-review-mode, html.rewind-review-mode body.probe-page { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+/* This explicit review-only case keeps content inside a nested scroller while
+   disabling document scrolling, to verify the production unsupported-root notice. */
+html.rewind-review-nested, html.rewind-review-nested body.probe-page { height: 100%; min-height: 0; overflow: hidden; }
+html.rewind-review-nested body.probe-page { display: block; padding: 12px; }
+html.rewind-review-nested .probe-card { height: 100%; max-height: 100%; overflow: hidden; }
+html.rewind-review-nested .rewind-review-fixture { display: block; height: 52vh; overflow: auto; overscroll-behavior: contain; }

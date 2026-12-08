@@ -1,7 +1,12 @@
 const slot = window.__POLYDECK_SLOT__ || "site-a";
 const evaluationMatch = /^(?:evaluation|review)-column-(\d+)$/.exec(slot);
-if (/^review-column-\d+$/.test(slot)) {
+const reviewColumn = /^review-column-\d+$/.test(slot);
+const rewindFixtureMode = window.__POLYDECK_REWIND_FIXTURE_MODE__ || "static";
+if (reviewColumn) {
   document.documentElement.classList.add("rewind-review-mode");
+}
+if (reviewColumn && slot === "review-column-2" && rewindFixtureMode === "nested") {
+  document.documentElement.classList.add("rewind-review-nested");
 }
 const bootId = window.__POLYDECK_BOOT_ID__ || "unknown";
 const profile = window.__POLYDECK_PROFILE__ || (["site-a", "site-b"].includes(slot) ? "shared" : "isolated");
@@ -66,23 +71,43 @@ document.querySelector("#profile-note").textContent = `Stable profile identifier
 
 // Editable F4/F6 review runs use this bundled local document to exercise real
 // native WebView scrolling without contacting an external site or profile.
-if (/^review-column-\d+$/.test(slot)) {
+if (reviewColumn) {
   const rewindFixture = document.createElement("section");
   rewindFixture.className = "rewind-review-fixture";
   rewindFixture.setAttribute("aria-label", "Synthetic Rewind scroll fixture");
   const heading = document.createElement("h2");
-  heading.textContent = "Synthetic Rewind feed · local fixture";
+  heading.textContent = `Synthetic Rewind feed · local fixture${rewindFixtureMode === "static" ? "" : ` · ${rewindFixtureMode} mode`}`;
   rewindFixture.append(heading);
-  for (let index = 1; index <= 120; index += 1) {
-    const item = document.createElement("article");
-    const title = document.createElement("h3");
-    title.textContent = `Synthetic item ${String(index).padStart(3, "0")}`;
-    const summary = document.createElement("p");
-    summary.textContent = "Bundled placeholder content for bounded scroll and overlay runtime testing.";
-    item.append(title, summary);
-    rewindFixture.append(item);
-  }
+  const appendSyntheticItems = (first, count) => {
+    for (let index = first; index < first + count; index += 1) {
+      const item = document.createElement("article");
+      const title = document.createElement("h3");
+      title.textContent = `Synthetic item ${String(index).padStart(3, "0")}`;
+      const summary = document.createElement("p");
+      summary.textContent = "Bundled placeholder content for bounded scroll and overlay runtime testing.";
+      item.append(title, summary);
+      rewindFixture.append(item);
+    }
+  };
+  appendSyntheticItems(1, 120);
   document.querySelector("main").append(rewindFixture);
+
+  if (slot === "review-column-2" && rewindFixtureMode === "dynamic") {
+    let loadedChunks = 0;
+    let loadPending = false;
+    window.addEventListener("scroll", () => {
+      const root = document.scrollingElement;
+      if (loadPending || loadedChunks >= 2 || !root) return;
+      if (root.scrollTop + window.innerHeight < root.scrollHeight - 160) return;
+      loadPending = true;
+      const first = 121 + loadedChunks * 30;
+      loadedChunks += 1;
+      window.setTimeout(() => {
+        appendSyntheticItems(first, 30);
+        loadPending = false;
+      }, 650);
+    }, { passive: true });
+  }
 }
 
 let oldMarker = null;

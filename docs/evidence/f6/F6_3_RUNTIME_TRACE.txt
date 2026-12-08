@@ -1,0 +1,18 @@
+# F6.3 sanitized Windows runtime trace
+
+Source: release review executable, two native WebViews, freshly created disposable configuration/profile/cache roots, bundled synthetic fixtures only. Run IDs, machine paths, PIDs, absolute timestamps, workspace names, and profile contents are intentionally omitted. No owner browser profile or live website was used in these traces.
+
+```text
+Soft / static fixture:       complete; 5 calls; 3,360 CSS px; 833 ms total; 40.90 ms aggregate callback time.
+Medium / dynamic fixture:    complete; 16 calls; 10,080 CSS px; 3,748 ms total; 112.29 ms aggregate callback time.
+Strong / dynamic fixture:    end-of-content; 24 calls; 13,423.2 CSS px; 7,249 ms total; 110.62 ms aggregate callback time.
+  Dynamic fixture continued beyond the prior static boundary (11,152 CSS px) after synthetic content was appended.
+Extreme / static fixture:    end-of-content; 11 calls; 5,520.8 CSS px from the existing 3,360 CSS px position; 3,398 ms total; 68.47 ms aggregate callback time.
+Extreme / dynamic fixture:   cancelled by native Cancel button; 20 calls; 12,496 CSS px; 5,419 ms total; cancel_button_hit=true; 295.52 ms aggregate callback time.
+Soft / nested-only fixture:  unsupported-root-scroll; 2 zero-movement probes; 0 CSS px; 1,011 ms total; status explained that nested website scrollers are unsupported.
+Normal application close:   launcher observed exit code 0; lifecycle trace reached window-close-requested, exit-requested, run-exit.
+```
+
+The overlay was visibly restricted to the target content rectangle during active runs: the neighboring fixture remained undimmed, the clock and Cancel control stayed legible, and the overlay disappeared after completion, cancellation, or unsupported-root termination. The screenshots were inspected live through the Windows UI bridge but were not exported to repository files; no personal website content was in those views.
+
+This is a compact reproducible sample, not a benchmark or proof of all WebView2 process-family cleanup cases. `callback_total_ms` is the sum of completed callback durations; the figures do not isolate Cancel-click-to-stop latency.

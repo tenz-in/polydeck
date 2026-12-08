@@ -44,11 +44,13 @@ impl OverlayHandle {
 const INTENSITY_VIEWPORTS: [u32; 4] = [5, 15, 30, 60];
 const MAX_VIEWPORT_CSS: f64 = 4096.0;
 const MAX_STEP_CSS: f64 = 4096.0;
-const MAX_SCROLL_CALLS: u32 = 60;
+const MAX_SCROLL_CALLS: u32 = 64;
 const MAX_REWIND_DURATION: Duration = Duration::from_secs(35);
 const MAX_READY_WAIT: Duration = Duration::from_secs(8);
 const CALLBACK_TIMEOUT: Duration = Duration::from_millis(1200);
 const LOADING_PAUSE: Duration = Duration::from_millis(180);
+const END_OF_CONTENT_PAUSE: Duration = Duration::from_millis(900);
+const MAX_ZERO_PROGRESS_RETRIES: u32 = 2;
 const LOG_LIMIT: u64 = 128 * 1024;
 
 pub const ICON_BYTES: &[u8] = include_bytes!("../resources/icon_rewind.gif");
@@ -431,6 +433,43 @@ fn stop_reason(
     }
 }
 
+fn responsive_pause(
+    duration: Duration,
+    runtime: &RewindRuntime,
+    column_id: &str,
+    operation: u64,
+    navigation_generation: &AtomicU64,
+    generation: u64,
+    cancel_button: &AtomicBool,
+) -> Result<(), &'static str> {
+    let deadline = Instant::now() + duration;
+    loop {
+        if let Some(reason) = stop_reason(
+            runtime,
+            column_id,
+            operation,
+            navigation_generation,
+            generation,
+            cancel_button,
+        ) {
+            return Err(reason);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(());
+        }
+        thread::sleep(remaining.min(Duration::from_millis(40)));
+    }
+}
+
+fn zero_progress_outcome(moved_total: f64) -> &'static str {
+    if moved_total <= 0.5 {
+        "unsupported-root-scroll"
+    } else {
+        "end-of-content"
+    }
+}
+
 fn cdp_call(
     runtime: &RewindRuntime,
     view: &Webview<tauri::Wry>,
@@ -598,6 +637,7 @@ fn run_operation(
             return Err("requested scroll distance outside allowed range".into());
         }
         runtime.log(&format!("rewind_metrics op={operation} target_index={} viewport_css={viewport:.1} initial_y_css={last_y:.1} requested_distance_css={target_distance:.1}", column_index + 1));
+        let mut zero_progress_retries = 0u32;
         while moved_total + 0.5 < target_distance && calls < MAX_SCROLL_CALLS {
             if let Some(reason) = stop_reason(
                 &runtime,
@@ -645,12 +685,48 @@ fn run_operation(
             last_y = after_y;
             runtime.log(&format!("rewind_step op={operation} call={calls} requested_css={requested:.1} moved_css={moved:.1} scroll_y_css={after_y:.1} callback_ms={:.2}", callback_elapsed.as_secs_f64() * 1000.0));
             if moved < requested - 1.0 {
-                outcome = "end-of-content";
-                break;
+                if moved <= 0.5 {
+                    zero_progress_retries += 1;
+                    if zero_progress_retries >= MAX_ZERO_PROGRESS_RETRIES {
+                        outcome = zero_progress_outcome(moved_total);
+                        break;
+                    }
+                } else {
+                    zero_progress_retries = 0;
+                }
+                if let Err(reason) = responsive_pause(
+                    END_OF_CONTENT_PAUSE,
+                    &runtime,
+                    &column_id,
+                    operation,
+                    &navigation_generation,
+                    generation,
+                    &cancel_button,
+                ) {
+                    outcome = reason;
+                    break;
+                }
+            } else {
+                zero_progress_retries = 0;
+                if moved_total + 0.5 < target_distance {
+                    if let Err(reason) = responsive_pause(
+                        LOADING_PAUSE,
+                        &runtime,
+                        &column_id,
+                        operation,
+                        &navigation_generation,
+                        generation,
+                        &cancel_button,
+                    ) {
+                        outcome = reason;
+                        break;
+                    }
+                }
             }
-            if moved_total + 0.5 < target_distance {
-                thread::sleep(LOADING_PAUSE);
-            }
+        }
+        if calls >= MAX_SCROLL_CALLS && moved_total + 0.5 < target_distance && outcome == "complete"
+        {
+            outcome = "call-limit";
         }
         Ok(())
     })();
@@ -732,5 +808,39 @@ mod tests {
         assert!(!valid_number(f64::INFINITY));
         assert!(!valid_number(-1.0));
         assert!(!valid_number(MAX_VIEWPORT_CSS * 1_000.0 + 1.0));
+    }
+
+    #[test]
+    fn zero_progress_distinguishes_non_scrollable_root_from_end_of_content() {
+        assert_eq!(zero_progress_outcome(0.0), "unsupported-root-scroll");
+        assert_eq!(zero_progress_outcome(0.5), "unsupported-root-scroll");
+        assert_eq!(zero_progress_outcome(0.6), "end-of-content");
+        assert_eq!(zero_progress_outcome(8_880.8), "end-of-content");
+    }
+
+    #[test]
+    fn retry_budget_allows_sixty_viewports_and_four_boundary_probes() {
+        assert_eq!(INTENSITY_VIEWPORTS[3], 60);
+        assert_eq!(MAX_SCROLL_CALLS, 64);
+        assert!(MAX_SCROLL_CALLS >= INTENSITY_VIEWPORTS[3] + 4);
+    }
+
+    #[test]
+    fn loading_wait_checks_cancellation_without_waiting_out_the_interval() {
+        let runtime = RewindRuntime::new();
+        let generation = AtomicU64::new(4);
+        let cancel = AtomicBool::new(true);
+        let started = Instant::now();
+        let result = responsive_pause(
+            Duration::from_secs(2),
+            &runtime,
+            "column-1",
+            1,
+            &generation,
+            4,
+            &cancel,
+        );
+        assert_eq!(result, Err("cancelled"));
+        assert!(started.elapsed() < Duration::from_millis(50));
     }
 }

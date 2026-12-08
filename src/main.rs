@@ -677,10 +677,39 @@ fn new_boot_id() -> String {
         .to_string()
 }
 
-fn initialization_script(id: &str, profile: &str, boot_id: &str) -> String {
+fn rewind_fixture_mode_for_review() -> &'static str {
+    let args = std::env::args().collect::<Vec<_>>();
+    match args
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-f6-rewind-fixture")
+        .map(|pair| pair[1].as_str())
+    {
+        Some("dynamic") => "dynamic",
+        Some("nested") => "nested",
+        _ => "static",
+    }
+}
+
+fn initialization_script(
+    id: &str,
+    profile: &str,
+    boot_id: &str,
+    rewind_fixture_mode: Option<&str>,
+) -> String {
     let mut script = format!(
         "window.__POLYDECK_SLOT__ = '{id}'; window.__POLYDECK_PROFILE__ = '{profile}'; window.__POLYDECK_BOOT_ID__ = '{boot_id}';"
     );
+    // This marker is added only to the bundled local fixture during an isolated
+    // review launch. External website documents never receive review controls.
+    if let Some(mode) = rewind_fixture_mode {
+        let mode = match mode {
+            "dynamic" | "nested" => mode,
+            _ => "static",
+        };
+        script.push_str(&format!(
+            " window.__POLYDECK_REWIND_FIXTURE_MODE__ = '{mode}';"
+        ));
+    }
     if external_profile_probe_enabled() {
         script.push_str(r#";
 (() => {
@@ -1131,18 +1160,26 @@ fn create_column_view(
     } else {
         Url::parse(&column.url).map_err(std::io::Error::other)?
     };
-    let target = if is_local_fixture(&url) && !external_profile_probe_enabled() {
+    let local_fixture = is_local_fixture(&url) && !external_profile_probe_enabled();
+    let target = if local_fixture {
         WebviewUrl::App("site-probe.html".into())
     } else {
         WebviewUrl::External(url)
     };
+    let review_fixture_mode =
+        (local_fixture && review_mode_enabled()).then(rewind_fixture_mode_for_review);
     native_views::create(
         window,
         &column.view_label,
         target,
         &column.profile_id,
         root,
-        initialization_script(&column.id, &column.profile_id, &new_boot_id()),
+        initialization_script(
+            &column.id,
+            &column.profile_id,
+            &new_boot_id(),
+            review_fixture_mode,
+        ),
         &column.filter_policy,
         Arc::clone(&column.navigation_generation),
         Arc::clone(&column.document_ready),
