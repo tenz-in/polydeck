@@ -60,7 +60,7 @@ test('capabilities target only the intended local WebView and retain reviewed pe
   const expected = {
     'workspace-shell': {
       webviews: ['shell'],
-      commands: ['shell_probe','open_column_menu','open_workspace_menu','open_edit_column_dialog','open_app_dialog','set_toolbar_visibility','set_column_filter_policy','add_filter_site_exception','get_layout','record_ui_failure','record_review_horizontal_trace','select_column','get_column_defaults','refresh_feed','refresh_active_feeds','open_article','back_to_feed','toggle_feed_refresh','add_column','duplicate_column','close_column','restore_last_column','move_column','resize_boundary','set_horizontal_viewport','equalize_columns','equalize_boundary','set_focus_mode','navigate_history','open_external','set_profile','set_theme','create_workspace','rename_workspace','duplicate_workspace','select_workspace','delete_workspace'],
+      commands: ['shell_probe','open_column_menu','start_feed_rewind','cancel_feed_rewind','open_workspace_menu','open_edit_column_dialog','open_app_dialog','set_toolbar_visibility','set_column_filter_policy','add_filter_site_exception','get_layout','record_ui_failure','record_review_horizontal_trace','select_column','get_column_defaults','refresh_feed','refresh_active_feeds','open_article','back_to_feed','toggle_feed_refresh','add_column','duplicate_column','close_column','restore_last_column','move_column','resize_boundary','set_horizontal_viewport','equalize_columns','equalize_boundary','set_focus_mode','navigate_history','open_external','set_profile','set_theme','create_workspace','rename_workspace','duplicate_workspace','select_workspace','delete_workspace'],
       core: ['core:event:allow-listen'],
     },
     'edit-column-dialog': {

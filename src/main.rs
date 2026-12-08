@@ -1,12 +1,15 @@
 mod adblock_filter;
+mod feed_rewind;
 mod instance_guard;
+#[cfg(windows)]
+mod native_overlay;
 mod native_views;
 mod profile_catalog;
 mod rss;
 mod startup_diagnostics;
 mod workspace;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{
     fs,
     path::PathBuf,
@@ -17,7 +20,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl, Window,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     window::WindowBuilder,
 };
 use url::Url;
@@ -34,6 +37,14 @@ const LEGACY_PROFILE_ROOT_ARG: &str = "--phase-c-test-profile-root";
 const EDIT_DIALOG_LABEL: &str = "app-dialog-edit-column";
 static APP_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 static APP_DIALOG_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn new_navigation_generation() -> Arc<AtomicU64> {
+    Arc::new(AtomicU64::new(0))
+}
+
+fn new_document_ready() -> Arc<AtomicBool> {
+    Arc::new(AtomicBool::new(false))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +65,10 @@ struct Column {
     article_view_label: String,
     #[serde(skip)]
     rss_generation: u64,
+    #[serde(skip, default = "new_navigation_generation")]
+    navigation_generation: Arc<AtomicU64>,
+    #[serde(skip, default = "new_document_ready")]
+    document_ready: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -123,6 +138,7 @@ struct LayoutState {
     profiles: profile_catalog::ProfileCatalog,
     recovery_notice: Option<String>,
     horizontal_viewport: workspace::HorizontalViewport,
+    rewind: Arc<feed_rewind::RewindRuntime>,
     viewport_width: f64,
     scale_factor: f64,
     review_mode: bool,
@@ -840,6 +856,8 @@ fn initial_column(
         view_label: format!("site-{}", char::from(b'a' + index as u8)),
         article_view_label: format!("article-site-{}", char::from(b'a' + index as u8)),
         rss_generation: 0,
+        navigation_generation: new_navigation_generation(),
+        document_ready: new_document_ready(),
     }
 }
 
@@ -944,6 +962,8 @@ fn runtime_columns(saved: &[workspace::SavedColumn], next_view_id: &mut u64) -> 
                 },
                 article_view_label: format!("article-workspace-view-{next_view_id}"),
                 rss_generation: 0,
+                navigation_generation: new_navigation_generation(),
+                document_ready: new_document_ready(),
             }
         })
         .collect()
@@ -974,6 +994,12 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
     } else {
         SHELL_HEIGHT
     };
+    let rewind_geometry = state.rewind.active_target().and_then(|target| {
+        geometries
+            .iter()
+            .find(|geometry| geometry.id == target)
+            .map(|geometry| (geometry.x, geometry.width, geometry.visible))
+    });
     native_views::set_bounds(
         window,
         "shell",
@@ -1021,6 +1047,9 @@ fn apply_layout(window: &Window, state: &LayoutState) -> tauri::Result<()> {
         native_views::set_visible(window, active_label, true)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
     }
+    state
+        .rewind
+        .update_layout(rewind_geometry, shell_height, area_height, scale);
     Ok(())
 }
 
@@ -1055,6 +1084,8 @@ fn new_column_state(
         article_view_label: format!("article-{view_label}"),
         rss_generation: 0,
         view_label,
+        navigation_generation: new_navigation_generation(),
+        document_ready: new_document_ready(),
     }
 }
 
@@ -1113,6 +1144,8 @@ fn create_column_view(
         root,
         initialization_script(&column.id, &column.profile_id, &new_boot_id()),
         &column.filter_policy,
+        Arc::clone(&column.navigation_generation),
+        Arc::clone(&column.document_ready),
     )
 }
 
@@ -1635,6 +1668,7 @@ fn ui_failure_surface_is_allowed(surface: &str) -> bool {
         "native-workspace-select-dispatch",
         "app-dialog-watchdog",
         "edit-dialog-watchdog",
+        "rewind-overlay-init",
     ];
     ALLOWED.contains(&surface)
 }
@@ -1670,7 +1704,10 @@ fn parse_column_menu_action(id: &str) -> Option<ColumnMenuAction> {
     }
     let valid = match action {
         "rename" | "url" | "external" | "article-back" | "feed-refresh" | "feed-interval"
-        | "focus" | "duplicate" | "close" => value.is_none(),
+        | "focus" | "duplicate" | "close" | "rewind-cancel" => value.is_none(),
+        "rewind" => {
+            value.is_some_and(|level| matches!(level, "soft" | "medium" | "strong" | "extreme"))
+        }
         "profile" => value.is_some_and(|profile| profile_identifier_is_valid(profile)),
         "filter-policy" => {
             value.is_some_and(|policy| matches!(policy, "inherit" | "enabled" | "disabled"))
@@ -1701,7 +1738,17 @@ fn open_column_menu(
     {
         return Err("The menu anchor is outside the workspace.".into());
     }
-    let (focused, kind, article_active, filter_policy, filter_preferences, view_label, stored_url) = {
+    let (
+        focused,
+        kind,
+        article_active,
+        filter_policy,
+        filter_preferences,
+        view_label,
+        stored_url,
+        rewind_active,
+        rewind_available,
+    ) = {
         let state = state
             .lock()
             .map_err(|_| "Workspace state is unavailable.")?;
@@ -1718,6 +1765,8 @@ fn open_column_menu(
             state.filtering.clone(),
             column.view_label.clone(),
             column.url.clone(),
+            state.rewind.is_active(),
+            state.rewind.overlay_available(),
         )
     };
     let column_url = native_views::current_url(&window, &view_label)
@@ -1738,6 +1787,28 @@ fn open_column_menu(
     let change_url = make_item("url", None, "Change URL…").map_err(|e| e.to_string())?;
     let external =
         make_item("external", None, "Open in external browser").map_err(|e| e.to_string())?;
+    let rewind_soft =
+        make_item("rewind", Some("soft"), "Soft — 5 viewports").map_err(|e| e.to_string())?;
+    let rewind_medium =
+        make_item("rewind", Some("medium"), "Medium — 15 viewports").map_err(|e| e.to_string())?;
+    let rewind_strong =
+        make_item("rewind", Some("strong"), "Strong — 30 viewports").map_err(|e| e.to_string())?;
+    let rewind_extreme = make_item("rewind", Some("extreme"), "Extreme — 60 viewports")
+        .map_err(|e| e.to_string())?;
+    let rewind_menu = Submenu::with_items(
+        &window,
+        "Feed Rewind",
+        kind == "website" && rewind_available && !rewind_active,
+        &[
+            &rewind_soft,
+            &rewind_medium,
+            &rewind_strong,
+            &rewind_extreme,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    let cancel_rewind =
+        make_item("rewind-cancel", None, "Cancel Rewind").map_err(|e| e.to_string())?;
     let focus = make_item(
         "focus",
         None,
@@ -1799,6 +1870,12 @@ fn open_column_menu(
     };
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
         vec![&rename, &change_url, &external];
+    if kind == "website" {
+        items.push(&rewind_menu);
+        if rewind_active {
+            items.push(&cancel_rewind);
+        }
+    }
     if let Some(item) = &article_back {
         items.push(item);
     }
@@ -1841,6 +1918,85 @@ fn open_column_menu(
     window
         .popup_menu_at(&menu, LogicalPosition::new(anchor_x, anchor_bottom))
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn start_feed_rewind(
+    app: AppHandle,
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    id: String,
+    level: String,
+) -> Result<(), String> {
+    let physical = window
+        .inner_size()
+        .map_err(|_| "Could not read workspace size.")?;
+    let scale = window
+        .scale_factor()
+        .map_err(|_| "Could not read display scale.")?;
+    let (runtime, column, index, bounds) = {
+        let mut state = state
+            .lock()
+            .map_err(|_| "Workspace state is unavailable.")?;
+        let index = find_column(&state, &id)?;
+        let column = state.columns[index].clone();
+        if column.kind != "website" {
+            return Err("Feed Rewind is available for website columns only.".into());
+        }
+        let logical = physical.to_logical::<f64>(scale);
+        state.viewport_width = logical.width.max(1.0);
+        state.scale_factor = scale;
+        let (mut geometries, mut viewport) = calculate_geometry(&state);
+        if !geometries
+            .iter()
+            .any(|geometry| geometry.id == id && geometry.visible)
+        {
+            reveal_column(&mut state, &id);
+            (geometries, viewport) = calculate_geometry(&state);
+        }
+        let geometry = geometries
+            .iter()
+            .find(|geometry| geometry.id == id && geometry.visible)
+            .ok_or("The selected website column is not visible.")?;
+        let shell_height = if !state.toolbar_visible {
+            HIDDEN_SHELL_SIZE
+        } else if viewport.overflow {
+            OVERFLOW_SHELL_HEIGHT
+        } else {
+            SHELL_HEIGHT
+        };
+        let content_height = (logical.height - shell_height).max(1.0);
+        apply_layout(&window, &state).map_err(|error| error.to_string())?;
+        let bounds = (
+            (geometry.x * scale).round() as i32,
+            (shell_height * scale).round() as i32,
+            (geometry.width * scale).round() as i32,
+            (content_height * scale).round() as i32,
+        );
+        (Arc::clone(&state.rewind), column, index, bounds)
+    };
+    let view = native_views::get_view(&window, &column.view_label)?;
+    runtime.start(
+        app,
+        view,
+        column.id,
+        index,
+        column.navigation_generation,
+        column.document_ready,
+        bounds,
+        scale as f32,
+        &level,
+    )
+}
+
+#[tauri::command]
+fn cancel_feed_rewind(state: tauri::State<'_, Arc<Mutex<LayoutState>>>) -> Result<(), String> {
+    state
+        .lock()
+        .map_err(|_| "Workspace state is unavailable.")?
+        .rewind
+        .cancel("shell-menu");
+    Ok(())
 }
 
 #[derive(Clone, Serialize)]
@@ -2958,6 +3114,11 @@ async fn close_column(
         }
         state.columns[find_column(&state, &id)?].clone()
     };
+    state
+        .lock()
+        .map_err(|_| "Workspace state is unavailable.")?
+        .rewind
+        .cancel_if_target(&id, "target-column-removed");
     native_views::close(&window, &column.view_label)?;
     if column.kind == "rss" {
         let _ = native_views::close(&window, &column.article_view_label);
@@ -3164,13 +3325,18 @@ fn navigate_history(
     id: String,
     action: String,
 ) -> Result<(), String> {
-    let (label, kind) = {
+    let (label, kind, rewind) = {
         let state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
         let column = &state.columns[find_column(&state, &id)?];
-        (column.view_label.clone(), column.kind.clone())
+        (
+            column.view_label.clone(),
+            column.kind.clone(),
+            state.rewind.clone(),
+        )
     };
+    rewind.cancel_if_target(&id, "user-navigation");
     if kind == "rss" {
         if action == "reload" {
             return refresh_feed_blocking(
@@ -3254,6 +3420,11 @@ async fn set_profile(
         replacement.profile_id = profile_id;
         (replacement, old_label)
     };
+    state
+        .lock()
+        .map_err(|_| "Workspace state is unavailable.")?
+        .rewind
+        .cancel_if_target(&id, "profile-replaced");
     let current = native_views::current_url(&window, &old_label)
         .map(|url| url.to_string())
         .unwrap_or(replacement.url.clone());
@@ -3282,6 +3453,9 @@ fn switch_workspace_views(
     root: &std::path::Path,
     rss_runtime: &rss::RssRuntime,
 ) -> Result<LayoutSnapshot, String> {
+    if let Ok(layout) = state.lock() {
+        layout.rewind.cancel("workspace-switch");
+    }
     let (target, old, theme) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
         sync_active_workspace(&mut state);
@@ -3863,6 +4037,7 @@ fn main() {
         profiles,
         recovery_notice,
         horizontal_viewport,
+        rewind: Arc::new(feed_rewind::RewindRuntime::new()),
         viewport_width: window_width,
         scale_factor: 1.0,
         review_mode,
@@ -3931,6 +4106,8 @@ fn main() {
             record_ui_failure,
             record_review_horizontal_trace,
             open_column_menu,
+            start_feed_rewind,
+            cancel_feed_rewind,
             open_workspace_menu,
             open_edit_column_dialog,
             get_edit_column_dialog_data,
@@ -4055,6 +4232,40 @@ fn main() {
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;
+            let rewind_runtime = state
+                .lock()
+                .map_err(|_| std::io::Error::other("workspace state unavailable"))?
+                .rewind
+                .clone();
+            if let Some(root) = diagnostics_root() {
+                rewind_runtime.set_diagnostics_path(root.join("feed-rewind.log"));
+            }
+            #[cfg(windows)]
+            {
+                let icon_cache = if std::env::args_os()
+                    .any(|argument| argument == "--phase-d-test-diagnostics-root")
+                {
+                    diagnostics_root()
+                        .map(|root| root.join("cache"))
+                        .ok_or_else(|| std::io::Error::other("test diagnostics root unavailable"))
+                } else {
+                    app.path().app_cache_dir().map_err(std::io::Error::other)
+                };
+                match icon_cache.and_then(|cache| {
+                    feed_rewind::ensure_icon(&cache).map_err(std::io::Error::other)
+                }) {
+                    Ok(icon) => {
+                        if let Err(error) = rewind_runtime.initialize_overlay(&window, &icon) {
+                            eprintln!("Feed Rewind overlay unavailable: {error}");
+                            append_ui_failure("rewind-overlay-init");
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("Feed Rewind asset unavailable: {error}");
+                        append_ui_failure("rewind-overlay-init");
+                    }
+                }
+            }
             {
                 let physical = window.inner_size()?;
                 let scale = window.scale_factor()?;
@@ -4110,11 +4321,16 @@ fn main() {
             let resize_window = window.clone();
             let resize_state = Arc::clone(&state);
             let resize_app = app.handle().clone();
+            let rewind_for_window_events = rewind_runtime.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                     shutdown_trace("window-close-requested");
+                    rewind_for_window_events.cancel("application-shutdown");
                 }
-                if matches!(event, tauri::WindowEvent::Resized(_)) {
+                if matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_)
+                ) {
                     if let Ok(mut layout_state) = resize_state.lock() {
                         if let (Ok(physical), Ok(scale)) =
                             (resize_window.inner_size(), resize_window.scale_factor())
@@ -4168,11 +4384,18 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Polydeck+ D2 PoC failed to initialize")
-        .run(|_app_handle, event| match event {
+        .run(|app_handle, event| match event {
             tauri::RunEvent::ExitRequested { code, .. } => {
                 shutdown_trace(&format!("exit-requested code={code:?}"))
             }
-            tauri::RunEvent::Exit => shutdown_trace("run-exit"),
+            tauri::RunEvent::Exit => {
+                shutdown_trace("run-exit");
+                if let Some(state) = app_handle.try_state::<Arc<Mutex<LayoutState>>>() {
+                    if let Ok(layout) = state.lock() {
+                        layout.rewind.shutdown();
+                    }
+                }
+            }
             _ => {}
         });
 }
@@ -4196,6 +4419,7 @@ mod tests {
             "native-workspace-select-dispatch",
             "app-dialog-watchdog",
             "edit-dialog-watchdog",
+            "rewind-overlay-init",
         ] {
             assert!(ui_failure_surface_is_allowed(allowed));
         }
@@ -4213,6 +4437,12 @@ mod tests {
         assert_eq!(action.action, "profile");
         assert_eq!(action.value.as_deref(), Some("isolated"));
         assert!(parse_column_menu_action("polydeck-column-menu|column-7|close").is_some());
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|rewind|soft").is_some());
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|rewind|extreme").is_some());
+        assert!(parse_column_menu_action("polydeck-column-menu|column-7|rewind-cancel").is_some());
+        assert!(
+            parse_column_menu_action("polydeck-column-menu|column-7|rewind|arbitrary").is_none()
+        );
         assert_eq!(
             parse_column_menu_action("polydeck-column-menu|column-7|filter-policy|disabled")
                 .unwrap()
@@ -4303,6 +4533,8 @@ mod tests {
             view_label: id.into(),
             article_view_label: format!("article-{id}"),
             rss_generation: 0,
+            navigation_generation: new_navigation_generation(),
+            document_ready: new_document_ready(),
         }
     }
 
@@ -4352,6 +4584,7 @@ mod tests {
             profiles: profile_catalog::ProfileCatalog::default(),
             recovery_notice: None,
             horizontal_viewport: workspace::HorizontalViewport::default(),
+            rewind: Arc::new(feed_rewind::RewindRuntime::new()),
             viewport_width,
             scale_factor,
             review_mode: false,

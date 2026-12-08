@@ -1,5 +1,8 @@
 const slot = window.__POLYDECK_SLOT__ || "site-a";
 const evaluationMatch = /^(?:evaluation|review)-column-(\d+)$/.exec(slot);
+if (/^review-column-\d+$/.test(slot)) {
+  document.documentElement.classList.add("rewind-review-mode");
+}
 const bootId = window.__POLYDECK_BOOT_ID__ || "unknown";
 const profile = window.__POLYDECK_PROFILE__ || (["site-a", "site-b"].includes(slot) ? "shared" : "isolated");
 const ownKey = `polydeck-d2-profile:${profile}:${slot}`;
@@ -60,6 +63,27 @@ document.querySelector("#fixture-title").textContent = evaluationMatch
   ? `Synthetic fixture ${evaluationMatch[1]} of 8`
   : `Native child ${slot.toUpperCase()}`;
 document.querySelector("#profile-note").textContent = `Stable profile identifier: ${profile}. Restart marker: ${bootId}.`;
+
+// Editable F4/F6 review runs use this bundled local document to exercise real
+// native WebView scrolling without contacting an external site or profile.
+if (/^review-column-\d+$/.test(slot)) {
+  const rewindFixture = document.createElement("section");
+  rewindFixture.className = "rewind-review-fixture";
+  rewindFixture.setAttribute("aria-label", "Synthetic Rewind scroll fixture");
+  const heading = document.createElement("h2");
+  heading.textContent = "Synthetic Rewind feed · local fixture";
+  rewindFixture.append(heading);
+  for (let index = 1; index <= 120; index += 1) {
+    const item = document.createElement("article");
+    const title = document.createElement("h3");
+    title.textContent = `Synthetic item ${String(index).padStart(3, "0")}`;
+    const summary = document.createElement("p");
+    summary.textContent = "Bundled placeholder content for bounded scroll and overlay runtime testing.";
+    item.append(title, summary);
+    rewindFixture.append(item);
+  }
+  document.querySelector("main").append(rewindFixture);
+}
 
 let oldMarker = null;
 try {

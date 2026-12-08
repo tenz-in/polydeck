@@ -4,6 +4,7 @@
 //! creates and operates native views under the fixed shell-only security policy.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::webview::{NewWindowResponse, PermissionResponse, Webview, WebviewBuilder};
@@ -74,6 +75,18 @@ fn install_external_popup_policy(view: &Webview, window: Window) {
                 let _ = key_window.emit_to(
                     tauri::EventTarget::webview("shell"),
                     "restore-toolbar-shortcut",
+                    (),
+                );
+            }
+            if event_kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && key == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as u32
+            {
+                // Escape is observed natively without consuming it; the site
+                // keeps its normal key behavior while the shell cancels an
+                // active bounded Rewind operation if there is one.
+                let _ = key_window.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "feed-rewind-escape-cancel",
                     (),
                 );
             }
@@ -215,6 +228,8 @@ pub fn create(
     data_directory: &Path,
     initialization_script: String,
     filter_policy: &str,
+    navigation_generation: std::sync::Arc<AtomicU64>,
+    document_ready: std::sync::Arc<AtomicBool>,
 ) -> tauri::Result<()> {
     let profile_identifier = profile_identifier(profile).map_err(std::io::Error::other)?;
     let pending_external = match &initial_url {
@@ -229,6 +244,9 @@ pub fn create(
     let diagnostic_label = label.to_owned();
     let bootstrap_seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let bootstrap_guard = bootstrap_seen.clone();
+    let generation_for_navigation = navigation_generation.clone();
+    let ready_for_navigation = document_ready.clone();
+    let ready_for_load = document_ready;
     let builder = WebviewBuilder::new(label, start_url)
         .use_https_scheme(true)
         .profile_identifier(profile_identifier)
@@ -239,15 +257,24 @@ pub fn create(
             if is_filter_bootstrap(url) {
                 return !bootstrap_guard.swap(true, std::sync::atomic::Ordering::AcqRel);
             }
-            is_allowed_navigation(url)
+            let allowed = is_allowed_navigation(url);
+            if allowed {
+                generation_for_navigation.fetch_add(1, Ordering::AcqRel);
+                ready_for_navigation.store(false, Ordering::Release);
+            }
+            allowed
         })
         .on_page_load(move |webview, payload| {
             crate::record_startup_page_load(&diagnostic_label, payload.event());
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                ready_for_load.store(false, Ordering::Release);
+            }
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 let loaded_url = payload.url().clone();
                 // A delayed Finished event must not install CSS into a newer
                 // document after a fast redirect or navigation.
                 if webview.url().is_ok_and(|current| current == loaded_url) {
+                    ready_for_load.store(true, Ordering::Release);
                     apply_cosmetic_filter(&webview, &diagnostic_label, &loaded_url);
                 }
             }
@@ -553,6 +580,84 @@ fn view(window: &Window, label: &str) -> Result<Webview, String> {
     window
         .get_webview(label)
         .ok_or_else(|| "Native view is unavailable.".into())
+}
+
+pub fn get_view(window: &Window, label: &str) -> Result<Webview, String> {
+    view(window, label)
+}
+
+/// Call one fixed host-owned WebView2 DevTools method. The caller controls
+/// which methods and parameters may be used; this is not a website or shell
+/// invoke command. The callback is completed exactly once, including
+/// controller/submission failures.
+#[cfg(windows)]
+pub fn call_devtools_protocol(
+    view: &Webview,
+    method: &'static str,
+    parameters: &str,
+    completed: impl FnOnce(Result<String, String>) + Send + 'static,
+) -> Result<(), String> {
+    use std::sync::{Arc, Mutex};
+    use webview2_com::{
+        CallDevToolsProtocolMethodCompletedHandler,
+        Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2Controller},
+    };
+    use windows::core::HSTRING;
+
+    type Completion = Box<dyn FnOnce(Result<String, String>) + Send + 'static>;
+    let completion: Arc<Mutex<Option<Completion>>> =
+        Arc::new(Mutex::new(Some(Box::new(completed))));
+    let method_name = HSTRING::from(method);
+    let parameters = HSTRING::from(parameters);
+    let completion_for_dispatch = Arc::clone(&completion);
+    view.with_webview(move |platform| unsafe {
+        let finish = |result: Result<String, String>| {
+            if let Ok(mut slot) = completion_for_dispatch.lock() {
+                if let Some(callback) = slot.take() {
+                    callback(result);
+                }
+            }
+        };
+        let result = (|| -> windows::core::Result<()> {
+            let controller: ICoreWebView2Controller = platform.controller();
+            let core: ICoreWebView2 = controller.CoreWebView2()?;
+            let completion_for_callback = Arc::clone(&completion_for_dispatch);
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                move |status, response| {
+                    let value = status
+                        .map(|_| response)
+                        .map_err(|_| "WebView2 DevTools request failed".to_owned());
+                    if let Ok(mut slot) = completion_for_callback.lock() {
+                        if let Some(callback) = slot.take() {
+                            callback(value);
+                        }
+                    }
+                    Ok(())
+                },
+            ));
+            core.CallDevToolsProtocolMethod(&method_name, &parameters, &handler)
+        })();
+        if let Err(error) = &result {
+            finish(Err(format!("WebView2 DevTools submission failed: {error}")));
+        }
+    })
+    .map_err(|error| format!("Could not schedule native WebView2 access: {error}"))?;
+    // Tauri may schedule this closure onto the UI thread. Returning from
+    // `with_webview` only confirms scheduling, not execution or completion.
+    // The caller's single-flight lease must therefore remain owned by the
+    // actual DevTools callback, even if its own bounded wait expires.
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn call_devtools_protocol(
+    _: &Webview,
+    _: &'static str,
+    _: &str,
+    completed: impl FnOnce(Result<String, String>) + Send + 'static,
+) -> Result<(), String> {
+    completed(Err("Feed Rewind requires WebView2 on Windows.".into()));
+    Err("Feed Rewind requires WebView2 on Windows.".into())
 }
 
 /// Read back physical child-WebView bounds after a geometry update. Kept at

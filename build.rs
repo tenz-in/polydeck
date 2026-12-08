@@ -6,6 +6,8 @@ fn main() {
             "record_ui_failure",
             "record_review_horizontal_trace",
             "open_column_menu",
+            "start_feed_rewind",
+            "cancel_feed_rewind",
             "open_workspace_menu",
             "open_edit_column_dialog",
             "get_edit_column_dialog_data",

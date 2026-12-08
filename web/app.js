@@ -359,6 +359,16 @@ document.querySelector("#horizontal-next").addEventListener("click", () => {
 });
 
 async function performColumnAction(action, id, value = null) {
+  if (action === "rewind") {
+    await invoke("start_feed_rewind", { id, level: value })
+      .then(() => announce(`Feed Rewind started (${value}).`), error => announce(`Feed Rewind could not start: ${String(error)}`));
+    return;
+  }
+  if (action === "rewind-cancel") {
+    await invoke("cancel_feed_rewind")
+      .catch(error => announce(`Feed Rewind cancellation failed: ${String(error)}`));
+    return;
+  }
   if (action === "rename" || action === "url") {
     try { await invoke("open_edit_column_dialog", { id }); }
     catch (_) { notifyUiFailure("Edit Column could not open. Try again.", "edit-dialog-open"); }
@@ -532,6 +542,17 @@ window.__TAURI__.event.listen("restore-toolbar-shortcut", () => {
 window.__TAURI__.event.listen("native-column-menu-action", request => {
   const { columnId, action, value } = request.payload;
   performColumnAction(action, columnId, value ?? null);
+});
+window.__TAURI__.event.listen("feed-rewind-escape-cancel", () => {
+  invoke("cancel_feed_rewind").catch(() => {});
+});
+window.__TAURI__.event.listen("feed-rewind-finished", request => {
+  const { outcome, level } = request.payload;
+  if (outcome === "complete") announce(`Feed Rewind finished (${level}).`);
+  else if (outcome === "end-of-content") announce("Reached the end of this column.");
+  else if (outcome === "cancelled") announce("Feed Rewind cancelled.");
+  else if (outcome === "callback-timeout") announce("Feed Rewind stopped safely; the page did not respond. Further runs are paused until WebView2 completes its request.");
+  else if (outcome !== "shutdown") announce("Feed Rewind stopped because the page or column changed.");
 });
 window.__TAURI__.event.listen("native-workspace-menu-action", request => {
   const { action } = request.payload;

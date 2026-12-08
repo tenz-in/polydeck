@@ -1,0 +1,18 @@
+F6.2C sanitized synthetic integration trace
+Run: e93f7f48ae2f4e55ab43de9bf15b4b82
+Runtime: Windows release build; two local disposable fixture views; no external sites
+Viewport CSS height: 672 px; bounded inter-call pause: 180 ms
+
+op=1 target=1 intensity=extreme requested_viewports=60 calls=14 moved_css=8880.8 outcome=end-of-content overlay=target-only
+op=2 target=1 intensity=strong requested_viewports=30 calls=14 moved_css=8880.8 outcome=end-of-content overlay=target-only
+op=3 target=1 intensity=strong calls=2 moved_css=1344.0 outcome=cancelled cancel_source=native-overlay-button overlay=removed
+op=4 target=2 intensity=soft requested_viewports=5 calls=5 moved_css=3360.0 outcome=complete overlay=target-only
+op=5 target=2 intensity=medium requested_viewports=15 calls=14 moved_css=8880.8 outcome=end-of-content overlay=target-only
+op=6 target=2 intensity=strong requested_viewports=30 calls=14 moved_css=8880.8 outcome=end-of-content overlay=target-only
+op=7 target=2 intensity=extreme requested_viewports=60 calls=14 moved_css=8880.8 outcome=end-of-content overlay=target-only
+
+Cross-column interaction: while op=7 was active on target 2, target 1 remained available and independently returned to its top.
+Lifecycle: review window closed normally; launcher exit_code=0.
+Privacy: no URL, page content, profile name, credential, cookie, or token included.
+
+Initial fixture attempt (corrected before the successful trace): bundled review CSS had overflow:hidden on the document root; the command safely returned end-of-content with zero movement. The synthetic review fixture was changed to expose a root scroll range. Production external-page behavior was not modified.
