@@ -29,6 +29,8 @@ The implementation uses the existing pinned `adblock = 0.13.6`, `EasyList`, `ure
 
 These bounds are conservative implementation limits rather than a CSS grammar validator. CSS parsing remains the browser's responsibility, and malformed selector behavior is fail-open. The action is fixed and no arbitrary declarations or at-rules can be supplied by a list. CSS cannot cross the existing shell capability boundary; external website WebViews still receive no Tauri command permissions.
 
+**Implementation detail:** applying/removing the owned `<style>` element uses a fixed host-generated JavaScript wrapper through Tauri `Webview::eval`. This is the narrowly approved CSS-only mechanism, not arbitrary website JavaScript injection: filter-list data is serialized only as a CSS string and assigned to `textContent`; no rule data is concatenated into executable code, no website code is evaluated, no DOM/feed content is collected, and no host bridge is exposed. The wrapper only checks the current URL/top frame and manages Polydeck's one style element. This is still a document modification and remains subject to the owner's CSS-only exception; it is not generalized into an injection API.
+
 Enabling this path builds and retains a third `Engine` for cosmetic rules alongside the existing ad-network and tracker-network engines. Startup time and resident-memory delta for that engine were not isolated in this package; they remain part of the existing F5.2B performance gate. No matcher/callback thresholds are waived.
 
 ## Disabled-CSS baseline
