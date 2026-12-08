@@ -1,5 +1,11 @@
 # F6.2A — Secure Feed Rewind Integration Review
 
+## F6.2B runtime addendum — 2026-12-08
+
+The earlier “runtime pending” rows below are historical at the time of the F6.2A baseline. The owner now reports that the isolated-world scrolling prototype works wonderfully. Independently, an agent-run WebView2 synthetic fixture recorded isolated JavaScript globals (`page_global_absent=true`), shared DOM (`dom_shared=true`), no call to the page-patched scroll function (`page_patch_calls=0`), and successful bounded scroll callbacks. See the [sanitized F6.2B runtime trace](F6_2B_RUNTIME_TRACE.txt) and updated [F6.2B report](F6_2B_CALLBACK_AND_OVERLAY_FEASIBILITY.md).
+
+This confirms synthetic runtime feasibility only. No live Bluesky/Reddit page, authenticated profile, or production application integration is covered. The single-flight callback gate remains fail-closed if a native completion never arrives; confirmed controller-destruction recovery and shutdown with a pending native request remain pending.
+
 **Baseline:** `d9d652e`
 **Decision:** **NO-GO for production integration at this gate**
 **Scope completed:** isolated Windows/WebView2 candidate compiled; production source and dependency graph unchanged

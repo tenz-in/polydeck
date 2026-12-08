@@ -1,0 +1,40 @@
+# Sanitized F6.2B runtime evidence
+# Synthetic fixtures only. No website content, account data, profile paths, or machine identifiers.
+
+[owner-reported observation]
+The owner reports that the isolated-world scrolling prototype works wonderfully.
+This is owner-reported functional feedback; no separate owner diagnostic log was provided.
+
+[agent-verified WebView2 isolated-world fixture]
+isolated_probe page_global_absent=true dom_shared=true page_patch_calls=0
+start op=1 target=1 level=soft viewport_count=5 generation=1
+step op=1 call=1 requested_css=426.0 moved_css=426.0 y_css=426.0 dispatch_ms=1.67 elapsed_ms=22
+step op=1 call=2 requested_css=426.0 moved_css=426.0 y_css=852.0 dispatch_ms=0.65 elapsed_ms=208
+step op=1 call=3 requested_css=426.0 moved_css=426.0 y_css=1278.0 dispatch_ms=1.47 elapsed_ms=389
+step op=1 call=4 requested_css=426.0 moved_css=426.0 y_css=1704.0 dispatch_ms=0.75 elapsed_ms=571
+step op=1 call=5 requested_css=426.0 moved_css=426.0 y_css=2130.0 dispatch_ms=1.33 elapsed_ms=753
+finish op=1 target=1 outcome=complete calls=5 total_moved_css=2130.0 dispatch_total_ms=5.86 elapsed_ms=753
+
+[agent-verified WebView2 isolated-world fixture, separate Extreme operation]
+finish op=4 target=4 outcome=complete calls=60 total_moved_css=25560.0 dispatch_total_ms=83.07 elapsed_ms=10733
+
+[agent-verified native overlay fixture]
+ready window_child_count=4 overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated scale=1.50 asset_frames=91
+layout scale=1.50 viewport_logical=1180x760 offset=0 selected=1 target_x=0 overlay_aligned=true
+overlay_show target=1 level=strong operation=overlay-only limit_ms=30000
+overlay_hide target=1 outcome=cancelled operation=overlay-only
+exit=normal
+
+[agent-verified native overlay fixture, completion run]
+overlay_show target=1 level=strong operation=overlay-only limit_ms=5000
+overlay_hide target=1 outcome=complete operation=overlay-only
+exit=normal
+
+[agent-verified interaction while overlay visible]
+Neighbor fixture column 2: scroll changed by 417 px; 7 scroll events observed.
+Overlay target remained column 1; its cancellation completed and the overlay hid.
+
+[interpretation]
+The overlay screenshot was visually inspected through the Windows computer-use surface: the popup was above the target WebView; only that content column was dimmed; the animated-clock design and Cancel control were visible; adjacent columns remained undimmed. The computer-use API did not provide a repository screenshot export path in this run, so no image is archived here.
+
+The runtime supports normal isolated-world callback completion, overlay target stacking/appearance, Cancel, neighboring input, completion cleanup, and a 150% scale presentation. It does not prove live-site compatibility, controller-destruction recovery, shutdown with a deliberately unresolved native callback, exact focus restoration, resize/horizontal-motion behavior while active, mixed-monitor edge clipping, reduced-motion behavior, clock frame progression, or WebView2 process-family cleanup. Those items remain PENDING.

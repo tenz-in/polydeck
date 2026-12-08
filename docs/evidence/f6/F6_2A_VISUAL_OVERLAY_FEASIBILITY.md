@@ -4,6 +4,8 @@
 **Production implementation:** blocked by the existing F6.2A security/lifecycle gate
 **Runtime overlay validation:** PENDING
 
+**F6.2B update — 2026-12-08:** A separate synthetic Windows prototype now has runtime evidence using an owned non-activating top-level layered popup. It was visibly stacked over the selected WebView, accepted Cancel, and left a neighboring WebView independently scrollable. The custom layered-child approach failed to create reliably in the Tauri host and is not the current prototype implementation. Resize/horizontal movement while active, focus assertions, reduced-motion/animation checks, and process-family cleanup remain pending; details are in [F6.2B](F6_2B_CALLBACK_AND_OVERLAY_FEASIBILITY.md).
+
 ## Decision
 
 The production overlay should be a Rust-owned, per-column native surface, not shell HTML and not content injected into a website. The smallest candidate for a Windows-only spike is a per-operation Win32 layered child window parented to Polydeck's main HWND and positioned as a sibling above the target native WebView2 child. It would use the geometry already calculated for that column, clipped to the content rectangle below the column header. A native Cancel button would signal the Rust operation controller directly through the window procedure; no Tauri command, page message bridge, or external-WebView capability is needed.

@@ -868,6 +868,18 @@ mod probe {
         }
 
         #[test]
+        fn one_controller_gate_serializes_requests_for_different_targets() {
+            // Production-shaped call sites share ProbeState.callback_gate;
+            // target changes must not create independent callback budgets.
+            let controller_gate = CallbackGate::default();
+            let _target_one_request = controller_gate.reserve().expect("target one request");
+            assert!(
+                controller_gate.reserve().is_none(),
+                "target two cannot overlap the unresolved controller request"
+            );
+        }
+
+        #[test]
         fn cancellation_and_shutdown_stop_dispatch_without_joining_worker() {
             assert!(!operation_is_current(7, 8, 4, 4, false, false, true));
             assert!(!operation_is_current(7, 7, 4, 4, true, false, true));

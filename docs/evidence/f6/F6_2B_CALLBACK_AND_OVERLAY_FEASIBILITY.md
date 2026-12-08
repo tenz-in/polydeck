@@ -1,9 +1,23 @@
 # F6.2B — Callback Lifecycle and Native Overlay Feasibility
 
 **Baseline:** `528fc4b`  
-**Status:** isolated feasibility work only; production Feed Rewind remains unauthorized.
+**Status:** isolated synthetic feasibility work only; production Feed Rewind remains unauthorized.
 
-## Summary
+## Current evidence update — 2026-12-08
+
+This update supersedes only the runtime-pending statements below where it records new evidence. Earlier failures and the original baseline remain part of the history.
+
+- **Owner-reported:** the owner says the isolated-world scrolling prototype works wonderfully. This is recorded as positive functional feedback, not as a substitute for diagnostic artifacts or a claim about external websites.
+- **Agent-verified WebView2 runtime:** the bundled hostile synthetic page produced `page_global_absent=true`, `dom_shared=true`, and `page_patch_calls=0`. Five Soft steps moved 2,130 CSS px with 5/5 callbacks returned; a separate Extreme run completed 60 calls and 25,560 CSS px. No page text, live service, authenticated profile, or personal content was used. Sanitized records are in [F6_2B_RUNTIME_TRACE.txt](F6_2B_RUNTIME_TRACE.txt).
+- **Track A:** a single controller-wide callback lease prevents overlap across targets. A timeout does not release it; missing completion remains fail-closed. Existing fault-injection tests cover delayed/missing completion and shutdown state, and a new test asserts that a second target cannot dispatch while the first request is unresolved. Normal synthetic runtime callbacks completed. Recovery after confirmed controller destruction and actual shutdown with a deliberately unresolved native COM request remain **PENDING**; the change bounds concurrency rather than pretending to cancel a native request.
+- **Track B:** the custom layered-child HWND path did not create reliably in this Tauri host. The isolated prototype now uses a built-in `STATIC`-class, owned, non-activating top-level layered popup with `UpdateLayeredWindow`, clipped to the owner client area and positioned over the selected column rectangle. Visual runtime inspection showed it above the target WebView only, with the supplied clock, dimming, labels, and Cancel action. The neighboring WebView remained independently scrollable during the overlay. Actual Cancel hid it; a bounded completion run also hid it. The application window closed normally.
+- **Overlay correction:** the timer originally restarted the fade timestamp on every tick after cancellation/expiry, preventing it from reaching the hide condition. The transition now begins once; two unit tests protect the one-shot transition logic.
+- **Regression results:** the root application suite passed (59 app tests and one metrics test; the launcher target has zero unit tests), the isolated-world callback suite passed **10/10**, and the overlay suite passed **3/3**. The overlay release build succeeded at `target/f6_2b_overlay_probe/release/polydeck-f6-2b-native-overlay-probe.exe`. No production dependency or source change was made.
+- **Runtime limits:** 150% scaling was exercised. Native resize, horizontal movement while active, multi-monitor edge placement, keyboard/focus restoration, reduced-motion behavior, clock animation over time, and process-family cleanup are **PENDING**. The screenshot was viewed in the computer-use session but is not archived as a repository image; no personal page was present.
+
+The evidence supports continuing this owner-prioritized feature through bounded implementation steps. It does **not** authorize production integration or external-site execution. Avoid another broad feasibility cycle: address the specific remaining safety/runtime checks, then bring the production-scope decision back to the owner.
+
+## Baseline report (historical; current status is above)
 
 The callback path now retains a single global DevTools request lease across asynchronous Tauri dispatch and the actual WebView2 completion callback. A Rust wait timeout does not release the lease. If the callback does not arrive, later Rewind requests remain disabled until process exit. This is a fail-closed source correction with synthetic fault-injection coverage, not proof of native callback completion or controller-destruction behavior.
 
@@ -28,9 +42,9 @@ The completion callback captures only the gate and a one-shot result sender. It 
 
 ### Tests
 
-`cargo test --offline --manifest-path spikes/f6_2a_isolated_world_probe/Cargo.toml --target-dir target/f6_2a_isolated_world_probe` passed **9/9** tests. They cover the bounded script/intensities, delayed completion, timeout/missing callback, rapid retry rejection, cancellation/shutdown state, same-URL generation changes, stale operation results, target destruction, and a worker deadline without an indefinite join.
+`cargo test --offline --manifest-path spikes/f6_2a_isolated_world_probe/Cargo.toml --target-dir target/f6_2a_isolated_world_probe` passed **10/10** tests. They cover bounded script/intensities, delayed completion, timeout/missing callback, rapid retry rejection, cross-target single-flight behavior, cancellation/shutdown state, same-URL generation changes, stale operation results, target destruction, and a worker deadline without an indefinite join.
 
-The root application regression suite also passed with `cargo test --offline`: 59 Polydeck tests passed, the existing metrics test passed, and the runtime-launcher target contains no unit tests.
+The root application regression suite also passed with `cargo test --offline`: **59 Polydeck tests** and **one metrics test** passed; the runtime-launcher target contains zero unit tests.
 
 These are deterministic state/fault-injection tests. They do not drive a real WebView2 callback, verify COM callback release, or demonstrate shutdown after a native callback that never completes.
 
@@ -43,13 +57,13 @@ These are deterministic state/fault-injection tests. They do not drive a real We
 | Callback cannot reach application state | **PASS — source review** |
 | Operation/navigation identities and stale result rejection | **PASS — source and unit tests** |
 | Cancellation stops subsequent dispatch | **PASS — source/state tests** |
-| Runtime UI message-pump responsiveness | **PENDING — native runtime** |
-| Native callback delayed/missing/recovered behavior | **PENDING — native runtime** |
+| Normal native completion callback behavior | **PASS — agent-verified synthetic WebView2 run**; all calls in the reported 5-call and 60-call runs completed |
+| Native delayed/missing callback recovery | **PENDING — no native fault injection**; deterministic simulated tests pass and remain fail-closed |
 | Release of request ownership on confirmed controller destruction | **PENDING** — no destruction signal is currently wired; the controller is not treated as destroyed merely because a timeout elapsed |
 | Active-operation shutdown and WebView2 process cleanup | **PENDING — native runtime** |
 | Production/live-site use | **NOT AUTHORIZED** |
 
-**Track A recommendation: CONDITIONAL / NOT READY.** The unsafe premature timeout-release path is corrected, but native callback and controller teardown evidence is still required before any production use.
+**Track A recommendation: CONDITIONAL — continue bounded work.** The unsafe premature timeout-release path is corrected and actual normal callback completion is observed. A missing callback remains fail-closed; controller destruction and shutdown with a genuinely unresolved COM call remain pending. This is not production authorization.
 
 ## Track B — separate native column overlay
 
@@ -59,34 +73,36 @@ Location: [`spikes/f6_2b_overlay_probe`](../../../spikes/f6_2b_overlay_probe/REA
 
 The isolated prototype contains four bundled synthetic documents, each with a distinct profile directory beneath an explicitly required disposable root. It has no external navigation, Tauri invoke commands, website host objects or production dependencies. Synthetic runs issue a fixed, bounded number of fixture-only root scroll calls independently of the unresolved DevTools callback path.
 
-The overlay is a separate native layered child HWND, not a shell HTML layer or website-injected control. It draws the owner-provided animated GIF at 64 logical pixels, a 45% black scrim, centered “Rewinding…” and intensity labels, and a Cancel button. `WS_EX_NOACTIVATE` and `WM_MOUSEACTIVATE/MA_NOACTIVATE` are used to preserve focus; the click target sets the native cancellation flag. The worker hides the surface after it stops. Escape was not added; native menu Cancel is available.
+The overlay is a separate owned non-activating layered popup, not a shell HTML layer or website-injected control. It draws the owner-provided GIF at 64 logical pixels, a 45% black scrim, centered “Rewinding…” and intensity labels, and a Cancel hit target. `WS_EX_NOACTIVATE` and `WM_MOUSEACTIVATE/MA_NOACTIVATE` are used; runtime focus restoration is not yet asserted. The worker hides the surface after it stops. Escape was not added; native menu Cancel is available.
 
-The overlay is positioned from the selected column rectangle. Window move, resize and scale-change events update its geometry and scale; horizontal Previous/Next changes exercise column-local placement. Startup diagnostics enumerate sibling HWND z-order and record the overlay's index, rather than assuming the overlay was created successfully means it is topmost. These records have not yet been captured from a host run.
+The overlay is positioned from the selected column rectangle and clipped to the owner client area. Window move, resize and scale-change events update its geometry and scale; horizontal Previous/Next placement is implemented but not runtime-validated while visible. Owner-child enumeration does not include this top-level owned popup; the current trace marks native z-order as not enumerated, and direct visual observation supplies the stacking evidence.
 
 Windows documents child layered windows beginning with Windows 8 and per-pixel alpha through [`WS_EX_LAYERED`](https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles) and [`UpdateLayeredWindow`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatelayeredwindow). Those platform capabilities do not guarantee the z-order or composition behavior of a Wry/WebView2 child-window arrangement; only the runtime test can establish that. The prototype uses no blur because reliable native blur over the WebView surface has not been established.
 
 ### Build and automated results
 
-- `cargo test --offline --manifest-path spikes/f6_2b_overlay_probe/Cargo.toml --target-dir target/f6_2b_overlay_probe`: **PASS, 1/1** bounded-intensity test.
-- Release build: **PASS** at `target/f6_2b_overlay_probe/release/polydeck-f6-2b-native-overlay-probe.exe`.
+- `cargo test --offline --manifest-path spikes/f6_2b_overlay_probe/Cargo.toml --target-dir target/f6_2b_overlay_probe`: **PASS, 3/3**, covering bounded intensity and the one-shot fade/cancellation transition.
+- `cargo build --release --offline --manifest-path spikes/f6_2b_overlay_probe/Cargo.toml --target-dir target/f6_2b_overlay_probe`: **PASS** at `target/f6_2b_overlay_probe/release/polydeck-f6-2b-native-overlay-probe.exe`.
 - The probe adds a separate spike lockfile only; the production `Cargo.toml` and `Cargo.lock` are unchanged.
-- No screenshot or runtime trace is claimed from this agent session.
+- Sanitized agent runtime measurements and event records are in [F6_2B_RUNTIME_TRACE.txt](F6_2B_RUNTIME_TRACE.txt). The interactive screenshot was visually inspected but not archived in the repository.
 
 ### Track B result
 
 | Check | Result |
 |---|---|
-| Layered native child-window prototype compiles | **PASS — release build** |
+| Owned layered popup creates and renders | **PASS — Windows runtime** |
 | Bundled synthetic-only content and isolated disposable profiles | **PASS — source/build configuration** |
-| Target-only geometry and scale update path | **PASS — source; runtime pending** |
-| Actual z-order above native WebView2 composition | **PENDING — host visual run** |
-| Alpha blending / 45% dim appearance | **PENDING — host visual run** |
-| GIF animation and reduced-motion behavior | **PENDING — host visual run** |
-| Cancel click, cancellation visibility, neighboring interaction and focus | **PENDING — host visual run** |
-| Resize, horizontal movement, DPI, clipping and teardown | **PENDING — host visual run** |
-| Screenshot and JSONL runtime trace | **PENDING — owner/host run** |
+| Target-only placement above actual WebView2 surface | **PASS — visually observed in synthetic runtime** |
+| Alpha blending / restrained dark scrim | **PASS — visually observed; exact opacity not measured photometrically** |
+| Cancel click and hide after cancellation | **PASS — native click and sanitized trace** |
+| Neighboring WebView interaction | **PASS — independent scroll observed while overlay was visible** |
+| Bounded completion and hide | **PASS — synthetic runtime** |
+| 150% scale | **PASS — runtime layout record** |
+| GIF frame progression and reduced-motion preference | **PENDING — not separately asserted** |
+| Exact focus restoration, resize, horizontal movement, clipping at edges, mixed-monitor placement, and process-family cleanup | **PENDING — not all exercised** |
+| Sanitized JSONL evidence | **PASS — repository trace**; screenshot was inspected but not archived |
 
-**Track B recommendation: CONDITIONAL GO for owner-run synthetic prototype validation only.** Do not integrate it into Polydeck until its native runtime behavior has been observed and accepted.
+**Track B recommendation: CONDITIONAL GO to owner review.** The core native surface behavior has actual synthetic runtime evidence. Keep the remaining geometry/accessibility cases pending; no production integration is authorized.
 
 ## Reproduction on a normal Windows host
 
@@ -98,8 +114,8 @@ New-Item -ItemType Directory -Force -Path $root | Out-Null
 cargo run --release --offline --manifest-path spikes/f6_2b_overlay_probe/Cargo.toml --target-dir target/f6_2b_overlay_probe -- --user-data-root $root
 ```
 
-Use the native menu to select each synthetic target and start an intensity. Verify that only the target column is dimmed, the surface stays above WebView2, Cancel works without taking focus, and adjacent columns remain independently usable. Resize and move the window, change horizontal segments, test the machine's display scaling and reduced-motion preference, then close normally. The trace path is `$root\f6-2b-overlay-runtime.jsonl`. The trace must contain a measured `overlay_z_index=0` before treating sibling ordering as evidence; visual confirmation is still required for composition and alpha.
+Use the native menu to select each synthetic target and start an intensity. Verify that only the target column is dimmed, the surface stays above WebView2, Cancel works without taking focus, and adjacent columns remain independently usable. Resize and move the window, change horizontal segments, test the machine's display scaling and reduced-motion preference, then close normally. The trace path is `$root\f6-2b-overlay-runtime.jsonl`. Expected setup evidence includes `overlay_surface=owned-nonactivating-layered-popup overlay_native_z_order=not-enumerated`; owner-child enumeration does not measure an owned top-level popup's relation to WebViews. Verify stacking, clipping, and alpha visually.
 
 ## Gate
 
-F6.2B closes with implementation and automated-test evidence for the callback lease correction and a compiled native overlay prototype. Runtime prerequisites remain **PENDING**. No public or authenticated websites were opened, no production source/capabilities/dependencies were changed, and no Feed Rewind mechanism is approved for production.
+F6.2B reaches its review gate with the callback single-flight correction, simulated fault tests, actual normal WebView2 callback completion, and a synthetic native overlay runtime that demonstrated target-only stacking, cancellation, neighbor interaction, bounded completion, and 150% scaling. Focus restoration, dynamic geometry transitions, reduced-motion/animation assertions, shutdown with an unresolved native callback, and process-family cleanup remain **PENDING**. No public or authenticated websites were opened. Production source, capabilities, and dependencies remain unchanged; production Feed Rewind is not authorized.

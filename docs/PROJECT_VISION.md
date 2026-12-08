@@ -7,6 +7,8 @@
 
 Polydeck+ is a lightweight, local, multi-column workspace browser. It places independent websites next to one another in a desktop window, using native operating-system WebViews for site content. It does not rebuild social networks from their APIs.
 
+Polydeck+ is an open-source personal project for its owner, primarily on the owner's Windows devices and future Android devices. It is not a commercial or enterprise service; third parties may fork it under the existing license without support or compatibility guarantees.
+
 The initial target is Windows 11. A user should be able to open a small set of chosen sites, keep them visible at once, and return to the workspace with their site sessions intact.
 
 ## Product principles
@@ -20,6 +22,10 @@ The initial target is Windows 11. A user should be able to open a small set of c
 - **Isolation by default.** Remote pages are untrusted. They must not receive local file, shell, filesystem, or app-command access.
 - **Respect site flows.** Do not mask the user agent, bypass access controls, evade bot checks, or embed OAuth authorization where the provider disallows it.
 - **Progressive layout.** Columns should remain usable at narrow widths and across common Windows display scaling settings.
+
+## Development philosophy
+
+Prioritize practical functionality, an excellent everyday experience, stability on the owner's devices, responsive performance, understandable architecture, and proportionate security/privacy protections. Give substantial weight to successful owner-run tests. Keep environment limitations distinct from application defects, and record unverified criteria as pending rather than treating missing agent evidence as a failure. Favor bounded, reversible implementations; do not prolong theoretical investigations or defer owner-prioritized features only because exhaustive validation is unavailable. Preserve profile isolation, credential protection, external-content privilege boundaries, and essential cancellation/lifecycle safeguards.
 
 ## Platform priorities
 

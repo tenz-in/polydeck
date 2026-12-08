@@ -13,11 +13,11 @@ use std::{
 };
 
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT, SIZE},
+    Foundation::{HWND, POINT, RECT, SIZE},
     Graphics::{
         Gdi::{
-            AC_SRC_ALPHA, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC,
-            CreateDIBSection, DeleteDC, DeleteObject, SelectObject,
+            AC_SRC_ALPHA, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, ClientToScreen,
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject,
         },
         GdiPlus::{
             FontStyleRegular, FrameDimensionTime, GdipCreateBitmapFromFile, GdipCreateFont,
@@ -34,26 +34,32 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::Input::KeyboardAndMouse::{GetFocus, SetFocus},
     UI::WindowsAndMessaging::{
-        CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-        GetWindowLongPtrW, HWND_TOP, KillTimer, MA_NOACTIVATE, PostMessageW, RegisterClassW,
-        SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW, SetWindowPos,
-        ShowWindow, UpdateLayeredWindow, WM_APP, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCREATE,
-        WM_NCDESTROY, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE,
+        CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
+        GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW, HWND_TOP, KillTimer, MA_NOACTIVATE,
+        PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, UpdateLayeredWindow, WM_APP, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+        WM_NCDESTROY, WM_TIMER, WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_POPUP,
     },
 };
 
-const CLASS_NAME: &[u16] = &[
-    80, 111, 108, 121, 100, 101, 99, 107, 70, 54, 50, 98, 79, 118, 101, 114, 108, 97, 121, 0,
-];
 const WM_OVERLAY_SHOW: u32 = WM_APP + 21;
 const WM_OVERLAY_HIDE: u32 = WM_APP + 22;
 const WM_OVERLAY_SCALE: u32 = WM_APP + 23;
 const TIMER: usize = 7;
 const TIMER_MS: u32 = 16;
-const OPERATION_MS: u128 = 5_000;
+const OPERATION_MS: u128 = 30_000;
 const TRANSITION_MS: u128 = 150;
 const SCRIM_ALPHA: u32 = 115;
+
+fn should_begin_fade(
+    active: bool,
+    cancelled: bool,
+    elapsed_ms: u128,
+    fading_out: bool,
+) -> bool {
+    active && (cancelled || elapsed_ms >= OPERATION_MS) && !fading_out
+}
 
 pub struct OverlayHandle {
     hwnd: isize,
@@ -71,9 +77,6 @@ impl OverlayHandle {
         scale: f32,
         gif_path: &Path,
     ) -> Result<Self, String> {
-        unsafe {
-            register_class()?;
-        }
         let mut token = 0usize;
         let input = GdiplusStartupInput {
             GdiplusVersion: 1,
@@ -121,23 +124,32 @@ impl OverlayHandle {
             bitmap: ptr::null_mut(),
             old_bitmap: ptr::null_mut(),
             bits: ptr::null_mut(),
+            previous_proc: None,
+            parent: parent as isize,
         });
         let state_ptr = Box::into_raw(state);
         let instance = unsafe { GetModuleHandleW(ptr::null()) };
+        let static_class: Vec<u16> = "STATIC".encode_utf16().chain(Some(0)).collect();
+        let mut screen = POINT { x, y };
+        unsafe { ClientToScreen(parent, &mut screen) };
+        // The custom layered-child path failed to create reliably in this
+        // Tauri host, and UpdateLayeredWindow is intended for top-level
+        // layered windows. Use a non-activating owned popup and clip it to the
+        // owner client area so it covers only the selected native column.
         let hwnd = unsafe {
             CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE,
-                CLASS_NAME.as_ptr(),
+                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                static_class.as_ptr(),
                 ptr::null(),
-                WS_CHILD | WS_CLIPSIBLINGS,
-                x,
-                y,
+                WS_POPUP,
+                screen.x,
+                screen.y,
                 width.max(1),
                 height.max(1),
                 parent,
                 ptr::null_mut(),
                 instance,
-                state_ptr.cast::<c_void>(),
+                ptr::null_mut(),
             )
         };
         if hwnd.is_null() {
@@ -145,7 +157,13 @@ impl OverlayHandle {
                 let mut state = Box::from_raw(state_ptr);
                 cleanup(&mut state);
             }
-            return Err("CreateWindowExW failed for layered child overlay".into());
+            return Err("CreateWindowExW failed for owned layered popup overlay".into());
+        }
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
+            let previous_proc =
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, window_proc as *const () as isize);
+            (*(state_ptr as *mut OverlayState)).previous_proc = mem::transmute(previous_proc);
         }
         let overlay = Self {
             hwnd: hwnd as isize,
@@ -180,13 +198,31 @@ impl OverlayHandle {
 
     pub fn reposition(&self, x: i32, y: i32, width: i32, height: i32) {
         unsafe {
+            let state = &mut *(self.state_ptr as *mut OverlayState);
+            let parent = state.parent as HWND;
+            let mut client = RECT::default();
+            if GetClientRect(parent, &mut client) == 0 {
+                return;
+            }
+            let left = x.max(client.left);
+            let top = y.max(client.top);
+            let right = x.saturating_add(width).min(client.right);
+            let bottom = y.saturating_add(height).min(client.bottom);
+            if right <= left || bottom <= top {
+                let _ = ShowWindow(self.hwnd as HWND, SW_HIDE);
+                return;
+            }
+            state.width = right - left;
+            state.height = bottom - top;
+            let mut screen = POINT { x: left, y: top };
+            let _ = ClientToScreen(parent, &mut screen);
             let _ = SetWindowPos(
                 self.hwnd as HWND,
                 HWND_TOP,
-                x,
-                y,
-                width.max(1),
-                height.max(1),
+                screen.x,
+                screen.y,
+                state.width.max(1),
+                state.height.max(1),
                 SWP_NOACTIVATE,
             );
         }
@@ -203,9 +239,6 @@ impl OverlayHandle {
         }
     }
 
-    pub fn hwnd(&self) -> HWND {
-        self.hwnd as HWND
-    }
 }
 
 impl Drop for OverlayHandle {
@@ -244,20 +277,8 @@ struct OverlayState {
     bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP,
     old_bitmap: windows_sys::Win32::Graphics::Gdi::HGDIOBJ,
     bits: *mut c_void,
-}
-
-unsafe fn register_class() -> Result<(), String> {
-    let instance = unsafe { GetModuleHandleW(ptr::null()) };
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(window_proc),
-        hInstance: instance,
-        lpszClassName: CLASS_NAME.as_ptr(),
-        ..Default::default()
-    };
-    if unsafe { RegisterClassW(&class) } == 0 {
-        return Err("RegisterClassW failed".into());
-    }
-    Ok(())
+    previous_proc: WNDPROC,
+    parent: isize,
 }
 
 unsafe extern "system" fn window_proc(
@@ -267,10 +288,6 @@ unsafe extern "system" fn window_proc(
     lparam: isize,
 ) -> isize {
     unsafe {
-        if message == WM_NCCREATE {
-            let create = &*(lparam as *const CREATESTRUCTW);
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
-        }
         let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut OverlayState;
         if state_ptr.is_null() {
             return DefWindowProcW(hwnd, message, wparam, lparam);
@@ -330,11 +347,15 @@ unsafe extern "system" fn window_proc(
             }
             WM_TIMER if wparam == TIMER => {
                 let now = Instant::now();
-                if state.active
-                    && (state.cancel.load(Ordering::SeqCst)
-                        || state
-                            .shown_at
-                            .is_some_and(|t| t.elapsed().as_millis() >= OPERATION_MS))
+                if should_begin_fade(
+                    state.active,
+                    state.cancel.load(Ordering::SeqCst),
+                    state
+                        .shown_at
+                        .map(|t| t.elapsed().as_millis())
+                        .unwrap_or(0),
+                    state.fading_out,
+                )
                 {
                     state.fading_out = true;
                     state.fade_at = Some(now);
@@ -392,9 +413,13 @@ unsafe extern "system" fn window_proc(
                 return 0;
             }
             WM_NCDESTROY => {
+                let previous_proc = state.previous_proc;
                 cleanup(state);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                return DefWindowProcW(hwnd, message, wparam, lparam);
+                return previous_proc.map_or_else(
+                    || DefWindowProcW(hwnd, message, wparam, lparam),
+                    |proc| CallWindowProcW(Some(proc), hwnd, message, wparam, lparam),
+                );
             }
             _ => {}
         }
@@ -656,3 +681,22 @@ use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::should_begin_fade;
+
+    #[test]
+    fn expired_operation_starts_one_fade_and_does_not_restart_it() {
+        assert!(should_begin_fade(true, false, 30_000, false));
+        assert!(!should_begin_fade(true, false, 30_016, true));
+    }
+
+    #[test]
+    fn cancellation_starts_fade_once_and_inactive_overlay_does_not() {
+        assert!(should_begin_fade(true, true, 10, false));
+        assert!(!should_begin_fade(true, true, 26, true));
+        assert!(!should_begin_fade(false, true, 30_000, false));
+        assert!(!should_begin_fade(true, false, 29_999, false));
+    }
+}
