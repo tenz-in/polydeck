@@ -508,7 +508,7 @@ mod app {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         let title: Vec<u16> = "F6.2B Overlay Prototype\0".encode_utf16().collect();
         let message: Vec<u16> = format!(
-            "The synthetic overlay prototype could not start.\n\n{error}\n\nCheck the indicated runtime trace for the failed startup stage."
+            "The synthetic overlay prototype could not start.\n\n{error}\n\nA runtime trace is written to the disposable root only after that root is accepted. Argument and root errors happen before a trace can be created."
         )
         .encode_utf16()
         .chain(Some(0))

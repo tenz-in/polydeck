@@ -35,6 +35,7 @@ Both prototypes create a Tauri owner window first, then four native Tauri/Wry We
 | Visible synthetic content | **PASS — agent visual inspection**; the window showed the independent fixture columns and native menu, with no external content |
 | GIF decoder and overlay construction | **PASS — agent runtime**; 91 frames loaded and `overlay-created` logged |
 | Normal close of the corrected release | **PASS — agent runtime**; Alt+F4 closed the window, the app exited with code 0, and the trace ended `exit=normal` |
+| Missing-root error path | **PASS — agent visual inspection**; an argument-free launch displayed a clear message that no default profile is used. The dialog now correctly explains that no trace exists before a valid root is accepted |
 | Reproduction of owner's exact failure | **INCONCLUSIVE** — owner command and exit status were not available; no repeatable code failure established |
 | Owner review of corrected launch | **PENDING** |
 | WebView2 process-family cleanup | **PENDING** — this follow-up verified the app process's normal close only, not every WebView2 child process |
