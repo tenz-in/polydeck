@@ -55,6 +55,8 @@ pub struct FilterPreferences {
     #[serde(default)]
     pub block_trackers: bool,
     #[serde(default)]
+    pub auto_update_filter_lists: bool,
+    #[serde(default)]
     pub site_exceptions: Vec<String>,
 }
 
@@ -63,6 +65,7 @@ impl Default for FilterPreferences {
         Self {
             block_ads: false,
             block_trackers: false,
+            auto_update_filter_lists: false,
             site_exceptions: Vec::new(),
         }
     }
@@ -434,6 +437,28 @@ pub(crate) fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_filter_list_updates_default_off_and_old_preferences_migrate() {
+        assert!(!FilterPreferences::default().auto_update_filter_lists);
+        let old: FilterPreferences =
+            serde_json::from_str(r#"{"blockAds":true,"blockTrackers":false,"siteExceptions":[]}"#)
+                .unwrap();
+        assert!(old.block_ads);
+        assert!(!old.auto_update_filter_lists);
+        let enabled = FilterPreferences {
+            block_ads: true,
+            block_trackers: false,
+            auto_update_filter_lists: true,
+            site_exceptions: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::from_str::<FilterPreferences>(&serde_json::to_string(&enabled).unwrap())
+                .unwrap(),
+            enabled
+        );
+    }
+
     fn sample() -> Config {
         let column = SavedColumn {
             id: "col-1".into(),

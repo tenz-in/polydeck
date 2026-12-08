@@ -2440,7 +2440,7 @@ async fn set_filtering_preferences(
         )
     };
     if preferences.block_ads || preferences.block_trackers || active_override {
-        ensure_filter_engine(config_path).await?;
+        ensure_filter_engine(config_path.clone()).await?;
     }
     let runtime = adblock_filter::global();
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -2450,7 +2450,12 @@ async fn set_filtering_preferences(
         state.filtering = previous;
         return Err(error);
     }
+    let auto_update_enabled = preferences.auto_update_filter_lists;
     runtime.set_preferences(preferences)?;
+    if auto_update_enabled {
+        adblock_filter::start_auto_update_worker(&config_path);
+    }
+    adblock_filter::notify_auto_update_worker();
     let active_views = state
         .columns
         .iter()
@@ -2508,9 +2513,13 @@ async fn update_filter_lists(
         .map_err(|_| "Layout state unavailable.")?
         .config_path
         .clone();
-    tauri::async_runtime::spawn_blocking(move || adblock_filter::update_filter_lists(&config_path))
-        .await
-        .map_err(|error| format!("Filter-list update task failed: {error}"))?
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        adblock_filter::update_filter_lists(&config_path)
+    })
+    .await
+    .map_err(|error| format!("Filter-list update task failed: {error}"))??;
+    adblock_filter::notify_auto_update_worker();
+    Ok(status)
 }
 
 #[tauri::command]
@@ -4143,6 +4152,18 @@ fn main() {
                 "setup-complete native-site-views={}",
                 layout.columns.len()
             ));
+            let (auto_update_enabled, updater_config_path) = {
+                let current = state
+                    .lock()
+                    .map_err(|_| std::io::Error::other("layout state unavailable"))?;
+                (
+                    current.filtering.auto_update_filter_lists,
+                    current.config_path.clone(),
+                )
+            };
+            if auto_update_enabled {
+                adblock_filter::start_auto_update_worker(&updater_config_path);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

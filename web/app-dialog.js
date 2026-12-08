@@ -162,8 +162,8 @@ function showSettings() {
   toolbar.append(checkbox, el("span", {}, "Show workspace toolbar"));
   form.append(themeLabel, theme, toolbar);
   const filteringHeading = el("h2", {}, "Optional network blocking");
-  const filteringHelp = el("p", {}, "EasyList blocks advertising requests; EasyPrivacy blocks known tracking requests. Both are off by default. Changes apply to new requests. Use a column menu to pause blocking for that column and reload it if a site stops working.");
-  const filtering = layout.filtering || { blockAds: false, blockTrackers: false, siteExceptions: [] };
+  const filteringHelp = el("p", {}, "EasyList blocks advertising requests and hides supported promoted elements; EasyPrivacy blocks known tracking requests. Both are off by default. Changes apply immediately. Use a column menu to pause blocking for that column if a site stops working.");
+  const filtering = layout.filtering || { blockAds: false, blockTrackers: false, autoUpdateFilterLists: false, siteExceptions: [] };
   const adsRow = el("label", { class: "check-row", for: "block-ads" });
   const ads = el("input", { type: "checkbox", id: "block-ads" }); ads.checked = Boolean(filtering.blockAds);
   adsRow.append(ads, el("span", {}, "Block advertising requests"));
@@ -194,8 +194,12 @@ function showSettings() {
   }
   invoke("get_filter_list_status").then(status => { listStatus.textContent = formatListStatus(status); })
     .catch(() => { listStatus.textContent = "Filter-list status is unavailable; bundled snapshots remain the fallback."; });
+  const autoUpdateRow = el("label", { class: "check-row", for: "auto-update-filter-lists" });
+  const autoUpdate = el("input", { type: "checkbox", id: "auto-update-filter-lists" });
+  autoUpdate.checked = Boolean(filtering.autoUpdateFilterLists);
+  autoUpdateRow.append(autoUpdate, el("span", {}, "Automatically check for filter list updates every 24 hours while Polydeck+ is open"));
   const metricStatus = el("p", { id: "filter-session-status", role: "status" }, "Session blocking counts are local to this run and are not saved.");
-  form.append(filteringHeading, filteringHelp, adsRow, trackersRow, exceptionLabel, exceptions, exceptionHelp, listHeading, listStatus, updateLists, metricStatus);
+  form.append(filteringHeading, filteringHelp, adsRow, trackersRow, exceptionLabel, exceptions, exceptionHelp, listHeading, listStatus, updateLists, autoUpdateRow, metricStatus);
   invoke("get_filter_metrics").then(metrics => {
     const callbackAverageUs = metrics.callbackCount ? (metrics.callbackNs / metrics.callbackCount / 1000).toFixed(1) : "0.0";
     const quantileUs = (buckets, q) => {
@@ -218,7 +222,7 @@ function showSettings() {
       let result = await invoke("set_theme", { theme: theme.value });
       result = await invoke("set_toolbar_visibility", { visible: checkbox.checked });
       const siteExceptions = exceptions.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-      result = await invoke("set_filtering_preferences", { preferences: { blockAds: ads.checked, blockTrackers: trackers.checked, siteExceptions } });
+      result = await invoke("set_filtering_preferences", { preferences: { blockAds: ads.checked, blockTrackers: trackers.checked, autoUpdateFilterLists: autoUpdate.checked, siteExceptions } });
       setTheme(theme.value); await publishLayout(result); await closeDialog();
     } catch (failure) { showError(failure); save.disabled = false; }
   });

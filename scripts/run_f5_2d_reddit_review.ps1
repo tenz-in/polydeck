@@ -5,9 +5,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$exe = Join-Path $repoRoot 'target\f5_2d_review_build\release\polydeck-plus.exe'
+$exe = Join-Path $repoRoot 'target\f5_3_review_build\release\polydeck-plus.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw 'Build first: cargo build --release --offline --target-dir target/f5_2d_review_build --bin polydeck-plus'
+    throw 'Build first: cargo build --release --offline --target-dir target/f5_3_review_build --bin polydeck-plus'
 }
 if ([string]::IsNullOrWhiteSpace($RunId)) { $RunId = [guid]::NewGuid().ToString('N') }
 if ($RunId -notmatch '^[0-9a-fA-F]{32}$') { throw 'RunId must be a 32-character hexadecimal value.' }
@@ -53,7 +53,10 @@ $configuration = [ordered]@{
     activeWorkspaceId = 'workspace-f5-2d-reddit-review'
 }
 $manifest = [ordered]@{
-    mode = $mode
+    # The application validates the shared review-root binding against this
+    # stable protocol name. Keep the test purpose separate from that value.
+    mode = 'editable-eight-column-review'
+    reviewPurpose = $mode
     effectiveRoots = [ordered]@{
         configuration = $roots.Config
         profiles = $roots.Profiles

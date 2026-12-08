@@ -46,6 +46,16 @@ test('registered Tauri commands have manifest entries and at least one narrow ca
   for (const command of registered) assert.ok(permissionOwners.has(command), `${command} has no generated ACL permission`);
 });
 
+test('F5.2D Reddit launcher writes the review-root protocol binding the app requires', () => {
+  const launcher = read('scripts/run_f5_2d_reddit_review.ps1');
+  assert.match(launcher, /mode\s*=\s*'editable-eight-column-review'/);
+  assert.match(launcher, /reviewPurpose\s*=\s*\$mode/);
+  for (const key of ['configuration', 'profiles', 'rssCache', 'diagnostics']) {
+    assert.match(launcher, new RegExp(`${key}\\s*=`));
+  }
+  assert.match(launcher, /--phase-f4-review-mode/);
+});
+
 test('capabilities target only the intended local WebView and retain reviewed permission sets', () => {
   const expected = {
     'workspace-shell': {

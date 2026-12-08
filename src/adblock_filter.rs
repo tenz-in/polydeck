@@ -5,12 +5,14 @@ use std::{
     collections::HashMap,
     fs,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, Sender},
     sync::{
         Arc, Mutex, OnceLock, RwLock, Weak,
         atomic::{AtomicU8, AtomicU64, Ordering},
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use adblock::{
@@ -23,9 +25,6 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::workspace::FilterPreferences;
-
-#[cfg(test)]
-use std::path::PathBuf;
 
 const EASYLIST: &[u8] = include_bytes!("../resources/filter_lists/easylist.txt");
 const EASYPRIVACY: &[u8] = include_bytes!("../resources/filter_lists/easyprivacy.txt");
@@ -44,12 +43,14 @@ const COSMETIC_MAX_SELECTORS: usize = 512;
 const COSMETIC_MAX_SELECTOR_BYTES: usize = 2 * 1024;
 const COSMETIC_MAX_STYLESHEET_BYTES: usize = 64 * 1024;
 const COSMETIC_STYLE_ID: &str = "polydeck-filtered-elements";
+const AUTO_UPDATE_INTERVAL_SECONDS: u64 = 24 * 60 * 60;
 
 pub(crate) fn cosmetic_style_id() -> &'static str {
     COSMETIC_STYLE_ID
 }
 static UPDATE_LOCK: Mutex<()> = Mutex::new(());
 static ENGINE_INSTALL_LOCK: Mutex<()> = Mutex::new(());
+static AUTO_UPDATE_NOTIFIER: OnceLock<Mutex<Option<Sender<()>>>> = OnceLock::new();
 
 static GLOBAL: OnceLock<Arc<FilterRuntime>> = OnceLock::new();
 
@@ -612,9 +613,7 @@ fn read_generation(root: &Path, metadata: &ListGeneration) -> Option<(Vec<u8>, V
 }
 
 pub fn update_filter_lists(config_path: &Path) -> Result<FilterListStatus, String> {
-    let _guard = UPDATE_LOCK
-        .lock()
-        .map_err(|_| "Filter-list updater is unavailable.")?;
+    let _guard = update_guard()?;
     let agent = d5_rss::configured_agent();
     let (_, easylist) =
         d5_rss::fetch_bounded_same_origin_with_limit(&agent, EASYLIST_URL, SNAPSHOT_MAX_BYTES)
@@ -679,6 +678,97 @@ pub fn update_filter_lists(config_path: &Path) -> Result<FilterListStatus, Strin
         updated_unix_seconds: Some(manifest.updated_unix_seconds),
         is_bundled_fallback: false,
     })
+}
+
+fn update_guard() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    UPDATE_LOCK.try_lock().map_err(|error| match error {
+        std::sync::TryLockError::WouldBlock => {
+            "A filter-list update is already in progress.".into()
+        }
+        std::sync::TryLockError::Poisoned(_) => "Filter-list updater is unavailable.".into(),
+    })
+}
+
+/// Start one process-local updater worker. It has no Windows service or tray
+/// lifetime; it runs only while the Polydeck process is alive and only when
+/// the persisted preference is enabled.
+pub fn start_auto_update_worker(config_path: &Path) {
+    let notifier = AUTO_UPDATE_NOTIFIER.get_or_init(|| Mutex::new(None));
+    let Ok(mut sender_slot) = notifier.lock() else {
+        eprintln!("Filter-list automatic update worker could not start.");
+        return;
+    };
+    if let Some(sender) = sender_slot.as_ref() {
+        let _ = sender.send(());
+        return;
+    }
+
+    let (sender, receiver) = mpsc::channel();
+    let config_path = config_path.to_path_buf();
+    match thread::Builder::new()
+        .name("polydeck-filter-updater".into())
+        .spawn(move || auto_update_loop(config_path, receiver))
+    {
+        Ok(_) => *sender_slot = Some(sender),
+        Err(_) => eprintln!("Filter-list automatic update worker could not start."),
+    }
+}
+
+pub fn notify_auto_update_worker() {
+    if let Some(notifier) = AUTO_UPDATE_NOTIFIER.get()
+        && let Ok(sender_slot) = notifier.lock()
+        && let Some(sender) = sender_slot.as_ref()
+    {
+        let _ = sender.send(());
+    }
+}
+
+fn auto_update_loop(config_path: PathBuf, receiver: Receiver<()>) {
+    let mut retry_after_failure: Option<Instant> = None;
+    loop {
+        if !global().preferences().auto_update_filter_lists {
+            retry_after_failure = None;
+            let _ = receiver.recv_timeout(Duration::from_secs(AUTO_UPDATE_INTERVAL_SECONDS));
+            continue;
+        }
+
+        if let Some(deadline) = retry_after_failure {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                if receiver.recv_timeout(wait).is_ok() {
+                    retry_after_failure = None;
+                }
+                continue;
+            }
+            retry_after_failure = None;
+        }
+
+        let last_success = filter_list_status(&config_path).updated_unix_seconds;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let delay = auto_update_delay(last_success, now);
+        if delay.is_zero() {
+            if update_filter_lists(&config_path).is_err() {
+                retry_after_failure =
+                    Some(Instant::now() + Duration::from_secs(AUTO_UPDATE_INTERVAL_SECONDS));
+            }
+            continue;
+        }
+        if receiver.recv_timeout(delay).is_ok() {
+            retry_after_failure = None;
+        }
+    }
+}
+
+fn auto_update_delay(last_success: Option<u64>, now: u64) -> Duration {
+    let Some(last_success) = last_success else {
+        return Duration::ZERO;
+    };
+    Duration::from_secs(
+        AUTO_UPDATE_INTERVAL_SECONDS.saturating_sub(now.saturating_sub(last_success)),
+    )
 }
 
 fn write_generation(
@@ -975,6 +1065,37 @@ mod tests {
     }
 
     #[test]
+    fn automatic_update_is_due_only_after_twenty_four_hours_or_missing_success() {
+        let interval = AUTO_UPDATE_INTERVAL_SECONDS;
+        assert_eq!(auto_update_delay(None, 1_000), Duration::ZERO);
+        assert_eq!(
+            auto_update_delay(Some(1_000), 1_000),
+            Duration::from_secs(interval)
+        );
+        assert_eq!(
+            auto_update_delay(Some(1_000), 1_000 + interval - 1),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            auto_update_delay(Some(1_000), 1_000 + interval),
+            Duration::ZERO
+        );
+        // Clock rollback never creates a negative wait or an early update.
+        assert_eq!(
+            auto_update_delay(Some(2_000), 1_000),
+            Duration::from_secs(interval)
+        );
+    }
+
+    #[test]
+    fn manual_and_automatic_update_lock_never_allows_concurrent_updates() {
+        let held = UPDATE_LOCK.lock().unwrap();
+        assert!(update_guard().is_err());
+        drop(held);
+        assert!(update_guard().is_ok());
+    }
+
+    #[test]
     fn cosmetic_filtering_follows_block_ads_policy_and_origin_exceptions() {
         let runtime = FilterRuntime::new();
         let list = test_list("EasyList", "reddit.com##.promoted-card");
@@ -995,6 +1116,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: false,
                 block_trackers: true,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
@@ -1008,6 +1130,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: false,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
@@ -1031,6 +1154,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: false,
                 block_trackers: false,
+                auto_update_filter_lists: false,
                 site_exceptions: vec!["https://www.reddit.com".into()],
             })
             .unwrap();
@@ -1094,6 +1218,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: false,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
@@ -1260,6 +1385,7 @@ mod tests {
         let preferences = FilterPreferences {
             block_ads: true,
             block_trackers: false,
+            auto_update_filter_lists: false,
             site_exceptions: vec!["https://example.com".into()],
         };
         assert!(validate_preferences(&preferences).is_ok());
@@ -1331,6 +1457,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: false,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
@@ -1341,6 +1468,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: false,
+                auto_update_filter_lists: false,
                 site_exceptions: vec!["https://example.invalid".into()],
             })
             .unwrap();
@@ -1386,6 +1514,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: true,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
@@ -1457,6 +1586,7 @@ mod tests {
             .set_preferences(FilterPreferences {
                 block_ads: true,
                 block_trackers: true,
+                auto_update_filter_lists: false,
                 site_exceptions: Vec::new(),
             })
             .unwrap();
