@@ -405,7 +405,7 @@ pub fn save_with_column_limit(
 }
 
 #[cfg(windows)]
-fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
@@ -427,7 +427,7 @@ fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
     fs::rename(from, to).map_err(|error| error.to_string())
 }
 

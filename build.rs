@@ -22,6 +22,8 @@ fn main() {
             "set_toolbar_visibility",
             "set_filtering_preferences",
             "get_filter_metrics",
+            "get_filter_list_status",
+            "update_filter_lists",
             "set_column_filter_policy",
             "add_filter_site_exception",
             "select_column",

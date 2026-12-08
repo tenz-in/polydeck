@@ -2406,15 +2406,16 @@ fn get_app_dialog_layout(
     Ok(snapshot(&state))
 }
 
-async fn ensure_filter_engine() -> Result<(), String> {
+async fn ensure_filter_engine(config_path: PathBuf) -> Result<(), String> {
     let runtime = adblock_filter::global();
     if runtime.has_engines() {
         return Ok(());
     }
-    let engines = tauri::async_runtime::spawn_blocking(adblock_filter::compile_engines)
-        .await
-        .map_err(|error| format!("Filter initialization task failed: {error}"))??;
-    runtime.install_engines(engines)
+    tauri::async_runtime::spawn_blocking(move || {
+        adblock_filter::ensure_configured_engines(&config_path)
+    })
+    .await
+    .map_err(|error| format!("Filter initialization task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -2427,15 +2428,18 @@ async fn set_filtering_preferences(
         return Err("Filtering preferences are available only in Settings.".into());
     }
     adblock_filter::validate_preferences(&preferences)?;
-    let active_override = {
+    let (active_override, config_path) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
-        state
-            .columns
-            .iter()
-            .any(|column| column.filter_policy == "enabled")
+        (
+            state
+                .columns
+                .iter()
+                .any(|column| column.filter_policy == "enabled"),
+            state.config_path.clone(),
+        )
     };
     if preferences.block_ads || preferences.block_trackers || active_override {
-        ensure_filter_engine().await?;
+        ensure_filter_engine(config_path).await?;
     }
     let runtime = adblock_filter::global();
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
@@ -2460,6 +2464,40 @@ fn get_filter_metrics(
 }
 
 #[tauri::command]
+fn get_filter_list_status(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+) -> Result<adblock_filter::FilterListStatus, String> {
+    if validate_app_dialog(&webview)? != "settings" {
+        return Err("Filter-list status is available only in Settings.".into());
+    }
+    let config_path = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .config_path
+        .clone();
+    Ok(adblock_filter::filter_list_status(&config_path))
+}
+
+#[tauri::command]
+async fn update_filter_lists(
+    webview: tauri::Webview,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+) -> Result<adblock_filter::FilterListStatus, String> {
+    if validate_app_dialog(&webview)? != "settings" {
+        return Err("Filter-list updates are available only in Settings.".into());
+    }
+    let config_path = state
+        .lock()
+        .map_err(|_| "Layout state unavailable.")?
+        .config_path
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || adblock_filter::update_filter_lists(&config_path))
+        .await
+        .map_err(|error| format!("Filter-list update task failed: {error}"))?
+}
+
+#[tauri::command]
 async fn set_column_filter_policy(
     app: AppHandle,
     state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
@@ -2469,7 +2507,7 @@ async fn set_column_filter_policy(
     if !matches!(policy.as_str(), "inherit" | "enabled" | "disabled") {
         return Err("Unknown column filtering policy.".into());
     }
-    let (view_label, kind, url) = {
+    let (view_label, kind, url, config_path) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
         let column = state
             .columns
@@ -2480,10 +2518,11 @@ async fn set_column_filter_policy(
             column.view_label.clone(),
             column.kind.clone(),
             column.url.clone(),
+            state.config_path.clone(),
         )
     };
     if policy == "enabled" {
-        ensure_filter_engine().await?;
+        ensure_filter_engine(config_path).await?;
     }
     let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
     let index = find_column(&state, &id)?;
@@ -3794,7 +3833,7 @@ fn main() {
         toolbar_visible,
         filtering,
         theme_migration_pending,
-        config_path,
+        config_path: config_path.clone(),
         profile_catalog_path,
         profiles,
         recovery_notice,
@@ -3819,9 +3858,9 @@ fn main() {
         .unwrap_or_else(|error| eprintln!("Filtering settings were rejected: {error}"));
     if filtering.block_ads || filtering.block_trackers || active_filter_enabled {
         let started = Instant::now();
-        match adblock_filter::compile_engines() {
-            Ok(engines) => {
-                let _ = filter_runtime.install_engines(engines);
+        match adblock_filter::compile_configured_engines(&config_path) {
+            Ok((engines, _status)) => {
+                let _ = adblock_filter::install_engines_serialized(engines);
             }
             Err(_) => {
                 if let Ok(mut state) = state.lock() {
@@ -3883,6 +3922,8 @@ fn main() {
             set_toolbar_visibility,
             set_filtering_preferences,
             get_filter_metrics,
+            get_filter_list_status,
+            update_filter_lists,
             set_column_filter_policy,
             add_filter_site_exception,
             select_column,

@@ -3,5 +3,5 @@
   "identifier": "polydeck-dialog-settings",
   "description": "The local settings dialog may read preferences and update appearance, toolbar and local network-filter preferences.",
   "webviews": ["app-dialog-settings"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-emit", "allow-app-dialog-ready", "allow-close-app-dialog", "allow-get-app-dialog-layout", "allow-set-theme", "allow-set-toolbar-visibility", "allow-set-filtering-preferences", "allow-get-filter-metrics"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-emit", "allow-app-dialog-ready", "allow-close-app-dialog", "allow-get-app-dialog-layout", "allow-set-theme", "allow-set-toolbar-visibility", "allow-set-filtering-preferences", "allow-get-filter-metrics", "allow-get-filter-list-status", "allow-update-filter-lists"]
 }

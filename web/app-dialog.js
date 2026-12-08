@@ -174,10 +174,42 @@ function showSettings() {
   const exceptions = el("textarea", { id: "filter-site-exceptions", rows: "4", spellcheck: "false", "aria-describedby": "filter-exception-help" });
   exceptions.value = Array.isArray(filtering.siteExceptions) ? filtering.siteExceptions.join("\n") : "";
   const exceptionHelp = el("p", { id: "filter-exception-help" }, "One exact HTTP(S) origin per line (for example, https://example.com). No paths are accepted. An exception allows requests from that site when the page is reloaded.");
+  const listHeading = el("h3", {}, "Filter lists");
+  const listStatus = el("p", { id: "filter-list-status", role: "status" }, "Checking bundled list status…");
+  const updateLists = el("button", { class: "button secondary", type: "button" }, "Update Filter Lists");
+  updateLists.addEventListener("click", async () => {
+    updateLists.disabled = true;
+    listStatus.textContent = "Downloading and validating the official EasyList and EasyPrivacy lists…";
+    try {
+      const status = await invoke("update_filter_lists");
+      listStatus.textContent = formatListStatus(status, "Filter lists updated successfully.");
+    } catch (failure) {
+      listStatus.textContent = `Update failed. The previous validated lists remain active. ${String(failure)}`;
+    } finally { updateLists.disabled = false; }
+  });
+  function formatListStatus(status, prefix = "") {
+    const updated = status.updatedUnixSeconds ? new Date(status.updatedUnixSeconds * 1000).toLocaleString() : "not updated on this device";
+    const source = status.isBundledFallback ? "bundled fallback snapshots" : "official EasyList HTTPS service";
+    return `${prefix ? `${prefix} ` : ""}Active source: ${source}; list version ${status.version}; last successful update ${updated}.`;
+  }
+  invoke("get_filter_list_status").then(status => { listStatus.textContent = formatListStatus(status); })
+    .catch(() => { listStatus.textContent = "Filter-list status is unavailable; bundled snapshots remain the fallback."; });
   const metricStatus = el("p", { id: "filter-session-status", role: "status" }, "Session blocking counts are local to this run and are not saved.");
-  form.append(filteringHeading, filteringHelp, adsRow, trackersRow, exceptionLabel, exceptions, exceptionHelp, metricStatus);
+  form.append(filteringHeading, filteringHelp, adsRow, trackersRow, exceptionLabel, exceptions, exceptionHelp, listHeading, listStatus, updateLists, metricStatus);
   invoke("get_filter_metrics").then(metrics => {
-    metricStatus.textContent = `This session: ${metrics.blockedAds} advertising requests and ${metrics.blockedTrackers} tracking requests blocked. Counts stay on this device and reset when Polydeck+ closes.`;
+    const callbackAverageUs = metrics.callbackCount ? (metrics.callbackNs / metrics.callbackCount / 1000).toFixed(1) : "0.0";
+    const quantileUs = (buckets, q) => {
+      const count = buckets.reduce((sum, value) => sum + value, 0);
+      if (!count) return "n/a";
+      const target = Math.ceil(count * q);
+      let seen = 0;
+      for (let index = 0; index < buckets.length; index++) {
+        seen += buckets[index];
+        if (seen >= target) return index === buckets.length - 1 ? "≥32768" : `≤${2 ** index}`;
+      }
+      return "n/a";
+    };
+    metricStatus.textContent = `This session: ${metrics.blockedAds} advertising and ${metrics.blockedTrackers} tracking requests blocked. Full WebView2 callback p50/p95 ${quantileUs(metrics.callbackLatencyBuckets, 0.5)}/${quantileUs(metrics.callbackLatencyBuckets, 0.95)} μs (mean ${callbackAverageUs}, max ${(metrics.callbackMaxNs / 1000).toFixed(1)} μs); matcher p50/p95 ${quantileUs(metrics.matcherLatencyBuckets, 0.5)}/${quantileUs(metrics.matcherLatencyBuckets, 0.95)} μs. Counts and timings stay on this device and reset when Polydeck+ closes.`;
   }).catch(() => { metricStatus.textContent = "Session blocking counts are currently unavailable."; });
   const save = actions(form, closeDialog, "Save settings");
   form.addEventListener("submit", async event => {

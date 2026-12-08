@@ -75,7 +75,7 @@ test('capabilities target only the intended local WebView and retain reviewed pe
     },
     'polydeck-dialog-settings': {
       webviews: ['app-dialog-settings'],
-      commands: ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics'],
+      commands: ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics','get_filter_list_status','update_filter_lists'],
       core: ['core:event:allow-listen','core:event:allow-emit'],
     },
   };
@@ -108,7 +108,7 @@ test('frontend invocation paths are covered by their owning capability', () => {
     'polydeck-dialog-add-column': ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','get_app_dialog_profiles','get_column_defaults','add_column'],
     'polydeck-dialog-workspaces': ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','create_workspace','rename_workspace','duplicate_workspace','select_workspace','delete_workspace'],
     'polydeck-dialog-profiles': ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','get_app_dialog_profiles','create_app_dialog_profile','rename_app_dialog_profile'],
-    'polydeck-dialog-settings': ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics'],
+    'polydeck-dialog-settings': ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics','get_filter_list_status','update_filter_lists'],
   };
   for (const [id, commands] of Object.entries(surfaces)) {
     for (const command of commands) {

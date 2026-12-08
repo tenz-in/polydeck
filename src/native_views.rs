@@ -326,6 +326,7 @@ fn install_request_filter(view: &Webview, label: &str, policy: &str) -> tauri::R
         let core_for_source = core.clone();
         let policy_for_handler = policy_ref.clone();
         let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            let _callback_timer = runtime_for_handler.callback_timer();
             let Some(args) = args else { return Ok(()) };
             let _active_column_policy =
                 policy_for_handler.load(std::sync::atomic::Ordering::Acquire);

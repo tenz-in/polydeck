@@ -3,11 +3,14 @@
 
 use std::{
     collections::HashMap,
+    fs,
+    io::Write,
+    path::Path,
     sync::{
         Arc, Mutex, OnceLock, RwLock, Weak,
         atomic::{AtomicU8, AtomicU64, Ordering},
     },
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use adblock::{
@@ -15,17 +18,27 @@ use adblock::{
     lists::{FilterSet, ParseOptions, RuleTypes},
     request::Request,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::workspace::FilterPreferences;
+
+#[cfg(test)]
+use std::path::PathBuf;
 
 const EASYLIST: &[u8] = include_bytes!("../resources/filter_lists/easylist.txt");
 const EASYPRIVACY: &[u8] = include_bytes!("../resources/filter_lists/easyprivacy.txt");
 const EASYLIST_SHA256: &str = "00978917cf730f4a3051ff919df06d1b159e3732df7c31480811e79d17f12dc1";
 const EASYPRIVACY_SHA256: &str = "0e7de6c69640549a1740c7185351f69ff12e24a0fdbf4a6a992585297beedb3b";
 const SNAPSHOT_MAX_BYTES: usize = 4 * 1024 * 1024;
+const EASYLIST_URL: &str = "https://easylist.to/easylist/easylist.txt";
+const EASYPRIVACY_URL: &str = "https://easylist.to/easylist/easyprivacy.txt";
+const LIST_CACHE_DIR: &str = "filter-lists";
+const MANIFEST_NAME: &str = "current.json";
+const LATENCY_BUCKETS: usize = 16;
+static UPDATE_LOCK: Mutex<()> = Mutex::new(());
+static ENGINE_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
 static GLOBAL: OnceLock<Arc<FilterRuntime>> = OnceLock::new();
 
@@ -36,9 +49,52 @@ pub struct FilterRuntime {
     metrics: FilterMetrics,
 }
 
+pub struct CallbackTimer {
+    runtime: Arc<FilterRuntime>,
+    started: Instant,
+}
+
+impl Drop for CallbackTimer {
+    fn drop(&mut self) {
+        self.runtime
+            .record_callback_duration(self.started.elapsed());
+    }
+}
+
 pub(crate) struct CompiledEngines {
     ads: Engine,
     trackers: Engine,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ListGeneration {
+    generation: String,
+    version: String,
+    upstream_commit: String,
+    updated_unix_seconds: u64,
+    easylist_sha256: String,
+    easyprivacy_sha256: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ListManifest {
+    schema_version: u8,
+    updated_unix_seconds: u64,
+    current: ListGeneration,
+    #[serde(default)]
+    previous: Option<ListGeneration>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterListStatus {
+    source: &'static str,
+    version: String,
+    upstream_commit: String,
+    updated_unix_seconds: Option<u64>,
+    is_bundled_fallback: bool,
 }
 
 #[derive(Default)]
@@ -49,6 +105,11 @@ struct FilterMetrics {
     exceptions: AtomicU64,
     matcher_ns: AtomicU64,
     matcher_max_ns: AtomicU64,
+    matcher_buckets: [AtomicU64; LATENCY_BUCKETS],
+    callback_count: AtomicU64,
+    callback_ns: AtomicU64,
+    callback_max_ns: AtomicU64,
+    callback_buckets: [AtomicU64; LATENCY_BUCKETS],
 }
 
 #[derive(Clone, Serialize)]
@@ -60,6 +121,11 @@ pub struct FilterMetricsSnapshot {
     exceptions: u64,
     matcher_ns: u64,
     matcher_max_ns: u64,
+    callback_count: u64,
+    callback_ns: u64,
+    callback_max_ns: u64,
+    matcher_latency_buckets: [u64; LATENCY_BUCKETS],
+    callback_latency_buckets: [u64; LATENCY_BUCKETS],
 }
 
 impl FilterRuntime {
@@ -216,6 +282,7 @@ impl FilterRuntime {
         self.metrics
             .matcher_max_ns
             .fetch_max(elapsed, Ordering::Relaxed);
+        self.metrics.matcher_buckets[latency_bucket(elapsed)].fetch_add(1, Ordering::Relaxed);
         if blocked_ads {
             self.metrics.blocked_ads.fetch_add(1, Ordering::Relaxed);
         }
@@ -235,8 +302,43 @@ impl FilterRuntime {
             exceptions: self.metrics.exceptions.load(Ordering::Relaxed),
             matcher_ns: self.metrics.matcher_ns.load(Ordering::Relaxed),
             matcher_max_ns: self.metrics.matcher_max_ns.load(Ordering::Relaxed),
+            callback_count: self.metrics.callback_count.load(Ordering::Relaxed),
+            callback_ns: self.metrics.callback_ns.load(Ordering::Relaxed),
+            callback_max_ns: self.metrics.callback_max_ns.load(Ordering::Relaxed),
+            matcher_latency_buckets: std::array::from_fn(|index| {
+                self.metrics.matcher_buckets[index].load(Ordering::Relaxed)
+            }),
+            callback_latency_buckets: std::array::from_fn(|index| {
+                self.metrics.callback_buckets[index].load(Ordering::Relaxed)
+            }),
         }
     }
+
+    pub fn record_callback_duration(&self, elapsed: std::time::Duration) {
+        let nanos = elapsed.as_nanos().min(u64::MAX as u128) as u64;
+        self.metrics.callback_count.fetch_add(1, Ordering::Relaxed);
+        self.metrics.callback_ns.fetch_add(nanos, Ordering::Relaxed);
+        self.metrics
+            .callback_max_ns
+            .fetch_max(nanos, Ordering::Relaxed);
+        self.metrics.callback_buckets[latency_bucket(nanos)].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn callback_timer(self: &Arc<Self>) -> CallbackTimer {
+        CallbackTimer {
+            runtime: self.clone(),
+            started: Instant::now(),
+        }
+    }
+}
+
+fn latency_bucket(nanos: u64) -> usize {
+    if nanos <= 1_000 {
+        return 0;
+    }
+    (64 - (nanos / 1_000).leading_zeros() as usize)
+        .saturating_sub(1)
+        .min(LATENCY_BUCKETS - 1)
 }
 
 pub fn global() -> Arc<FilterRuntime> {
@@ -245,6 +347,7 @@ pub fn global() -> Arc<FilterRuntime> {
         .clone()
 }
 
+#[cfg(test)]
 pub fn compile_engines() -> Result<CompiledEngines, String> {
     let easylist = verified_list(
         "EasyList",
@@ -260,10 +363,372 @@ pub fn compile_engines() -> Result<CompiledEngines, String> {
         "202612080935",
         "52f28469625ce6378005af595cd8afbecfbd0b56",
     )?;
-    Ok(CompiledEngines {
+    Ok(engines_from_text(easylist, easyprivacy))
+}
+
+fn engines_from_text(easylist: &str, easyprivacy: &str) -> CompiledEngines {
+    CompiledEngines {
         ads: engine_for_list(easylist),
         trackers: engine_for_list(easyprivacy),
+    }
+}
+
+fn validate_remote_list<'a>(
+    name: &str,
+    bytes: &'a [u8],
+) -> Result<(String, String, &'a str), String> {
+    if bytes.is_empty() || bytes.len() > SNAPSHOT_MAX_BYTES {
+        return Err(format!("The downloaded {name} list has an invalid size."));
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| format!("The downloaded {name} list is not valid UTF-8."))?;
+    if !text.starts_with("[Adblock Plus ") {
+        return Err(format!("The downloaded {name} list has an unknown format."));
+    }
+    let metadata = |field: &str| -> Option<&str> {
+        text.lines()
+            .take(32)
+            .find_map(|line| line.strip_prefix(field))
+            .map(str::trim)
+    };
+    if metadata("! Title: ") != Some(name) {
+        return Err(format!("The downloaded {name} list title is invalid."));
+    }
+    let version = metadata("! Version: ")
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 32 && value.bytes().all(|b| b.is_ascii_digit())
+        })
+        .ok_or_else(|| format!("The downloaded {name} list version is invalid."))?;
+    let commit = metadata("! Commit: ")
+        .filter(|value| value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| format!("The downloaded {name} list commit is invalid."))?;
+    Ok((version.to_owned(), commit.to_ascii_lowercase(), text))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn compile_configured_engines(
+    config_path: &Path,
+) -> Result<(CompiledEngines, FilterListStatus), String> {
+    if let Some(root) = config_path.parent() {
+        if let Some(manifest) = read_manifest(&root.join(LIST_CACHE_DIR).join(MANIFEST_NAME)) {
+            for generation in [Some(&manifest.current), manifest.previous.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if let Some((easylist, easyprivacy)) = read_generation(root, generation) {
+                    if let (
+                        Ok((version_a, commit_a, easylist)),
+                        Ok((version_p, commit_p, easyprivacy)),
+                    ) = (
+                        validate_remote_list("EasyList", &easylist),
+                        validate_remote_list("EasyPrivacy", &easyprivacy),
+                    ) {
+                        if version_a == version_p
+                            && commit_a == commit_p
+                            && version_a == generation.version
+                            && commit_a == generation.upstream_commit
+                            && sha256_hex(easylist.as_bytes()) == generation.easylist_sha256
+                            && sha256_hex(easyprivacy.as_bytes()) == generation.easyprivacy_sha256
+                            && sha256_hex(
+                                format!(
+                                    "{}:{}",
+                                    generation.easylist_sha256, generation.easyprivacy_sha256
+                                )
+                                .as_bytes(),
+                            ) == generation.generation
+                        {
+                            let status = FilterListStatus {
+                                source: "official EasyList HTTPS service",
+                                version: version_a,
+                                upstream_commit: commit_a,
+                                updated_unix_seconds: Some(generation.updated_unix_seconds),
+                                is_bundled_fallback: false,
+                            };
+                            return Ok((engines_from_text(easylist, easyprivacy), status));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let easylist = verified_list(
+        "EasyList",
+        EASYLIST,
+        EASYLIST_SHA256,
+        "202612080935",
+        "52f28469625ce6378005af595cd8afbecfbd0b56",
+    )?;
+    let easyprivacy = verified_list(
+        "EasyPrivacy",
+        EASYPRIVACY,
+        EASYPRIVACY_SHA256,
+        "202612080935",
+        "52f28469625ce6378005af595cd8afbecfbd0b56",
+    )?;
+    Ok((
+        engines_from_text(easylist, easyprivacy),
+        FilterListStatus {
+            source: "bundled fallback",
+            version: "202612080935".into(),
+            upstream_commit: "52f28469625ce6378005af595cd8afbecfbd0b56".into(),
+            updated_unix_seconds: None,
+            is_bundled_fallback: true,
+        },
+    ))
+}
+
+pub fn filter_list_status(config_path: &Path) -> FilterListStatus {
+    compile_status(config_path).unwrap_or_else(|| FilterListStatus {
+        source: "bundled fallback",
+        version: "202612080935".into(),
+        upstream_commit: "52f28469625ce6378005af595cd8afbecfbd0b56".into(),
+        updated_unix_seconds: None,
+        is_bundled_fallback: true,
     })
+}
+
+fn compile_status(config_path: &Path) -> Option<FilterListStatus> {
+    let root = config_path.parent()?;
+    let manifest = read_manifest(&root.join(LIST_CACHE_DIR).join(MANIFEST_NAME))?;
+    for generation in [Some(&manifest.current), manifest.previous.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        let Some((easylist, easyprivacy)) = read_generation(root, generation) else {
+            continue;
+        };
+        let (Ok((version_a, commit_a, _)), Ok((version_p, commit_p, _))) = (
+            validate_remote_list("EasyList", &easylist),
+            validate_remote_list("EasyPrivacy", &easyprivacy),
+        ) else {
+            continue;
+        };
+        let expected_generation = sha256_hex(
+            format!(
+                "{}:{}",
+                generation.easylist_sha256, generation.easyprivacy_sha256
+            )
+            .as_bytes(),
+        );
+        if version_a != version_p
+            || commit_a != commit_p
+            || version_a != generation.version
+            || commit_a != generation.upstream_commit
+            || sha256_hex(&easylist) != generation.easylist_sha256
+            || sha256_hex(&easyprivacy) != generation.easyprivacy_sha256
+            || expected_generation != generation.generation
+        {
+            continue;
+        }
+        return Some(FilterListStatus {
+            source: "official EasyList HTTPS service",
+            version: version_a,
+            upstream_commit: commit_a,
+            updated_unix_seconds: Some(generation.updated_unix_seconds),
+            is_bundled_fallback: false,
+        });
+    }
+    None
+}
+
+fn read_manifest(path: &Path) -> Option<ListManifest> {
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() > 16 * 1024 {
+        return None;
+    }
+    let manifest: ListManifest = serde_json::from_slice(&bytes).ok()?;
+    (manifest.schema_version == 1 && valid_hash(&manifest.current.generation)).then_some(manifest)
+}
+
+fn valid_hash(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn read_generation(root: &Path, metadata: &ListGeneration) -> Option<(Vec<u8>, Vec<u8>)> {
+    if !valid_hash(&metadata.generation)
+        || !valid_hash(&metadata.easylist_sha256)
+        || !valid_hash(&metadata.easyprivacy_sha256)
+    {
+        return None;
+    }
+    let directory = root
+        .join(LIST_CACHE_DIR)
+        .join("versions")
+        .join(&metadata.generation);
+    let read = |name: &str| -> Option<Vec<u8>> {
+        let bytes = fs::read(directory.join(name)).ok()?;
+        (bytes.len() <= SNAPSHOT_MAX_BYTES).then_some(bytes)
+    };
+    Some((read("easylist.txt")?, read("easyprivacy.txt")?))
+}
+
+pub fn update_filter_lists(config_path: &Path) -> Result<FilterListStatus, String> {
+    let _guard = UPDATE_LOCK
+        .lock()
+        .map_err(|_| "Filter-list updater is unavailable.")?;
+    let agent = d5_rss::configured_agent();
+    let (_, easylist) =
+        d5_rss::fetch_bounded_same_origin_with_limit(&agent, EASYLIST_URL, SNAPSHOT_MAX_BYTES)
+            .map_err(|error| format!("EasyList update failed: {error:?}"))?;
+    let (_, easyprivacy) =
+        d5_rss::fetch_bounded_same_origin_with_limit(&agent, EASYPRIVACY_URL, SNAPSHOT_MAX_BYTES)
+            .map_err(|error| format!("EasyPrivacy update failed: {error:?}"))?;
+    let (version_a, commit_a, text_a) = validate_remote_list("EasyList", &easylist)?;
+    let (version_p, commit_p, text_p) = validate_remote_list("EasyPrivacy", &easyprivacy)?;
+    if version_a != version_p || commit_a != commit_p {
+        return Err("The two downloaded lists do not identify the same upstream release.".into());
+    }
+    let engines = engines_from_text(text_a, text_p);
+    let root = config_path
+        .parent()
+        .ok_or("Configuration directory is unavailable.")?;
+    let list_root = root.join(LIST_CACHE_DIR);
+    let versions = list_root.join("versions");
+    fs::create_dir_all(&versions).map_err(|error| error.to_string())?;
+    let easylist_sha256 = sha256_hex(&easylist);
+    let easyprivacy_sha256 = sha256_hex(&easyprivacy);
+    let generation = sha256_hex(format!("{easylist_sha256}:{easyprivacy_sha256}").as_bytes());
+    let current_path = list_root.join(MANIFEST_NAME);
+    let previous_manifest_bytes = fs::read(&current_path).ok();
+    let previous = read_manifest(&current_path).map(|manifest| manifest.current);
+    let updated_unix_seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let generation_meta = ListGeneration {
+        generation: generation.clone(),
+        version: version_a.clone(),
+        upstream_commit: commit_a.clone(),
+        updated_unix_seconds,
+        easylist_sha256,
+        easyprivacy_sha256,
+    };
+    write_generation(&versions, &generation, &easylist, &easyprivacy)?;
+    let manifest = ListManifest {
+        schema_version: 1,
+        updated_unix_seconds,
+        current: generation_meta.clone(),
+        previous,
+    };
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
+    atomic_write_json(&current_path, &manifest_bytes)?;
+    if let Err(error) = install_engines_serialized(engines) {
+        if let Some(previous) = previous_manifest_bytes {
+            let _ = atomic_write_json(&current_path, &previous);
+        } else {
+            let _ = fs::remove_file(&current_path);
+        }
+        return Err(format!(
+            "Validated lists were saved but could not be activated: {error}"
+        ));
+    }
+    cleanup_old_generations(&versions, &manifest);
+    Ok(FilterListStatus {
+        source: "official EasyList HTTPS service",
+        version: version_a,
+        upstream_commit: commit_a,
+        updated_unix_seconds: Some(manifest.updated_unix_seconds),
+        is_bundled_fallback: false,
+    })
+}
+
+fn write_generation(
+    versions: &Path,
+    generation: &str,
+    easylist: &[u8],
+    easyprivacy: &[u8],
+) -> Result<(), String> {
+    let target = versions.join(generation);
+    if target.is_dir() {
+        let cached_a = fs::read(target.join("easylist.txt")).map_err(|error| error.to_string())?;
+        let cached_p =
+            fs::read(target.join("easyprivacy.txt")).map_err(|error| error.to_string())?;
+        return if cached_a == easylist && cached_p == easyprivacy {
+            Ok(())
+        } else {
+            Err("A cached filter-list generation failed its identity check.".into())
+        };
+    }
+    let stage = versions.join(format!(".stage-{}-{}", std::process::id(), generation));
+    if stage.exists() {
+        fs::remove_dir_all(&stage).map_err(|error| error.to_string())?;
+    }
+    fs::create_dir_all(&stage).map_err(|error| error.to_string())?;
+    let result = (|| {
+        for (name, bytes) in [("easylist.txt", easylist), ("easyprivacy.txt", easyprivacy)] {
+            let mut file = fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(stage.join(name))
+                .map_err(|error| error.to_string())?;
+            file.write_all(bytes).map_err(|error| error.to_string())?;
+            file.sync_all().map_err(|error| error.to_string())?;
+        }
+        fs::rename(&stage, &target).map_err(|error| error.to_string())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(stage);
+    }
+    result
+}
+
+pub fn install_engines_serialized(engines: CompiledEngines) -> Result<(), String> {
+    let _guard = ENGINE_INSTALL_LOCK
+        .lock()
+        .map_err(|_| "Filter engine activation is unavailable.")?;
+    global().install_engines(engines)
+}
+
+pub fn ensure_configured_engines(config_path: &Path) -> Result<(), String> {
+    let _guard = ENGINE_INSTALL_LOCK
+        .lock()
+        .map_err(|_| "Filter engine activation is unavailable.")?;
+    if global().has_engines() {
+        return Ok(());
+    }
+    let (engines, _) = compile_configured_engines(config_path)?;
+    global().install_engines(engines)
+}
+
+fn atomic_write_json(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = path.with_file_name(format!("current.{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&temp)
+        .map_err(|error| error.to_string())?;
+    file.write_all(bytes).map_err(|error| error.to_string())?;
+    file.sync_all().map_err(|error| error.to_string())?;
+    crate::workspace::atomic_replace(&temp, path)
+}
+
+fn cleanup_old_generations(versions: &Path, manifest: &ListManifest) {
+    let keep = [
+        Some(manifest.current.generation.as_str()),
+        manifest
+            .previous
+            .as_ref()
+            .map(|item| item.generation.as_str()),
+    ];
+    if let Ok(entries) = fs::read_dir(versions) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() && !keep.into_iter().flatten().any(|value| value == name) {
+                let _ = fs::remove_dir_all(path);
+            } else if name.starts_with(".stage-") {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+    }
 }
 
 fn engine_for_list(text: &str) -> Engine {
@@ -363,6 +828,141 @@ fn policy_code(value: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_config_path(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!(
+                "polydeck-filter-{label}-{}-{nonce}",
+                std::process::id()
+            ))
+            .join("workspaces.json")
+    }
+
+    fn test_list(title: &str, rule: &str) -> Vec<u8> {
+        format!(
+            "[Adblock Plus 2.0]\n! Version: 209901010000\n! Title: {title}\n! Commit: 0123456789abcdef0123456789abcdef01234567\n{rule}\n"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn remote_list_validation_checks_identity_bounds_and_release_pair() {
+        let easylist = test_list("EasyList", "||ads.example^");
+        let (version, commit, _) = validate_remote_list("EasyList", &easylist).unwrap();
+        assert_eq!(version, "209901010000");
+        assert_eq!(commit, "0123456789abcdef0123456789abcdef01234567");
+        assert!(validate_remote_list("EasyPrivacy", &easylist).is_err());
+        assert!(validate_remote_list("EasyList", b"<html>not a list</html>").is_err());
+        assert!(validate_remote_list("EasyList", &vec![b'x'; SNAPSHOT_MAX_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn active_generation_loads_validated_lists_and_corruption_falls_back_to_bundle() {
+        let config_path = temp_config_path("generation");
+        let root = config_path.parent().unwrap();
+        let versions = root.join(LIST_CACHE_DIR).join("versions");
+        fs::create_dir_all(&versions).unwrap();
+        let easylist = test_list("EasyList", "||ads.example^");
+        let easyprivacy = test_list("EasyPrivacy", "||tracker.example^");
+        let easylist_sha256 = sha256_hex(&easylist);
+        let easyprivacy_sha256 = sha256_hex(&easyprivacy);
+        let generation = sha256_hex(format!("{easylist_sha256}:{easyprivacy_sha256}").as_bytes());
+        write_generation(&versions, &generation, &easylist, &easyprivacy).unwrap();
+        let manifest = ListManifest {
+            schema_version: 1,
+            updated_unix_seconds: 123,
+            current: ListGeneration {
+                generation,
+                version: "209901010000".into(),
+                upstream_commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                updated_unix_seconds: 123,
+                easylist_sha256,
+                easyprivacy_sha256,
+            },
+            previous: None,
+        };
+        fs::create_dir_all(root.join(LIST_CACHE_DIR)).unwrap();
+        fs::write(
+            root.join(LIST_CACHE_DIR).join(MANIFEST_NAME),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let (engines, status) = compile_configured_engines(&config_path).unwrap();
+        assert_eq!(status.version, "209901010000");
+        assert!(!status.is_bundled_fallback);
+        let request = Request::new(
+            "https://ads.example/a.js",
+            "https://news.example/",
+            "script",
+            "GET",
+        )
+        .unwrap();
+        assert!(engines.ads.check_network_request(&request).should_block());
+
+        fs::write(
+            root.join(LIST_CACHE_DIR)
+                .join("versions")
+                .join(&manifest.current.generation)
+                .join("easylist.txt"),
+            b"corrupt",
+        )
+        .unwrap();
+        let (_, fallback) = compile_configured_engines(&config_path).unwrap();
+        assert!(fallback.is_bundled_fallback);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_current_generation_uses_the_last_known_good_pair() {
+        let config_path = temp_config_path("last-good");
+        let root = config_path.parent().unwrap();
+        let list_root = root.join(LIST_CACHE_DIR);
+        let versions = list_root.join("versions");
+        fs::create_dir_all(&versions).unwrap();
+        let easylist = test_list("EasyList", "||ads.example^");
+        let easyprivacy = test_list("EasyPrivacy", "||tracker.example^");
+        let easylist_sha256 = sha256_hex(&easylist);
+        let easyprivacy_sha256 = sha256_hex(&easyprivacy);
+        let generation = sha256_hex(format!("{easylist_sha256}:{easyprivacy_sha256}").as_bytes());
+        write_generation(&versions, &generation, &easylist, &easyprivacy).unwrap();
+        let last_good = ListGeneration {
+            generation: generation.clone(),
+            version: "209901010000".into(),
+            upstream_commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            updated_unix_seconds: 111,
+            easylist_sha256,
+            easyprivacy_sha256,
+        };
+        let current = ListGeneration {
+            generation: "a".repeat(64),
+            version: "209901020000".into(),
+            upstream_commit: "abcdef0123456789abcdef0123456789abcdef01".into(),
+            updated_unix_seconds: 222,
+            easylist_sha256: "b".repeat(64),
+            easyprivacy_sha256: "c".repeat(64),
+        };
+        fs::create_dir_all(&list_root).unwrap();
+        fs::write(
+            list_root.join(MANIFEST_NAME),
+            serde_json::to_vec(&ListManifest {
+                schema_version: 1,
+                updated_unix_seconds: 222,
+                current,
+                previous: Some(last_good),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let (_, status) = compile_configured_engines(&config_path).unwrap();
+        assert_eq!(status.version, "209901010000");
+        assert_eq!(status.updated_unix_seconds, Some(111));
+        assert!(!status.is_bundled_fallback);
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn shipped_snapshot_hashes_and_provenance_are_pinned() {

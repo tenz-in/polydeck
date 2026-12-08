@@ -360,15 +360,23 @@ fn remove_dot_segments(path: &str) -> String {
 }
 
 pub fn bounded_body<R: Read>(reader: R, declared: Option<u64>) -> Result<Vec<u8>, FetchError> {
-    if declared.is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
+    bounded_body_with_limit(reader, declared, MAX_RESPONSE_BYTES)
+}
+
+fn bounded_body_with_limit<R: Read>(
+    reader: R,
+    declared: Option<u64>,
+    max_bytes: usize,
+) -> Result<Vec<u8>, FetchError> {
+    if declared.is_some_and(|length| length > max_bytes as u64) {
         return Err(FetchError::ResponseTooLarge);
     }
     let mut bytes = Vec::new();
     reader
-        .take((MAX_RESPONSE_BYTES + 1) as u64)
+        .take((max_bytes + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| FetchError::Io(error.to_string()))?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
+    if bytes.len() > max_bytes {
         return Err(FetchError::ResponseTooLarge);
     }
     Ok(bytes)
@@ -378,13 +386,56 @@ pub fn fetch_bounded(agent: &Agent, input: &str) -> Result<(Uri, Vec<u8>), Fetch
     fetch_bounded_with_policy(agent, input, GLOBAL_TIMEOUT, false)
 }
 
+/// Fetch an HTTPS resource while constraining every redirect to the original
+/// host and effective port. This is used for fixed-origin list updates.
+pub fn fetch_bounded_same_origin(agent: &Agent, input: &str) -> Result<(Uri, Vec<u8>), FetchError> {
+    fetch_bounded_same_origin_with_limit(agent, input, MAX_RESPONSE_BYTES)
+}
+
+pub fn fetch_bounded_same_origin_with_limit(
+    agent: &Agent,
+    input: &str,
+    max_response_bytes: usize,
+) -> Result<(Uri, Vec<u8>), FetchError> {
+    if max_response_bytes == 0 || max_response_bytes > 8 * 1024 * 1024 {
+        return Err(FetchError::ResponseTooLarge);
+    }
+    fetch_bounded_with_redirect_policy(
+        agent,
+        input,
+        GLOBAL_TIMEOUT,
+        false,
+        true,
+        max_response_bytes,
+    )
+}
+
 fn fetch_bounded_with_policy(
     agent: &Agent,
     input: &str,
     total_timeout: Duration,
     allow_test_port: bool,
 ) -> Result<(Uri, Vec<u8>), FetchError> {
-    let mut current = parse_https_uri_with_port_policy(input, allow_test_port)?;
+    fetch_bounded_with_redirect_policy(
+        agent,
+        input,
+        total_timeout,
+        allow_test_port,
+        false,
+        MAX_RESPONSE_BYTES,
+    )
+}
+
+fn fetch_bounded_with_redirect_policy(
+    agent: &Agent,
+    input: &str,
+    total_timeout: Duration,
+    allow_test_port: bool,
+    same_origin_only: bool,
+    max_response_bytes: usize,
+) -> Result<(Uri, Vec<u8>), FetchError> {
+    let initial = parse_https_uri_with_port_policy(input, allow_test_port)?;
+    let mut current = initial.clone();
     let deadline = std::time::Instant::now() + total_timeout;
     for redirects in 0..=MAX_REDIRECTS {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -410,6 +461,9 @@ fn fetch_bounded_with_policy(
                 .and_then(|value| value.to_str().ok())
                 .ok_or(FetchError::MissingLocation)?;
             current = redirect_target_with_port_policy(&current, location, allow_test_port)?;
+            if same_origin_only && !same_origin(&initial, &current) {
+                return Err(FetchError::InvalidRedirect);
+            }
             continue;
         }
         if !(200..300).contains(&status) {
@@ -427,10 +481,25 @@ fn fetch_bounded_with_policy(
             .get("Content-Length")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse().ok());
-        let bytes = bounded_body(response.body_mut().as_reader(), declared)?;
+        let bytes = bounded_body_with_limit(
+            response.body_mut().as_reader(),
+            declared,
+            max_response_bytes,
+        )?;
         return Ok((current, bytes));
     }
     Err(FetchError::TooManyRedirects)
+}
+
+fn same_origin(left: &Uri, right: &Uri) -> bool {
+    let Some(left) = left.authority() else {
+        return false;
+    };
+    let Some(right) = right.authority() else {
+        return false;
+    };
+    left.host().eq_ignore_ascii_case(right.host())
+        && left.port_u16().unwrap_or(443) == right.port_u16().unwrap_or(443)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1437,6 +1506,20 @@ mod tests {
                 b"fixture-ok"
             );
         }
+        assert_eq!(
+            fetch_bounded_with_redirect_policy(
+                &agent,
+                &fixture.url("feed.test", "/redirect-absolute"),
+                Duration::from_secs(3),
+                true,
+                true,
+                MAX_RESPONSE_BYTES,
+            )
+            .unwrap()
+            .1,
+            b"fixture-ok",
+            "fixed-origin fetch accepts a same-host redirect"
+        );
         assert!(
             fetch_bounded_with_policy(
                 &agent,

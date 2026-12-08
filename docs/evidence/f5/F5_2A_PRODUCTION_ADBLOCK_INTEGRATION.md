@@ -1,14 +1,21 @@
 # F5.2A — Production Adblock Engine and Filter-List Integration
 
 **Baseline:** `db10c61`
-**Review state:** implementation package prepared; owner review pending
+**Review state:** owner loopback test accepted; broader F5.2B compatibility review pending
 **Product status:** opt-in only; not a release acceptance or Product GO
 
 ## Summary
 
-This package integrates network-only filtering into the Windows WebView2 path, keeps the setting off by default, reuses two pinned list snapshots, and exposes global, per-column, and exact-origin controls. The dependency and list notices are included with the application source. Automated matcher, persistence, capability, and release-build checks pass. The production `WebResourceRequested` loopback run could not be completed in this agent environment because loopback connections to the controlled listener timed out; that runtime criterion remains pending. No real website, authenticated profile, or non-loopback destination was used.
+This package integrates network-only filtering into the Windows WebView2 path, keeps the setting off by default, reuses two pinned list snapshots, and exposes global, per-column, and exact-origin controls. The dependency and list notices are included with the application source. Automated matcher, persistence, capability, and release-build checks pass. The owner later completed the controlled production `WebResourceRequested` loopback test at baseline `2f257c5`; this owner result supersedes the earlier agent-host limitation for that narrowly scoped runtime criterion. No real website or authenticated profile was used for that loopback result.
 
-This is a review build, not release approval. The owner must review the experience and run the supplied controlled loopback procedure before the production interception path is considered accepted.
+This remains a review build, not release approval. The owner supplied the following successful result for the controlled production WebView2 loopback fixture:
+
+```json
+{"ad":false,"tracker":false,"allowed":true}
+{"/fixture.html":1,"/assets/allowed.js":1,"/favicon.ico":1,"/counts":46}
+```
+
+The two blocked script requests did not reach the fixture server. This establishes only the named synthetic ad/tracker cases and legitimate-resource allowance; it does not establish general real-site filtering effectiveness.
 
 ## Dependency and licensing review
 
@@ -83,11 +90,11 @@ Release-mode test-process sample, not a WebView2 end-to-end or product acceptanc
 
 The default-off path and full application startup cost with filtering disabled versus enabled remain **PENDING**. Four/eight live WebView overhead, sustained CPU, process-family shutdown and ordinary website responsiveness remain **PENDING**.
 
-### Production WebView2 loopback integration
+### Production WebView2 loopback integration — owner-executed
 
-**PENDING / blocked in the agent host.** The release app launched with two bundled synthetic WebView columns. The actual bundled Add Column dialog rendered in the owned window. The computer-use bridge exposed the dialog tree but refused pointer targeting because it identified the hit window as a separate `msedgewebview2.exe` surface; no URL was submitted. A second fresh review configuration enabled both lists for a single controlled loopback column. The loopback fixture process printed its listener-ready message, but a direct connection check and HTTP request from this execution environment timed out, and no listener was observable through `Get-NetTCPConnection`. No conclusion about the product's request hook is drawn from this failed environmental probe.
+**PASS — limited to the controlled fixture.** Owner-reported result at baseline `2f257c5`: the page reported `{"ad":false,"tracker":false,"allowed":true}`. Server counts were `{"/fixture.html":1,"/assets/allowed.js":1,"/favicon.ico":1,"/counts":46}`; neither blocked script arrived. The legitimate script was served. The agent's earlier listener timeout is retained as historical environment evidence but is no longer a blocker for these exact cases.
 
-No external or personal network was contacted. The unsubmitted dialog was dismissed with Alt+F4; the application window then disappeared and the review process was no longer targetable. A host-side run should use a fresh root and test the request counters/flags described below.
+This is not evidence of broad site compatibility, absence of false positives, or a particular percentage of blocked ads/trackers on public websites. Those checks are assigned to [F5.2B](F5_2B_COMPATIBILITY_AND_UPDATES.md).
 
 ## Reproducible Windows host procedure
 
@@ -116,15 +123,15 @@ The page should show `ad:false`, `tracker:false`, `allowed:true`; the loopback `
 | Shared in-memory matchers and network-only rules | PASS — unit tests/source |
 | Safe fixed block response, pre-navigation registration and cleanup | PASS — implementation review; Windows runtime path pending |
 | Global settings and per-column UI rendering | PARTIAL — code built; Add Column owner dialog rendered; no runtime interaction proof for filtering controls |
-| Production interception blocks ad/tracker while allowing legitimate loopback resource | PENDING — loopback connection blocked in agent host; use host procedure |
+| Production interception blocks the two synthetic ad/tracker requests and allows the legitimate loopback resource | PASS — owner-executed; exact result and counts recorded above |
 | Disable/exception/redirect/resource-type behavior through actual WebView2 callback | PENDING — matcher unit tests pass; full callback integration not observed |
 | 4/8 WebView latency, memory/CPU, startup impact, shutdown and normal-site compatibility | PENDING |
 | Fresh online RustSec advisory audit | PENDING |
-| Owner review of F5.2A | PENDING |
+| Owner review of the controlled F5.2A loopback case | PASS — owner confirmed at baseline `2f257c5`; broader compatibility and release acceptance remain pending |
 
 ## Recommendation
 
-**F5.2A implementation review: CONDITIONAL GO.** The scoped implementation, list notices, matcher tests, capability checks, and release build are ready for review. Do not claim F5 acceptance or enable blocking by default. Actual production WebView2 callback behavior, settings/per-column interaction, current advisory refresh, live-site compatibility, sustained performance, and lifecycle remain open. If the controlled host loopback test fails, keep the feature unavailable and correct that path before considering broader compatibility testing. The next step is owner review of this package and, if approved, the single controlled local procedure—not live-site testing.
+**F5.2A scoped loopback gate: PASS.** The owner validated the production request interception for the two synthetic list matches and one allowed resource. F5 as a whole remains in progress: UI control persistence, public-site compatibility, online advisory refresh, update transport, performance and lifecycle are not inferred from this controlled result. Blocking remains disabled by default.
 
 ## References
 
