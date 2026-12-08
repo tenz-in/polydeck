@@ -1,7 +1,7 @@
 # F5.2C — Cosmetic Filtering Feasibility
 
-**Baseline:** `c667f50`  
-**Status:** feasibility prototype prepared; architecture review gate pending  
+**Baseline:** `c667f50`
+**Status:** feasibility prototype prepared; architecture review gate pending
 **Production changes:** none. The root application dependency graph, native callbacks, capabilities, filter settings and WebViews are unchanged.
 
 ## Findings
@@ -102,4 +102,3 @@ The separate F5.2B requirement is already satisfied for the **matcher-only relea
 ## Recommendation
 
 **F5.2C recommendation: CONDITIONAL GO for architecture review only; NO production integration authorization.** Evidence supports a generic EasyList-driven CSS-only path as a plausible way to hide first-party sponsored cards and confirms relevant Reddit selectors exist in the bundled snapshot. Before any production exception to the external-site-injection prohibition, review the origin/generation gating and stylesheet removal model, resolve the optional CSS-validation dependency review, and obtain actual synthetic WebView2 rendering evidence. Live Reddit effectiveness remains unproven. Keep cosmetics disabled/unimplemented in Polydeck until that boundary is explicitly approved.
-
