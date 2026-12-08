@@ -1,0 +1,30 @@
+{
+  "experiment": "synthetic local WebView2 request filtering",
+  "nativeViews": 3,
+  "sharedEngine": true,
+  "requestsAllowed": 14,
+  "requestsBlocked": 2,
+  "siteExceptionBypassHits": 4,
+  "matcherTotalNs": 1544800,
+  "matcherMaxNs": 1086400,
+  "fixtureServerCounts": {
+    "blocking:legitimate-image": 1,
+    "blocking:legitimate-style": 1,
+    "blocking:synthetic-document": 1,
+    "disabled:legitimate-image": 1,
+    "disabled:synthetic-ad": 1,
+    "disabled:synthetic-document": 1,
+    "disabled:synthetic-tracker": 1,
+    "exception:legitimate-image": 1,
+    "exception:legitimate-style": 1,
+    "exception:synthetic-ad": 1,
+    "exception:synthetic-document": 1,
+    "exception:synthetic-tracker": 1,
+    "other:other-fixture-request": 1
+  },
+  "remoteNetworkUsed": false,
+  "normalWindowCloseRecorded": true,
+  "appWindowClosed": true,
+  "spikeExecutableAbsentAfterClose": true,
+  "WebView2ProcessFamilyCleanup": "PENDING"
+}

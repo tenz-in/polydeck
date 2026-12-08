@@ -1,5 +1,6 @@
 /target/
 /spikes/**/target/
+/spikes/**/gen/
 /dist/
 /gen/
 /permissions/

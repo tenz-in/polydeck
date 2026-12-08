@@ -2,7 +2,7 @@
 
 ## Status
 
-**F4.3 review package prepared; full F4 acceptance remains pending.** The owner accepts the F4.2E horizontal-scrolling correction and confirms horizontal scrolling works. This does not satisfy the separate eight-column, lifecycle, resource, or interaction gates below. Ordinary production capacity remains four columns.
+**F4 owner functional review: positive, with Alt/Ctrl+wheel deferred; full F4 technical acceptance remains conditional.** The owner confirms successful functional testing of the extended multi-column review build except modifier-wheel horizontal navigation. This records the owner’s functional review only; it does not satisfy separate eight-column resource, lifecycle, persistence, DPI, or other unverified technical gates. Ordinary production capacity remains four columns.
 
 ## F4.2E decision carried forward
 
@@ -36,7 +36,7 @@ Current audit: **45 registered commands, 45 manifest entries, and a matching nar
 | Rust regression suite | **PASS — automated** | `cargo test --offline --target-dir target/f4_2e_review_build`: 41 application tests and 1 metrics utility test pass; launcher has no tests. |
 | Build and formatting checks | **PASS — automated** | `cargo fmt --check`, `git diff --check`, and release build. |
 | Ordinary product capacity of eight | **NOT APPROVED** | Four-/eight-view resource, lifecycle, and full functional validation have not all passed. `MAX_COLUMNS` remains four; explicit disposable review mode remains capped at eight. |
-| Alt+wheel input route | **PENDING — owner decision** | Bounded source review found no supported input interception seam exposed by the pinned Tauri/Wry child-WebView stack. The prior parent-window wheel route did not receive wheel messages consumed by WebView2. No hook, private Chromium HWND access, or page injection will be introduced. See the decision request below. |
+| Alt/Ctrl+wheel horizontal navigation | **DEFERRED — owner-approved product scope; technical route pending** | The owner defers modifier-wheel navigation as a backlog enhancement and requests revisiting native input routing during F6 only if relevant. This does not waive any F4 technical gate. Bounded source review found no supported interception seam exposed by the pinned Tauri/Wry child-WebView stack; no hook, private Chromium HWND access, or page injection will be introduced. |
 
 ## Runtime notes
 
@@ -48,11 +48,11 @@ The review mode remains explicit and uses disposable config, profile, cache, and
 
 The existing release gates are unchanged: cold-start median ≤4,000 ms over ten valid launches; four-view idle **private working set** ≤1.2 GB after the approved settling period; representative active CPU mean ≤35% in the final five minutes of the approved 15-minute run; plus the full equivalent-workload Microsoft Edge comparison. No F4.3 result replaces private working set with working set/private bytes or treats fixture startup snapshots as settled measurements. Four/eight-view settled memory and CPU observations are required here, but no new numeric eight-view release threshold is invented by this report. All unavailable measurements remain pending and block any claim of full Technical GO.
 
-## Alt+wheel decision
+## Alt/Ctrl+wheel decision
 
 The pinned stack does not expose the documented WebView2 host-input option through an approved per-view seam. The parent-only route is not reliable because WebView2 consumes page wheel input. The dependable supported alternatives in the current product remain the horizontal scrollbar and Previous/Next controls.
 
-**Owner decision requested:** may F4 be accepted without Alt+mouse-wheel, with that gesture recorded as a deferred enhancement? If not, F4 remains blocked until a supported input route is established. No implementation work on global hooks or private runtime internals is proposed.
+**Owner product decision (this review):** defer Alt/Ctrl+mouse-wheel as a backlog enhancement and revisit supported native input routing during F6 only if relevant. The functional owner review is positive except for this gesture. F4 technical acceptance remains conditional on the outstanding matrix; deferral is not a technical waiver. No global hooks or private runtime internals are proposed.
 
 ## Build and owner-side review
 
@@ -72,4 +72,4 @@ The script prints its run ID and trace path. All four disposable roots are creat
 
 ## F4.3 gate
 
-Automated command-permission regression protection and the owner-accepted horizontal-scroll fix are complete. The production cap remains four because the required eight-view resource, lifecycle, and runtime functional matrix is still pending. F4 acceptance is therefore **not claimed**. Alt+wheel also requires the explicit owner scope decision above. No F5 work has started; F3 remains deferred, and F6/F7 roadmap items are unchanged.
+Automated command-permission regression protection and the owner-accepted horizontal-scroll fix are complete. The owner has now positively reviewed the extended multi-column build’s functional behavior except modifier-wheel navigation. The production cap remains four because the required eight-view resource, lifecycle, persistence, DPI, and runtime matrix remains pending. F4 technical acceptance is therefore **conditional / not complete**. Alt/Ctrl+wheel is owner-deferred as a product enhancement, not a waived technical gate. F5.1 is now the active isolated feasibility package; F3 remains deferred, and F6/F7 roadmap items remain unstarted.

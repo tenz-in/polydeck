@@ -1,0 +1,16 @@
+[package]
+name = "polydeck-f5-1-request-filter-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[dependencies]
+adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+tauri = { version = "=2.13.0", features = ["unstable"] }
+url = "=2.5.9"
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = ["Win32_System_Com"] }
+
+[build-dependencies]
+tauri-build = "=2.8.0"
