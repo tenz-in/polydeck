@@ -64,12 +64,12 @@ async function showAddColumn() {
   document.title = "Add column — Polydeck+";
   document.body.dataset.dialog = kind;
   document.querySelector("#dialog-title").textContent = "Add a column";
-  document.querySelector("#dialog-intro").textContent = "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.";
+  document.querySelector("#dialog-intro").textContent = "A workspace organizes columns. A browser profile selects the persistent browser context shared by its columns.";
   document.querySelector("#dialog-eyebrow").textContent = "NEW COLUMN";
-  const form = shellForm("Add a column", "Open an original website in a native column. Profile assignments share persistent WebView2 sessions.");
+  const form = shellForm("Add a column", "A workspace organizes columns. A browser profile selects the persistent browser context shared by its columns.");
   const nextReviewNumber = Math.max(0, ...layout.columns.map(column => Number(/^review-column-(\d+)$/.exec(column.id)?.[1] || 0))) + 1;
   const defaults = layout.reviewMode
-    ? { url: "https://tauri.localhost/site-probe.html", title: `Synthetic fixture ${nextReviewNumber}/8`, profileId: "generic" }
+    ? { url: "https://tauri.localhost/site-probe.html", title: `Synthetic fixture ${nextReviewNumber}/8`, profileId: layout.defaultProfileId }
     : await invoke("get_column_defaults", { kind: "bluesky" });
   const selector = el("select", { id: "column-kind" });
   for (const [value, label] of [["bluesky", "Bluesky"], ["reddit", "Reddit"], ["website", "Website"]]) selector.append(el("option", { value }, label));
@@ -231,20 +231,21 @@ function showSettings() {
 
 async function showProfiles() {
   document.title = "Manage browser profiles — Polydeck+";
-  const form = shellForm("Manage browser profiles", "Profiles keep separate website sessions. Renaming a profile preserves its ID and stored session. Profiles are never removed from this screen.", "BROWSER PROFILES");
+  const form = shellForm("Manage browser profiles", "Workspaces organize columns. Browser profiles select persistent browser contexts that can be shared across any website. Renaming preserves the profile identity and stored session.", "BROWSER PROFILES");
   const list = el("div", { class: "profile-list", role: "group", "aria-label": "Browser profiles" });
   const selectedName = field(form, "profile-name", "Profile name", "", "text", 40);
-  const createName = field(form, "new-profile-name", "Create a separate session", "", "text", 40);
+  const createName = field(form, "new-profile-name", "New profile name", "", "text", 40);
   const add = el("button", { class: "button primary", type: "button" }, "Create profile");
-  const rename = el("button", { class: "button secondary", type: "button" }, "Rename selected");
+  const rename = el("button", { class: "button secondary", type: "button" }, "Rename profile");
   const rows = [];
   profiles.forEach(item => {
     const button = el("button", { type: "button", class: "profile-row", "aria-pressed": "false" });
-    button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session"));
+    button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id === layout.defaultProfileId ? "Default browser profile" : "Separate browser context"));
     button.addEventListener("click", () => {
       selectedProfile = item; selectedName.value = item.name;
       rows.forEach(row => row.setAttribute("aria-pressed", String(row === button)));
-      rename.disabled = !item.id.startsWith("custom-");
+      selectedName.disabled = item.id === layout.defaultProfileId;
+      rename.disabled = item.id === layout.defaultProfileId;
     });
     rows.push(button); list.append(button);
   });
@@ -254,9 +255,9 @@ async function showProfiles() {
   rename.disabled = true;
   async function reloadProfiles(next, keepId = null) {
     profiles = next; selectedProfile = null; list.replaceChildren();
-    const choose = (item, button) => { selectedProfile = item; selectedName.value = item.name; rows.forEach(row => row.setAttribute("aria-pressed", String(row === button))); rename.disabled = !item.id.startsWith("custom-"); };
+    const choose = (item, button) => { selectedProfile = item; selectedName.value = item.name; rows.forEach(row => row.setAttribute("aria-pressed", String(row === button))); selectedName.disabled = item.id === layout.defaultProfileId; rename.disabled = item.id === layout.defaultProfileId; };
     rows.splice(0);
-    profiles.forEach(item => { const button = el("button", { type: "button", class: "profile-row", "aria-pressed": "false" }); button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id.startsWith("custom-") ? "Separate persistent session" : "Built-in shared session")); button.addEventListener("click", () => choose(item, button)); rows.push(button); list.append(button); if (item.id === keepId) choose(item, button); });
+    profiles.forEach(item => { const button = el("button", { type: "button", class: "profile-row", "aria-pressed": "false" }); button.append(el("span", { class: "profile-name" }, item.name), el("span", { class: "profile-detail" }, item.id === layout.defaultProfileId ? "Default browser profile" : "Separate browser context")); button.addEventListener("click", () => choose(item, button)); rows.push(button); list.append(button); if (item.id === keepId) choose(item, button); });
   }
   add.addEventListener("click", async () => { error.hidden = true; add.disabled = true; try { const next = await invoke("create_app_dialog_profile", { name: createName.value.trim() }); createName.value = ""; await reloadProfiles(next, next.at(-1)?.id); } catch (failure) { showError(failure); } finally { add.disabled = false; } });
   rename.addEventListener("click", async () => { if (!selectedProfile) return; error.hidden = true; try { const next = await invoke("rename_app_dialog_profile", { id: selectedProfile.id, name: selectedName.value.trim() }); await reloadProfiles(next, selectedProfile.id); } catch (failure) { showError(failure); } });

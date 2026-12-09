@@ -9,7 +9,7 @@ This is a release-candidate project, not a final stable release. Website behavio
 ## What it does
 
 - Displays independent Bluesky, Reddit and generic website columns. Bluesky main feeds and lists, Reddit home feeds and communities are the primary workflows; custom Bluesky feeds remain pending owner validation.
-- Shares or isolates persistent browser profiles according to each column's profile assignment.
+- Starts fresh configurations with one persistent **Default** browser profile. Any profile can be shared across columns and websites; separate profiles provide independent browser contexts.
 - Saves workspaces, column order, titles, relative widths, selected column, theme and preferences in local JSON configuration.
 - Supports column navigation, reordering, unequal widths, horizontal workspace scrolling, focus mode, native menus and owned dialogs.
 - Offers optional network ad/tracker filtering and a narrowly constrained filter-list-driven CSS hiding mode. Both blocking preferences are off by default; effectiveness varies by site.
@@ -24,18 +24,18 @@ The current candidate targets 64-bit Windows 11. It uses the Microsoft Edge WebV
 For the review build, use the included disposable fixture launcher from the repository root:
 
 ```powershell
-.\scripts\run_f7_2_review.ps1
+.\scripts\run_f7_4_rc3_review.ps1
 ```
 
-It starts the candidate with bundled synthetic pages and fresh configuration, profile, cache and diagnostics directories below ignored `target/f7_2_rc/review-runs/`. It does not change `LOCALAPPDATA` or access the normal Polydeck+ browser profiles. Close the review window normally. The launcher does not remove its run data automatically.
+It starts the candidate with bundled synthetic pages and fresh configuration, profile, cache and diagnostics directories below ignored `target/f7_4_rc3/review-runs/`. It does not change `LOCALAPPDATA` or access the normal Polydeck+ browser profiles. Close the review window normally. The launcher does not remove its run data automatically.
 
-The direct executable is `target/f7_2_rc/release/polydeck-plus.exe`; the portable folder/archive with license notices is `target/f7_2_rc/portable/` and `target/f7_2_rc/PolydeckPlus-0.1.0-rc.1-win-x64.zip`. Do not use this default-mode executable for disposable review; ordinary product mode uses the local data paths below.
+The `0.1.0-rc.3` direct executable is `target/f7_4_rc3/release/polydeck-plus.exe`; the portable folder/archive with license notices is `target/f7_4_rc3/portable/` and `target/f7_4_rc3/PolydeckPlus-0.1.0-rc.3-win-x64.zip`. Do not use the normal-mode executable for disposable review; ordinary product mode uses the local data paths below.
 
 The candidate is unsigned. Windows may show its normal publisher/security warning. Do not bypass Windows protections. No public GitHub release or stable release tag has been created.
 
 ## Use and local data
 
-Add a website column from its HTTP or HTTPS URL, choose a browser profile, then resize, reorder or focus columns to suit the workspace. Browser profiles are shared independently of workspaces; columns assigned to the same profile share that site's session. Existing site interactions remain available in the native WebViews.
+Add a website column from its HTTP or HTTPS URL, then resize, reorder or focus columns to suit the workspace. Fresh configurations start with one protected **Default** browser profile selected for new columns. Profiles are not tied to particular websites and can be shared across any columns; choose another profile to use a separate browser context. Existing site interactions remain available in the native WebViews.
 
 Normal application data is stored under `%LOCALAPPDATA%\PolydeckPlus`:
 
@@ -46,20 +46,22 @@ Normal application data is stored under `%LOCALAPPDATA%\PolydeckPlus`:
 
 Treat the WebView2 profile directory as sensitive: it contains browser session data. Never send it, upload it, or include it in bug reports. To back up local state, close Polydeck+ normally first and copy the relevant data directories to a private location. Keep application binaries separate from this data. Updates are not intended to overwrite these locations; uninstall behavior and upgrade migration have not yet received final clean-host acceptance. Do not assume a user-data directory is portable between devices.
 
+Existing profile IDs and WebView2 storage identities are preserved during the neutral-profile migration. If available, the existing `generic` profile is renamed `Default`; legacy `shared`, `isolated`, and custom profiles, their display names, and all column assignments remain intact. The migration changes profile catalog metadata only and never copies, merges, moves, resets or inspects browser profile data.
+
 No credentials, cookies or tokens are exported by the application. Local profile data remains under the user's control. The filter updater uses official EasyList sources over HTTPS and validates bounded list metadata, but upstream publisher signatures are not verified.
 
 ## Known limitations
 
-- Ordinary workspaces support up to eight columns. The owner approved this personal-use capacity for RC.2; eight-view resource, lifecycle, persistence, DPI and full-release checks remain pending and are not represented as passed.
+- Ordinary workspaces support up to eight columns. The owner approved this personal-use capacity; eight-view resource, lifecycle, persistence, DPI and full-release checks remain pending and are not represented as passed.
 - The four-second cold-start median target remains unmet by the historical seven-sample result. Active CPU and equivalent Edge comparisons remain pending.
-- Full shutdown/process-family, duplicate-instance runtime, migration, DPI/theme, session persistence, custom-feed and ordinary website-authentication checks remain open in the release ledger.
+- Full shutdown/process-family, duplicate-instance runtime, clean-host upgrade migration, DPI/theme, session persistence, custom-feed and ordinary website-authentication checks remain open in the release ledger. The F7.4 synthetic profile-catalog migration itself passed on disposable roots.
 - Alt/Ctrl+wheel horizontal navigation is deferred; use the workspace scrollbar or Previous/Next controls.
 - Expanded-shell menus are an accepted temporary PoC limitation. Some websites may not adapt well to narrow columns. Universal website compatibility is not claimed.
 - Ad/tracker filtering can miss content or affect a site. Disable blocking or use a site exception to recover; no effectiveness guarantee is made.
 - Feed Rewind supports root-document scrolling and does not promise nested-scroll-container support or persistent reading position.
 - RSS, semantic reading position, and all Android/extension work remain deferred.
 
-See [`docs/evidence/f7/F7_2_WINDOWS_RELEASE_CANDIDATE.md`](docs/evidence/f7/F7_2_WINDOWS_RELEASE_CANDIDATE.md) for the current evidence and open gates.
+See [`docs/evidence/f7/F7_4_NEUTRAL_BROWSER_PROFILES.md`](docs/evidence/f7/F7_4_NEUTRAL_BROWSER_PROFILES.md) for the RC.3 profile migration evidence and release gates.
 
 ## Build and checks
 
@@ -69,13 +71,13 @@ Install a current stable Rust MSVC toolchain, the Visual Studio C++ build tools/
 cargo fmt --all -- --check
 cargo test --locked --offline
 node --test tests/web/*.test.cjs
-cargo build --release --locked --offline --target-dir target/f7_2_rc --bin polydeck-plus
+cargo build --release --locked --offline --target-dir target/f7_4_rc3 --bin polydeck-plus
 cargo tauri build --bundles nsis
 ```
 
-`scripts/build_f7_2_rc.ps1` rebuilds the direct executable and license-notice portable archive in the same ignored build directory. The installer command requires the matching Tauri CLI and Windows NSIS tooling.
+`scripts/build_f7_4_rc3.ps1` rebuilds the direct executable and license-notice portable archive in the same ignored build directory. The installer command requires the matching Tauri CLI and Windows NSIS tooling.
 
-The direct executable uses embedded local shell assets. The NSIS installer is per-user and uses the WebView2 download bootstrapper; it is not a bundled WebView2 runtime. For this repository's isolated review flow, use `scripts/run_f7_2_review.ps1` instead of launching the ordinary executable.
+The direct executable uses embedded local shell assets. The NSIS installer is per-user and uses the WebView2 download bootstrapper; it is not a bundled WebView2 runtime. For this repository's isolated review flow, use `scripts/run_f7_4_rc3_review.ps1` instead of launching the ordinary executable.
 
 ## Project and licensing
 

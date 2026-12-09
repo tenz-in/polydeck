@@ -76,6 +76,8 @@ struct Column {
 struct LayoutSnapshot {
     columns: Vec<Column>,
     closed_columns: Vec<Column>,
+    profiles: Vec<profile_catalog::BrowserProfile>,
+    default_profile_id: &'static str,
     selected_id: String,
     focused_id: Option<String>,
     workspaces: Vec<workspace::Workspace>,
@@ -149,6 +151,8 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
     LayoutSnapshot {
         columns: state.columns.clone(),
         closed_columns: state.closed_columns.clone(),
+        profiles: state.profiles.profiles.clone(),
+        default_profile_id: profile_catalog::DEFAULT_PROFILE_ID,
         selected_id: state.selected_id.clone(),
         focused_id: state.focused_id.clone(),
         workspaces: state.workspaces.clone(),
@@ -831,22 +835,22 @@ fn column_defaults_for(kind: &str) -> Result<ColumnDefaults, String> {
         "bluesky" => Ok(ColumnDefaults {
             url: "https://bsky.app/",
             title: "Bluesky main feed",
-            profile_id: "shared",
+            profile_id: profile_catalog::DEFAULT_PROFILE_ID,
         }),
         "reddit" => Ok(ColumnDefaults {
             url: "https://www.reddit.com/",
             title: "Reddit home",
-            profile_id: "isolated",
+            profile_id: profile_catalog::DEFAULT_PROFILE_ID,
         }),
         "website" => Ok(ColumnDefaults {
             url: "https://example.com/",
             title: "Website",
-            profile_id: "generic",
+            profile_id: profile_catalog::DEFAULT_PROFILE_ID,
         }),
         "rss" => Ok(ColumnDefaults {
             url: "https://example.com/feed.xml",
             title: "RSS feed",
-            profile_id: "generic",
+            profile_id: profile_catalog::DEFAULT_PROFILE_ID,
         }),
         _ => Err("Choose Bluesky, Reddit, Website, or RSS/Atom.".into()),
     }
@@ -1156,7 +1160,13 @@ fn next_review_column_id(state: &LayoutState) -> String {
 }
 
 fn new_rss_column_state(state: &mut LayoutState, url: String, title: String, width: f64) -> Column {
-    let mut column = new_column_state(state, url, title, "generic".into(), width);
+    let mut column = new_column_state(
+        state,
+        url,
+        title,
+        profile_catalog::DEFAULT_PROFILE_ID.into(),
+        width,
+    );
     column.kind = "rss".into();
     column.refresh_minutes = Some(30);
     column
@@ -2972,7 +2982,7 @@ async fn add_column(
     };
     let title = validate_column_title(&title)?;
     if is_rss {
-        if profile_id != "generic" {
+        if profile_id != profile_catalog::DEFAULT_PROFILE_ID {
             return Err(
                 "RSS columns use the local reader and do not assign a website profile.".into(),
             );
@@ -3904,17 +3914,6 @@ fn main() {
         .filter(|width| (600.0..=1200.0).contains(width))
         .unwrap_or(1200.0);
     let config_path = workspace::config_path().expect("workspace configuration path");
-    let profile_catalog_path =
-        profile_catalog::path_for_config(&config_path).expect("browser profile catalog path");
-    let profiles = match profile_catalog::load(&profile_catalog_path) {
-        Ok(profiles) => profiles,
-        Err(error) => {
-            eprintln!(
-                "Browser profile catalog could not be loaded; built-in profiles remain available: {error}"
-            );
-            profile_catalog::ProfileCatalog::default()
-        }
-    };
     let profile_root_started = Instant::now();
     let profile_root = profile_root().expect("browser profile root");
     startup_diagnostics::StartupDiagnostics::record_stage(
@@ -3940,6 +3939,19 @@ fn main() {
         instance_guard_started.elapsed(),
         None,
     );
+    // Catalog initialization and legacy-label migration write local JSON, so
+    // do them only after this process owns the shared config/profile lock.
+    let profile_catalog_path =
+        profile_catalog::path_for_config(&config_path).expect("browser profile catalog path");
+    let profiles = match profile_catalog::load(&profile_catalog_path) {
+        Ok(profiles) => profiles,
+        Err(error) => {
+            eprintln!(
+                "Browser profile catalog could not be loaded; the Default profile remains available in memory: {error}"
+            );
+            profile_catalog::ProfileCatalog::default()
+        }
+    };
     let route = if external_profile_probe_enabled() {
         "https://example.com/".to_owned()
     } else {
@@ -3947,23 +3959,23 @@ fn main() {
     };
     let default_columns = (0..initial_count)
         .map(|index| {
-            let (title, profile) = if review_mode {
-                (format!("Synthetic fixture {}/8", index + 1), "generic")
+            let title = if review_mode {
+                format!("Synthetic fixture {}/8", index + 1)
             } else {
-                let (title, profile) = match index {
-                    0 => ("Bluesky", "shared"),
-                    1 => ("Bluesky list", "shared"),
-                    2 => ("Reddit home", "isolated"),
-                    _ => ("Subreddit", "isolated"),
-                };
-                (title.to_owned(), profile)
+                match index {
+                    0 => "Bluesky",
+                    1 => "Bluesky list",
+                    2 => "Reddit home",
+                    _ => "Subreddit",
+                }
+                .to_owned()
             };
             let mut column = initial_column(
                 (index + 1) as u64,
                 index,
                 route.clone(),
                 &title,
-                profile,
+                profile_catalog::DEFAULT_PROFILE_ID,
                 1.0 / initial_count as f64,
             );
             if review_mode {
@@ -4854,20 +4866,36 @@ mod tests {
         assert!(validate_url("https://tauri.localhost/").is_err());
     }
     #[test]
-    fn platform_presets_use_the_existing_persistent_site_profiles() {
+    fn site_presets_keep_their_urls_but_choose_the_platform_neutral_default_profile() {
         let bluesky = column_defaults_for("bluesky").unwrap();
         assert_eq!(bluesky.url, "https://bsky.app/");
-        assert_eq!(bluesky.profile_id, "shared");
+        assert_eq!(bluesky.profile_id, profile_catalog::DEFAULT_PROFILE_ID);
 
         let reddit = column_defaults_for("reddit").unwrap();
         assert_eq!(reddit.url, "https://www.reddit.com/");
-        assert_eq!(reddit.profile_id, "isolated");
+        assert_eq!(reddit.profile_id, profile_catalog::DEFAULT_PROFILE_ID);
 
         let website = column_defaults_for("website").unwrap();
         assert_eq!(website.url, "https://example.com/");
-        assert_eq!(website.profile_id, "generic");
+        assert_eq!(website.profile_id, profile_catalog::DEFAULT_PROFILE_ID);
+        let rss = column_defaults_for("rss").unwrap();
+        assert_eq!(rss.profile_id, profile_catalog::DEFAULT_PROFILE_ID);
         assert!(column_defaults_for("linkedin").is_err());
     }
+
+    #[test]
+    fn shell_layout_snapshot_exposes_profile_names_and_authoritative_default_id() {
+        let mut state = geometry_fixture(1, 1200.0, 1.0);
+        state.profiles.create("Work").unwrap();
+        let layout = snapshot(&state);
+        assert_eq!(
+            layout.default_profile_id,
+            profile_catalog::DEFAULT_PROFILE_ID
+        );
+        assert_eq!(layout.profiles[0].name, "Default");
+        assert!(layout.profiles.iter().any(|profile| profile.name == "Work"));
+    }
+
     #[test]
     fn new_column_inputs_validate_url_title_and_profile_selection() {
         assert_eq!(
@@ -4881,7 +4909,7 @@ mod tests {
         assert!(validate_column_title(&"x".repeat(49)).is_err());
         assert!(validate_column_profile("shared").is_ok());
         assert!(validate_column_profile("isolated").is_ok());
-        assert!(validate_column_profile("generic").is_ok());
+        assert!(validate_column_profile(profile_catalog::DEFAULT_PROFILE_ID).is_ok());
         assert!(validate_column_profile("unknown").is_err());
     }
     #[test]

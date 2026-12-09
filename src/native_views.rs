@@ -125,9 +125,11 @@ pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<(
 
 pub fn profile_identifier(profile: &str) -> Result<[u8; 16], String> {
     match profile {
+        // These aliases preserve historical profile identities. New columns
+        // are assigned through the neutral catalog's Default profile.
         "shared" | "bluesky" => return Ok([0x41; 16]),
         "isolated" | "reddit" => return Ok([0x42; 16]),
-        "generic" => return Ok([0x43; 16]),
+        crate::profile_catalog::DEFAULT_PROFILE_ID => return Ok([0x43; 16]),
         value
             if value.starts_with("custom-")
                 && value.len() <= 64
@@ -744,6 +746,10 @@ mod tests {
     }
     #[test]
     fn profile_groups_are_stable_and_separate() {
+        assert_eq!(
+            profile_identifier(crate::profile_catalog::DEFAULT_PROFILE_ID).unwrap(),
+            [0x43; 16]
+        );
         assert_eq!(
             profile_identifier("shared").unwrap(),
             profile_identifier("bluesky").unwrap()

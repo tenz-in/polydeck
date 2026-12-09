@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.3 `0.1.0-rc.2` direct-run candidate prepared for owner review, installer and release gates pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.4 `0.1.0-rc.3` direct-run candidate prepared for owner review, installer and release gates pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -139,6 +139,8 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 ## F4 — Extended multi-column workspace (F4.2B functional review gate)
 
 **Historical F4 status:** F4.2B implemented four-column ordinary capacity with eight-column isolated evaluation. The owner now approves eight columns for ordinary personal use in F7.3. RC.2 raises the authoritative limit to eight; its integrated runtime review and the existing full-release resource, lifecycle, persistence and DPI gates remain pending. See the [F7.3 refinement report](evidence/f7/F7_3_RC2_OWNER_REFINEMENTS.md) and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+
+**F7.4 profile baseline:** New configurations use one protected persistent Default profile, and site presets no longer select profiles by platform. Existing profile IDs, WebView2 identity mappings, names where catalog metadata exists, and workspace assignments are preserved. Runtime legacy migration is covered by a disposable review launcher; cross-site session sharing and authenticated restart persistence remain owner acceptance items. See [F7.4 profile report](evidence/f7/F7_4_NEUTRAL_BROWSER_PROFILES.md).
 
 ### F4.1 — Architecture and resource budget (review package complete)
 

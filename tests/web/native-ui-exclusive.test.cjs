@@ -93,3 +93,25 @@ test('profile choices remain native keyboard buttons and selection is announced'
   assert.match(dialogStylesheet, /\.profile-row\[aria-pressed="true"\]/);
   assert.match(dialogScript, /if \(confirmation\)[\s\S]*?confirmation\.hidden = true;[\s\S]*?#delete-workspace-trigger/);
 });
+
+test('profile names and the protected default identity come from the Rust snapshot', () => {
+  assert.match(script, /layout\.profiles\?\.find\(profile => profile\.id === column\.profileId\)\?\.name/);
+  assert.match(script, /column\.profileId !== layout\.defaultProfileId/);
+  assert.match(mainRs, /default_profile_id: profile_catalog::DEFAULT_PROFILE_ID/);
+  assert.match(dialogScript, /profileId: layout\.defaultProfileId/);
+  assert.match(dialogScript, /item\.id === layout\.defaultProfileId/);
+  assert.doesNotMatch(script, /Bluesky session|Reddit session|Generic session/);
+  assert.doesNotMatch(dialogScript, /Bluesky session|Reddit session|Generic session/);
+});
+
+test('fresh profile catalog is neutral while legacy profile aliases remain available', () => {
+  const profileCatalog = fs.readFileSync(path.join(root, 'src/profile_catalog.rs'), 'utf8');
+  const nativeViews = fs.readFileSync(path.join(root, 'src/native_views.rs'), 'utf8');
+  assert.match(profileCatalog, /pub const DEFAULT_PROFILE_ID: &str = "generic"/);
+  assert.match(profileCatalog, /name: DEFAULT_PROFILE_NAME\.into\(\)/);
+  assert.match(profileCatalog, /profiles: vec!\[BrowserProfile/);
+  assert.match(profileCatalog, /migrate_legacy_default_name/);
+  assert.match(nativeViews, /"shared" \| "bluesky" => return Ok\(\[0x41; 16\]\)/);
+  assert.match(nativeViews, /"isolated" \| "reddit" => return Ok\(\[0x42; 16\]\)/);
+  assert.match(nativeViews, /crate::profile_catalog::DEFAULT_PROFILE_ID => return Ok\(\[0x43; 16\]\)/);
+});

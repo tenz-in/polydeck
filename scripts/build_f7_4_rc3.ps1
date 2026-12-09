@@ -1,0 +1,50 @@
+$ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$targetDir = Join-Path $repoRoot 'target\f7_4_rc3'
+$exe = Join-Path $targetDir 'release\polydeck-plus.exe'
+$portableRoot = Join-Path $targetDir 'portable'
+$archive = Join-Path $targetDir 'PolydeckPlus-0.1.0-rc.3-win-x64.zip'
+
+Push-Location $repoRoot
+try {
+    cargo build --release --locked --offline --target-dir $targetDir --bin polydeck-plus
+    if ($LASTEXITCODE -ne 0) { throw "Release executable build failed with exit code $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    throw "Release executable is missing: $exe"
+}
+
+if (Test-Path -LiteralPath $portableRoot) {
+    $resolvedTarget = (Resolve-Path $targetDir).Path.TrimEnd('\') + '\'
+    $resolvedPortable = (Resolve-Path $portableRoot).Path
+    if (-not $resolvedPortable.StartsWith($resolvedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to replace a portable directory outside the intended build target: $resolvedPortable"
+    }
+    Remove-Item -LiteralPath $resolvedPortable -Recurse -Force
+}
+New-Item -ItemType Directory -Path $portableRoot -Force | Out-Null
+$licenses = Join-Path $portableRoot 'licenses'
+New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+Copy-Item -LiteralPath $exe -Destination (Join-Path $portableRoot 'polydeck-plus.exe')
+Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $portableRoot
+Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.md') -Destination $portableRoot
+Copy-Item -LiteralPath (Join-Path $repoRoot 'resources\licenses\MPL-2.0.txt') -Destination $licenses
+Copy-Item -LiteralPath (Join-Path $repoRoot 'resources\filter_lists\NOTICE.md') -Destination (Join-Path $licenses 'filter-lists-NOTICE.md')
+
+if (Test-Path -LiteralPath $archive) {
+    $resolvedArchive = (Resolve-Path $archive).Path
+    $resolvedTarget = (Resolve-Path $targetDir).Path.TrimEnd('\') + '\'
+    if (-not $resolvedArchive.StartsWith($resolvedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to replace an archive outside the intended build target: $resolvedArchive"
+    }
+    Remove-Item -LiteralPath $resolvedArchive -Force
+}
+Compress-Archive -Path (Join-Path $portableRoot '*') -DestinationPath $archive -CompressionLevel Optimal
+
+Write-Host "Executable: $exe"
+Write-Host "Portable folder: $portableRoot"
+Write-Host "Portable archive: $archive"
+Get-FileHash -Algorithm SHA256 -LiteralPath $exe, $archive | Format-Table Path, Hash -AutoSize

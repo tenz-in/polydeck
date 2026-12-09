@@ -159,9 +159,9 @@ function render(nextLayout) {
     header.querySelector(".column-title").textContent = column.title;
     const badge = header.querySelector(".column-profile");
     badge.hidden = column.kind === "rss";
-    badge.textContent = column.profileId === "shared" ? "S" : column.profileId === "generic" ? "G" : "I";
-    badge.classList.toggle("isolated", column.profileId === "isolated");
-    const profileName = { shared: "Bluesky session", isolated: "Reddit session", generic: "Generic session" }[column.profileId] || "Browser session";
+    const profileName = layout.profiles?.find(profile => profile.id === column.profileId)?.name || "Browser profile";
+    badge.textContent = Array.from(profileName.trim())[0]?.toLocaleUpperCase() || "P";
+    badge.classList.toggle("isolated", column.profileId !== layout.defaultProfileId);
     badge.setAttribute("aria-label", `${profileName}; profile assignment`);
     header.querySelectorAll("[data-nav]").forEach(button => {
       button.dataset.id = column.id;

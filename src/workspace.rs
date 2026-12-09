@@ -190,15 +190,14 @@ impl Config {
                 if !column.width.is_finite() || column.width <= 0.0 {
                     return Err("Column widths must be positive finite values.".into());
                 }
-                if !matches!(
-                    column.profile_id.as_str(),
-                    "shared" | "isolated" | "generic"
-                ) && !(column.profile_id.starts_with("custom-")
-                    && column.profile_id.len() <= 64
-                    && column
-                        .profile_id
-                        .chars()
-                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
+                if !matches!(column.profile_id.as_str(), "shared" | "isolated")
+                    && column.profile_id != crate::profile_catalog::DEFAULT_PROFILE_ID
+                    && !(column.profile_id.starts_with("custom-")
+                        && column.profile_id.len() <= 64
+                        && column
+                            .profile_id
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
                 {
                     return Err("Unknown browser profile assignment.".into());
                 }
