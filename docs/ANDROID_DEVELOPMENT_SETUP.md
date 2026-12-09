@@ -54,13 +54,13 @@ Evidence below is agent-verified runtime unless otherwise stated.
 | Touch input | ADB-injected tap changed the smoke app status to `Touch input works · 1` on each AVD; standalone app controls are visible and usable |
 | Native WebView navigation | Tablet WebView loaded `https://example.com`; three native WebViews were visible in one Activity. Phone showed one column. |
 | Persistence | Tablet restored its three-column layout and saved URL metadata after force-stop/relaunch. AndroidX profile cookie/storage isolation and persistence were independently verified in the controlled G1 probe. |
-| Orientation | Accelerometer/sensor orientation is configured on both AVDs. Rotation-specific layout/lifecycle testing remains pending for G2. |
+| Orientation | Phone portrait→landscape→portrait and tablet landscape→portrait→landscape retained the foreground Activity. |
 
 The disposable Tauri smoke project and its build outputs live under the ignored `.android-local/` directory. The first native Android app implementation is a separate Gradle project under `android/`; it does not change the Windows Tauri application.
 
-## Native Android app (G2 start)
+## Native Android app (G2 foundation)
 
-The initial Kotlin app uses one Activity with native WebViews, a horizontal column strip, per-column width controls, URL entry, and app-private persistence for column count, URLs, and widths. It attaches new WebViews to AndroidX's persistent `polydeck-default` profile when `MULTI_PROFILE` is available. It built and launched on both AVDs; the tablet displayed three columns, loaded the reserved `example.com` documentation page, and restored column metadata after process restart. The app currently has one fixed Default profile; profile creation and selection remain the next product step. Width-control interaction and rotation-specific behavior remain unverified.
+The standalone Kotlin app in `android/` uses one Activity, multiple native WebViews, a horizontal column strip, per-column width controls, URL entry, and app-private persistence. AndroidX `ProfileStore` powers a protected Default profile and named profiles when `MULTI_PROFILE` is supported; the feature check fails closed with a clear status when unavailable. Profile isolation, profile sharing, restart persistence, phone/tablet navigation, width control and rotation were verified on the current API 36/WebView 133 AVDs. See the concise [G2 report and screenshots](evidence/g2/G2_ANDROID_FOUNDATION.md).
 
 Build, install, and launch from PowerShell after loading the Android tools above:
 
@@ -72,7 +72,7 @@ adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n com.polydeck.plus/.MainActivity
 ```
 
-`android/app/build/` and local SDK configuration are ignored. The tablet AVD ran the standalone app with three visible columns and restored the three-column metadata after a force-stop/relaunch. The app has not yet been runtime-tested on the phone AVD or against live website navigation.
+`android/app/build/` and local SDK configuration are ignored. The Windows application and its browser profiles are untouched. See the G2 report for tested behavior, defects fixed and pending coverage.
 
 ## Daily PowerShell workflow
 
@@ -91,8 +91,8 @@ Run from the repository root:
 .\scripts\android\android.ps1 -Action Stop
 ```
 
-Build and install Android apps from PowerShell with the project's pinned toolchain and wrapper, for example `cargo tauri android build --debug --apk --target x86_64 --ci`, followed by `adb install -r <apk-path>` and `adb shell monkey -p <application-id> 1`. The emulator windows remain visible for owner inspection. The first wrapper build downloads its pinned Gradle distribution and dependencies from their official hosts.
+Build and install the native Android app from PowerShell with `Push-Location .\android; .\gradlew.bat :app:assembleDebug; Pop-Location`, then `adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk` and `adb shell am start -n com.polydeck.plus/.MainActivity`. The emulator windows remain visible for owner inspection. The first wrapper build downloads its pinned Gradle distribution and dependencies from their official hosts.
 
 ## Remaining blockers and owner action
 
-None for the local Android development environment. No admin approval or Windows restart is pending. The first-boot tablet package scan is a one-time delay. Android-specific work on Polydeck+'s existing Windows-native browser architecture remains a separate G1 feasibility decision, not an environment blocker; see [G1 Android Architecture & Feasibility](G1_ANDROID_ARCHITECTURE_FEASIBILITY.md).
+None for the local Android development environment. No admin approval or Windows restart is pending. A cold first tablet app launch may take about 35 seconds while the emulator initializes WebView; later launches are faster. Cross-provider and physical-device coverage remain pending; see the [G2 report](evidence/g2/G2_ANDROID_FOUNDATION.md).

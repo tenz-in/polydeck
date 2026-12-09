@@ -1,6 +1,6 @@
 # Android Development Handoff
 
-**Status:** G1/G1.1 architecture investigation complete. G2 has started with a standalone Kotlin Activity hosting AndroidX-profiled WebViews under `android/`; the Windows Tauri application remains separate.
+**Status:** G1/G1.1 and the G2 Android foundation are complete. The standalone Kotlin Activity and AndroidX-profiled WebViews are under `android/`; the Windows Tauri application remains separate. See the [G2 implementation and verification report](evidence/g2/G2_ANDROID_FOUNDATION.md).
 
 ## Product direction
 
@@ -32,7 +32,7 @@ Keep the personal-use, reading-first, local-first model and sideloadable APK dir
 - Windows native menus/dialog ownership, `windows-sys`, Windows COM bindings, NSIS packaging, WebView2 bootstrapper behavior, and the Tauri `unstable` child-view API boundary are not reusable as-is.
 - WebView2 profile directories, identifiers, and cleanup semantics are not portable Android browser profiles.
 
-## Android-specific work required
+## Deferred Android work
 
 - Confirm the supported Tauri Android toolchain and target versions at the start of the authorized phase.
 - Define phone/tablet workspace navigation and column presentation; the desktop multi-column layout is not assumed to fit a phone viewport.
@@ -43,12 +43,12 @@ Keep the personal-use, reading-first, local-first model and sideloadable APK dir
 - Reassess Feed Rewind with explicit operation limits, isolated execution context, cancellation, and accessible Android controls.
 - Add Android-specific dependency, permission, privacy, performance, packaging, signing, and upgrade criteria before implementation.
 
-## G2 starting sequence
+## G2 completed foundation
 
-1. **Started:** Native Kotlin Android project and single-Activity WebView host are in `android/`; the root Windows Tauri entry point is unchanged.
-2. Implement phone-focused single-column navigation and tablet side-by-side columns with horizontal overflow and adjustable widths. Keep WebViews mounted while switching or resizing.
-3. Add AndroidX profile selection with a runtime feature check and a clear unsupported-provider behavior.
-4. Add app-private workspace metadata persistence and basic navigation/back behavior; validate rotation and background/foreground restoration on both AVDs.
-5. Keep the initial APK sideloadable and unsigned for local review. Signing, Play Store, and distribution remain separate decisions.
+1. **Complete:** Native Kotlin project and one-Activity WebView host are in `android/`; the Windows app is unchanged.
+2. **Complete:** Phone navigation, tablet multi-column display, adjustable widths, WebView retention, URL/back/reload, and app-private workspace persistence.
+3. **Complete:** AndroidX profile creation/selection with runtime feature detection; controlled sharing, isolation and restart persistence verified.
+4. **Complete:** Both AVDs launched the fresh APK; orientation and restart checks passed. Screenshots and remaining coverage are in the G2 report.
+5. **Next (G3):** Product Owner and Thinker define phone/tablet UX, then implementation refines this basic development UI. Sideloading remains the local distribution path; signing and Play Store are separate decisions.
 
 See [G1 Android Architecture & Feasibility](G1_ANDROID_ARCHITECTURE_FEASIBILITY.md) for the experiment evidence and bounded G2 acceptance checks.
