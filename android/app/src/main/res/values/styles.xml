@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PolydeckAccentLight">
+        <item name="android:colorAccent">#2F6FDB</item>
+        <item name="android:colorControlActivated">#2F6FDB</item>
+    </style>
+    <style name="PolydeckAccentDark">
+        <item name="android:colorAccent">#91BAFF</item>
+        <item name="android:colorControlActivated">#91BAFF</item>
+    </style>
+</resources>

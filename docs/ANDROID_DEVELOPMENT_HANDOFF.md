@@ -49,6 +49,6 @@ Keep the personal-use, reading-first, local-first model and sideloadable APK dir
 2. **Complete:** Phone navigation, tablet multi-column display, adjustable widths, WebView retention, URL/back/reload, and app-private workspace persistence.
 3. **Complete:** AndroidX profile creation/selection with runtime feature detection; controlled sharing, isolation and restart persistence verified.
 4. **Complete:** Both AVDs launched the fresh APK; orientation and restart checks passed. Screenshots and remaining coverage are in the G2 report.
-5. **Next (G3):** Product Owner and Thinker define phone/tablet UX, then implementation refines this basic development UI. Sideloading remains the local distribution path; signing and Play Store are separate decisions.
+5. **G3 first iteration complete; Product Owner review pending:** Adaptive native UI is implemented over the G2 browser foundation. Review screenshots and verification notes are in [G3 Android adaptive UI](evidence/g3/G3_ANDROID_ADAPTIVE_UI.md). Do not begin G4 until the Product Owner has reviewed this iteration. Sideloading remains the local distribution path; signing and Play Store are separate decisions.
 
 See [G1 Android Architecture & Feasibility](G1_ANDROID_ARCHITECTURE_FEASIBILITY.md) for the experiment evidence and bounded G2 acceptance checks.

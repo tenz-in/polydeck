@@ -2,23 +2,30 @@ package com.polydeck.plus
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.ProfileStore
@@ -31,20 +38,38 @@ import java.util.UUID
 class MainActivity : Activity() {
     private val columns = mutableListOf<BrowserColumn>()
     private val profiles = mutableListOf(BrowserProfile(DEFAULT_PROFILE, "Default"))
+    private val workspaces = mutableListOf<Workspace>()
+    private lateinit var root: LinearLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var phoneColumnBar: LinearLayout
+    private lateinit var workspaceButton: TextView
+    private lateinit var brandMark: TextView
+    private lateinit var phoneColumnButton: TextView
+    private lateinit var horizontalScroll: ColumnScrollView
     private lateinit var columnContainer: LinearLayout
-    private lateinit var horizontalScroll: HorizontalScrollView
-    private lateinit var status: TextView
+    private lateinit var appMenuButton: TextView
     private var profileStore: ProfileStore? = null
     private var multiProfileAvailable = false
     private var activeColumnIndex = 0
+    private var activeWorkspaceId = ""
+    private var themeChoice = THEME_SYSTEM
+    private var palette = Palette.light()
+    private var lastWindowWidthDp = -1
+
+    private val currentWorkspace: Workspace
+        get() = workspaces.first { it.id == activeWorkspaceId }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         multiProfileAvailable = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        profileStore = if (multiProfileAvailable) ProfileStore.getInstance() else null
         loadProfiles()
-        buildLayout()
-        configureProfiles()
-        restoreColumns(savedInstanceState)
+        loadWorkspaces()
+        themeChoice = preferences().getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+        buildShell()
+        applyTheme()
+        restoreActiveWorkspace(savedInstanceState)
     }
 
     @Suppress("DEPRECATION")
@@ -60,6 +85,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         columns.forEach { it.webView?.onPause() }
+        saveWorkspace()
         super.onPause()
     }
 
@@ -69,18 +95,23 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        val webViewStates = Bundle()
+        val viewStates = Bundle()
         columns.forEachIndexed { index, column ->
-            column.webView?.let { webView ->
-                val state = Bundle()
-                webView.saveState(state)
-                webViewStates.putBundle(index.toString(), state)
-            }
+            val state = Bundle()
+            column.webView?.saveState(state)
+            viewStates.putBundle(index.toString(), state)
         }
-        outState.putBundle(STATE_WEBVIEWS, webViewStates)
+        outState.putBundle(STATE_WEBVIEWS, viewStates)
         outState.putInt(STATE_ACTIVE_COLUMN, activeColumnIndex)
+        outState.putString(STATE_ACTIVE_WORKSPACE, activeWorkspaceId)
         saveWorkspace()
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTheme()
+        root.post { updateAdaptiveLayout(scrollToActive = true) }
     }
 
     override fun onDestroy() {
@@ -89,78 +120,143 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun buildLayout() {
-        val root = LinearLayout(this).apply {
+    private fun buildShell() {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(245, 247, 250))
+            clipChildren = true
+            clipToPadding = false
+            setOnApplyWindowInsetsListener { view, insets ->
+                val safe = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                } else null
+                val left = safe?.left ?: insets.systemWindowInsetLeft
+                val top = safe?.top ?: insets.systemWindowInsetTop
+                val right = safe?.right ?: insets.systemWindowInsetRight
+                val bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    maxOf(safe?.bottom ?: 0, insets.getInsets(WindowInsets.Type.ime()).bottom)
+                } else insets.systemWindowInsetBottom
+                view.setPadding(left, top, right, bottom)
+                insets
+            }
         }
-        val toolbar = LinearLayout(this).apply {
+
+        topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            setBackgroundColor(Color.rgb(28, 43, 61))
+            setPadding(dp(8), dp(2), dp(4), dp(2))
         }
-        val title = TextView(this).apply {
-            text = "Polydeck+"
-            textSize = 18f
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumWidth = dp(94)
+        }
+        brandMark = TextView(this).apply {
+            text = "P"
+            gravity = Gravity.CENTER
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
+            background = rounded(palette.accentStrong, dp(6))
         }
-        toolbar.addView(title, LinearLayout.LayoutParams(0, dp(44), 1f))
-        toolbar.addView(Button(this).apply {
-            text = "‹"
+        brand.addView(brandMark, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(6) })
+        brand.addView(TextView(this).apply {
+            text = "Polydeck+"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(palette.text)
+        })
+        topBar.addView(brand, LinearLayout.LayoutParams(-2, dp(48)))
+
+        workspaceButton = textButton("Personal  ⌄", UiRole.NORMAL).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { showWorkspacePicker() }
+        }
+        topBar.addView(workspaceButton, LinearLayout.LayoutParams(dp(180), dp(48)).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+        })
+        appMenuButton = textButton("⋮", UiRole.NORMAL).apply {
+            textSize = 22f
+            gravity = Gravity.CENTER
+            contentDescription = "Application menu"
+            setOnClickListener { showAppMenu() }
+        }
+        topBar.addView(appMenuButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(topBar, LinearLayout.LayoutParams(-1, dp(50)))
+
+        phoneColumnBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(1), dp(4), dp(1))
+        }
+        phoneColumnBar.addView(textButton("‹", UiRole.NORMAL).apply {
+            textSize = 24f
             contentDescription = "Previous column"
             setOnClickListener { selectColumn(activeColumnIndex - 1) }
         }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        toolbar.addView(Button(this).apply {
-            text = "›"
+        phoneColumnButton = textButton("Column 1 of 1  ⌄", UiRole.SELECTED).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { showColumnPicker() }
+        }
+        phoneColumnBar.addView(phoneColumnButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        phoneColumnBar.addView(textButton("›", UiRole.NORMAL).apply {
+            textSize = 24f
             contentDescription = "Next column"
             setOnClickListener { selectColumn(activeColumnIndex + 1) }
         }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        toolbar.addView(Button(this).apply {
-            text = "+ Profile"
-            isEnabled = multiProfileAvailable
-            setOnClickListener { promptCreateProfile() }
-        })
-        toolbar.addView(Button(this).apply {
-            text = "+ Column"
-            setOnClickListener { addColumn() }
-        })
-        root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+        root.addView(phoneColumnBar, LinearLayout.LayoutParams(-1, dp(44)))
 
-        status = TextView(this).apply {
-            textSize = 12f
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            setTextColor(Color.DKGRAY)
-        }
-        root.addView(status, LinearLayout.LayoutParams(-1, -2))
-
-        horizontalScroll = HorizontalScrollView(this).apply {
-            isFillViewport = true
+        horizontalScroll = ColumnScrollView(this).apply {
+            isFillViewport = false
             isHorizontalScrollBarEnabled = true
             isSmoothScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setOnTouchListener { _, event ->
+                // Keep horizontal page gestures in the site WebView. Tablet column scrolling is
+                // available from the column-header strip and accessibility controls.
+                if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+                    val onColumnHeader = event.y <= dp(COLUMN_HEADER_HEIGHT)
+                    if (!onColumnHeader) requestDisallowInterceptTouchEvent(true)
+                }
+                false
+            }
         }
-        columnContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        columnContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+        }
         horizontalScroll.addView(columnContainer, ViewGroup.LayoutParams(-2, -1))
         root.addView(horizontalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-    }
-
-    private fun configureProfiles() {
-        if (multiProfileAvailable) {
-            profileStore = ProfileStore.getInstance()
-            profiles.forEach { profileStore?.getOrCreateProfile(it.id) }
-            status.text = "Persistent isolated profiles available · ${profiles.size} saved"
-        } else {
-            status.text = "This WebView provider lacks MULTI_PROFILE. Named-profile columns stay paused; no isolation is simulated."
+        root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val widthDp = ((right - left - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt()
+            if (widthDp > 0 && widthDp != lastWindowWidthDp) {
+                lastWindowWidthDp = widthDp
+                updateAdaptiveLayout(scrollToActive = true)
+            }
         }
     }
 
+    private fun restoreActiveWorkspace(savedInstanceState: Bundle?) {
+        val storedId = savedInstanceState?.getString(STATE_ACTIVE_WORKSPACE)
+            ?: preferences().getString(KEY_ACTIVE_WORKSPACE, null)
+        activeWorkspaceId = storedId?.takeIf { id -> workspaces.any { it.id == id } } ?: workspaces.first().id
+        val current = currentWorkspace
+        val initial = current.columns.ifEmpty { mutableListOf(ColumnSpec()) }
+        val viewStates = savedInstanceState?.getBundle(STATE_WEBVIEWS)
+        initial.forEachIndexed { index, spec -> addColumn(spec, viewStates?.getBundle(index.toString()), scrollTo = false) }
+        activeColumnIndex = (savedInstanceState?.getInt(STATE_ACTIVE_COLUMN, current.activeColumn) ?: current.activeColumn).coerceIn(0, columns.lastIndex)
+        updateLabels()
+        root.post { updateAdaptiveLayout(scrollToActive = true) }
+    }
+
     private fun loadProfiles() {
-        val saved = getPreferences().getString(KEY_PROFILES, null)
-        val records = runCatching { JSONArray(saved ?: "[]") }.getOrDefault(JSONArray())
-        for (index in 0 until records.length()) {
-            val record = records.optJSONObject(index) ?: continue
+        val raw = preferences().getString(KEY_PROFILES, null)
+        val records = runCatching { JSONArray(raw ?: "[]") }.getOrDefault(JSONArray())
+        repeat(records.length()) { index ->
+            val record = records.optJSONObject(index) ?: return@repeat
             val id = record.optString("id")
             val name = record.optString("name").trim()
             if (id.startsWith(PROFILE_PREFIX) && name.isNotBlank() && profiles.none { it.id == id }) {
@@ -169,193 +265,142 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun saveProfiles() {
-        val records = JSONArray()
-        profiles.forEach { records.put(JSONObject().put("id", it.id).put("name", it.name)) }
-        getPreferences().edit().putString(KEY_PROFILES, records.toString()).apply()
-        if (multiProfileAvailable) status.text = "Persistent isolated profiles available · ${profiles.size} saved"
-    }
-
-    private fun promptCreateProfile() {
-        if (!multiProfileAvailable) {
-            showMessage("This Android WebView provider does not support isolated browser profiles.")
-            return
-        }
-        val input = EditText(this).apply {
-            hint = "Profile name"
-            setSingleLine(true)
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Create browser profile")
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
-                val name = input.text.toString().trim()
-                when {
-                    name.isBlank() -> showMessage("Enter a profile name.")
-                    name.length > MAX_PROFILE_NAME_LENGTH -> showMessage("Profile names can be at most $MAX_PROFILE_NAME_LENGTH characters.")
-                    profiles.any { it.name.equals(name, ignoreCase = true) } -> showMessage("A profile with that name already exists.")
-                    else -> {
-                        val profile = BrowserProfile("$PROFILE_PREFIX${UUID.randomUUID()}", name)
-                        profileStore?.getOrCreateProfile(profile.id)
-                        profiles.add(profile)
-                        saveProfiles()
-                        showMessage("Profile ‘$name’ created.")
-                    }
+    private fun loadWorkspaces() {
+        val raw = preferences().getString(KEY_WORKSPACES, null)
+        if (raw != null) {
+            val stored = runCatching { JSONObject(raw) }.getOrNull()
+            val list = stored?.optJSONArray("items") ?: JSONArray()
+            repeat(list.length()) { index ->
+                val entry = list.optJSONObject(index) ?: return@repeat
+                val id = entry.optString("id")
+                val name = entry.optString("name").trim()
+                if (id.isBlank() || name.isBlank()) return@repeat
+                val specs = mutableListOf<ColumnSpec>()
+                val savedColumns = entry.optJSONArray("columns") ?: JSONArray()
+                repeat(savedColumns.length()) { columnIndex ->
+                    val record = savedColumns.optJSONObject(columnIndex) ?: return@repeat
+                    specs.add(ColumnSpec(
+                        url = record.optString("url"),
+                        widthDp = record.optInt("width", DEFAULT_WIDTH_DP).coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP),
+                        profileId = record.optString("profile", DEFAULT_PROFILE).ifBlank { DEFAULT_PROFILE },
+                    ))
                 }
+                workspaces.add(Workspace(id, name, specs, entry.optInt("active", 0)))
             }
-            .show()
+        }
+
+        if (workspaces.isEmpty()) {
+            val legacy = runCatching { JSONArray(preferences().getString(KEY_COLUMNS, "[]")) }.getOrDefault(JSONArray())
+            val specs = mutableListOf<ColumnSpec>()
+            repeat(legacy.length()) { index ->
+                val row = legacy.optJSONObject(index) ?: return@repeat
+                specs.add(ColumnSpec(row.optString("url"), row.optInt("width", DEFAULT_WIDTH_DP), row.optString("profile", DEFAULT_PROFILE)))
+            }
+            workspaces.add(Workspace(DEFAULT_WORKSPACE_ID, "Personal", specs.ifEmpty { mutableListOf(ColumnSpec()) }))
+            saveWorkspaces()
+        }
     }
 
-    private fun chooseProfile(column: BrowserColumn) {
-        if (!multiProfileAvailable) {
-            showMessage("MULTI_PROFILE is unavailable. Named profile data is not loaded into the Default profile.")
+    private fun saveWorkspace() {
+        if (workspaces.isEmpty() || activeWorkspaceId.isBlank()) return
+        currentWorkspace.columns.clear()
+        columns.forEach { column ->
+            val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }.orEmpty()
+            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId))
+        }
+        currentWorkspace.activeColumn = activeColumnIndex
+        saveWorkspaces()
+    }
+
+    private fun saveWorkspaces() {
+        val entries = JSONArray()
+        workspaces.forEach { workspace ->
+            val savedColumns = JSONArray()
+            workspace.columns.forEach { column ->
+                savedColumns.put(JSONObject()
+                    .put("url", column.url)
+                    .put("width", column.widthDp)
+                    .put("profile", column.profileId))
+            }
+            entries.put(JSONObject()
+                .put("id", workspace.id)
+                .put("name", workspace.name)
+                .put("active", workspace.activeColumn)
+                .put("columns", savedColumns))
+        }
+        preferences().edit()
+            .putString(KEY_WORKSPACES, JSONObject()
+                .put("active", activeWorkspaceId)
+                .put("items", entries).toString())
+            .putString(KEY_ACTIVE_WORKSPACE, activeWorkspaceId)
+            .apply()
+    }
+
+    private fun addColumn(spec: ColumnSpec = ColumnSpec(), restoreState: Bundle? = null, scrollTo: Boolean = true) {
+        if (columns.size >= MAX_COLUMNS) {
+            showMessage("A workspace can have up to $MAX_COLUMNS columns.")
             return
         }
-        val choices = profiles.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Profile for Column ${columns.indexOf(column) + 1}")
-            .setSingleChoiceItems(choices, profiles.indexOfFirst { it.id == column.profileId }) { dialog, which ->
-                val selected = profiles[which]
-                dialog.dismiss()
-                if (selected.id != column.profileId) changeColumnProfile(column, selected)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun changeColumnProfile(column: BrowserColumn, profile: BrowserProfile) {
-        val index = columns.indexOf(column)
-        if (index < 0 || !multiProfileAvailable) return
-        val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" } ?: column.urlField.text.toString()
-        val replacement = createWebView(column, profile.id)
-        destroyWebView(column.webView)
-        column.webView = replacement
-        column.profileId = profile.id
-        column.profileButton.text = profile.name
-        replaceColumnContent(column, replacement)
-        column.urlField.setText(currentUrl)
-        replacement?.let { webView ->
-            currentUrl.takeIf { it.isNotBlank() }?.let { normalizeUrl(it)?.let(webView::loadUrl) }
-                ?: webView.loadUrl("about:blank")
-        }
-        activeColumnIndex = index
-        saveWorkspace()
-        horizontalScroll.post { horizontalScroll.smoothScrollTo(column.card.left, 0) }
-    }
-
-    private fun restoreColumns(savedInstanceState: Bundle?) {
-        val persisted = getPreferences().getString(KEY_COLUMNS, null)
-        val records = runCatching { JSONArray(persisted ?: "[]") }.getOrDefault(JSONArray())
-        val viewStates = savedInstanceState?.getBundle(STATE_WEBVIEWS)
-        for (index in 0 until records.length()) {
-            val record = records.optJSONObject(index) ?: continue
-            val profileId = record.optString("profile", DEFAULT_PROFILE)
-            addColumn(
-                url = record.optString("url"),
-                widthDp = record.optInt("width", DEFAULT_WIDTH_DP),
-                profileId = profileId,
-                restoreState = viewStates?.getBundle(index.toString()),
-                scrollTo = false,
-            )
-        }
-        if (columns.isEmpty()) addColumn(scrollTo = false)
-        activeColumnIndex = (savedInstanceState?.getInt(STATE_ACTIVE_COLUMN, 0) ?: 0).coerceIn(0, columns.lastIndex)
-        horizontalScroll.post { selectColumn(activeColumnIndex, smooth = false) }
-    }
-
-    private fun addColumn(
-        url: String = "",
-        widthDp: Int = DEFAULT_WIDTH_DP,
-        profileId: String = DEFAULT_PROFILE,
-        restoreState: Bundle? = null,
-        scrollTo: Boolean = true,
-    ) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-            setBackgroundColor(Color.WHITE)
+            clipChildren = true
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(4), dp(2))
         }
         val label = TextView(this).apply {
-            text = "Column ${columns.size + 1}"
-            textSize = 14f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setOnClickListener { activateColumn(card) }
-        }
-        header.addView(label, LinearLayout.LayoutParams(0, dp(42), 1f))
-        val profileButton = Button(this).apply {
-            text = profileDisplayName(profileId)
-            isEnabled = multiProfileAvailable
-            setOnClickListener { columns.firstOrNull { it.card === card }?.let(::chooseProfile) }
-        }
-        header.addView(profileButton, LinearLayout.LayoutParams(-2, dp(42)))
-        header.addView(Button(this).apply {
-            text = "−"
-            contentDescription = "Decrease column width"
-            setOnClickListener { resizeColumn(card, widthDp - WIDTH_STEP_DP) }
-        }, LinearLayout.LayoutParams(dp(44), dp(42)))
-        header.addView(Button(this).apply {
-            text = "+"
-            contentDescription = "Increase column width"
-            setOnClickListener { resizeColumn(card, widthDp + WIDTH_STEP_DP) }
-        }, LinearLayout.LayoutParams(dp(44), dp(42)))
-        header.addView(Button(this).apply {
-            text = "↻"
-            contentDescription = "Reload this column"
-            setOnClickListener { columns.firstOrNull { it.card === card }?.let(::reloadColumn) }
-        }, LinearLayout.LayoutParams(dp(44), dp(42)))
-        card.addView(header, LinearLayout.LayoutParams(-1, -2))
-
-        val urlField = EditText(this).apply {
-            hint = "https://example.com"
-            setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_GO
-            textSize = 14f
-            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) activateColumn(card) }
-        }
-        val navigate = {
-            val column = columns.firstOrNull { it.card === card }
-            if (column != null) navigate(column)
-        }
-        urlField.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { navigate(); true } else false
-        }
-        val addressRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(urlField, LinearLayout.LayoutParams(0, dp(50), 1f))
-            addView(Button(this@MainActivity).apply {
-                text = "Go"
-                setOnClickListener { navigate() }
-            })
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        card.addView(addressRow, LinearLayout.LayoutParams(-1, -2))
+        header.addView(label, LinearLayout.LayoutParams(0, dp(COLUMN_HEADER_HEIGHT), 1f))
+        val profileBadge = TextView(this).apply {
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTypeface(null, Typeface.BOLD)
+            minimumWidth = dp(24)
+            minHeight = dp(24)
+            contentDescription = "Browser profile"
+        }
+        header.addView(profileBadge, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(3) })
+        val menuButton = textButton("⋯", UiRole.NORMAL).apply {
+            textSize = 20f
+            contentDescription = "Column options"
+        }
+        header.addView(menuButton, LinearLayout.LayoutParams(dp(44), dp(COLUMN_HEADER_HEIGHT)))
+        card.addView(header, LinearLayout.LayoutParams(-1, dp(COLUMN_HEADER_HEIGHT)))
 
-        val column = BrowserColumn(card, null, urlField, profileButton, widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP), profileId)
+        val frame = FrameLayout(this)
+        card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        val width = spec.widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
+        val column = BrowserColumn(card, label, profileBadge, menuButton, frame, width, spec.profileId)
         columns.add(column)
-        columnContainer.addView(card, LinearLayout.LayoutParams(dp(column.widthDp), -1))
-        column.webView = createWebView(column, profileId)
-        replaceColumnContent(column, column.webView)
-        urlField.setText(url)
-        val restored = column.webView?.let { webView -> restoreState?.let(webView::restoreState) }
-        if (restored == null) {
-            column.webView?.let { webView ->
-                if (url.isNotBlank()) normalizeUrl(url)?.let(webView::loadUrl) else webView.loadUrl("about:blank")
-            }
+        menuButton.setOnClickListener { showColumnMenu(column) }
+        label.setOnClickListener { activateColumn(column) }
+        profileBadge.setOnClickListener { chooseProfile(column) }
+        val webView = createWebView(column)
+        column.webView = webView
+        if (webView != null) {
+            frame.addView(webView, FrameLayout.LayoutParams(-1, -1))
+            val restored = restoreState?.let(webView::restoreState)
+            if (restored == null && spec.url.isNotBlank()) normalizeUrl(spec.url)?.let(webView::loadUrl)
+        } else {
+            frame.addView(profileUnavailableView(column), FrameLayout.LayoutParams(-1, -1))
         }
+        columnContainer.addView(card, LinearLayout.LayoutParams(dp(renderedWidthDp(column)), -1))
+        updateColumnHeader(column)
         if (scrollTo) selectColumn(columns.lastIndex)
-        saveWorkspace()
     }
 
-    private fun createWebView(column: BrowserColumn, profileId: String): WebView? {
-        if (!multiProfileAvailable && profileId != DEFAULT_PROFILE) return null
+    private fun createWebView(column: BrowserColumn): WebView? {
+        if (!multiProfileAvailable && column.profileId != DEFAULT_PROFILE) return null
+        if (multiProfileAvailable) profileStore?.getOrCreateProfile(column.profileId)
         return WebView(this).apply {
-            if (multiProfileAvailable) WebViewCompat.setProfile(this, profileId)
+            if (multiProfileAvailable) WebViewCompat.setProfile(this, column.profileId)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
@@ -364,92 +409,457 @@ class MainActivity : Activity() {
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (column.webView !== view) return
-                    if (!column.urlField.hasFocus()) column.urlField.setText(url.orEmpty().takeUnless { it == "about:blank" }.orEmpty())
-                    saveWorkspace()
+                    if (column.webView === view) saveWorkspace()
                 }
             }
-            setOnTouchListener { _, _ -> activateColumn(column.card); false }
-            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) activateColumn(column.card) }
-        }
-    }
-
-    private fun replaceColumnContent(column: BrowserColumn, webView: WebView?) {
-        (column.contentView?.parent as? ViewGroup)?.removeView(column.contentView)
-        val content: View = if (webView != null) {
-            webView
-        } else {
-            TextView(this).apply {
-                text = "This column uses ‘${profileDisplayName(column.profileId)}’. The installed WebView provider does not support MULTI_PROFILE, so the page is paused to protect profile isolation."
-                textSize = 16f
-                gravity = Gravity.CENTER
-                setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(palette.surface)
+            setOnTouchListener { _, event ->
+                if (event.action == android.view.MotionEvent.ACTION_DOWN) activateColumn(column)
+                false
             }
         }
-        column.contentView = content
-        column.card.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
-    private fun navigate(column: BrowserColumn) {
-        if (!multiProfileAvailable && column.profileId != DEFAULT_PROFILE) {
-            showMessage("This WebView provider lacks MULTI_PROFILE. The named-profile page remains paused.")
+    private fun profileUnavailableView(column: BrowserColumn): TextView = TextView(this).apply {
+        text = "${profileName(column.profileId)} profile is paused because this WebView provider does not support isolated browser profiles. No page data is loaded into another profile."
+        textSize = 14f
+        gravity = Gravity.CENTER
+        setTextColor(palette.muted)
+        setPadding(dp(24), dp(24), dp(24), dp(24))
+        setBackgroundColor(palette.surface)
+    }
+
+    private fun showAppMenu() {
+        val popup = newPopup(appMenuButton)
+        popup.menu.add(Menu.NONE, MENU_ADD_COLUMN, 0, "Add column")
+        popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 1, "New workspace")
+        popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 2, "Rename workspace")
+        popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 3, "Create browser profile")
+        val themes = popup.menu.addSubMenu("Theme")
+        themes.add(Menu.NONE, MENU_THEME_SYSTEM, 0, themeTitle(THEME_SYSTEM))
+        themes.add(Menu.NONE, MENU_THEME_LIGHT, 1, themeTitle(THEME_LIGHT))
+        themes.add(Menu.NONE, MENU_THEME_DARK, 2, themeTitle(THEME_DARK))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_ADD_COLUMN -> addColumn()
+                MENU_NEW_WORKSPACE -> promptNewWorkspace()
+                MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
+                MENU_NEW_PROFILE -> promptCreateProfile()
+                MENU_THEME_SYSTEM -> setThemeChoice(THEME_SYSTEM)
+                MENU_THEME_LIGHT -> setThemeChoice(THEME_LIGHT)
+                MENU_THEME_DARK -> setThemeChoice(THEME_DARK)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showWorkspacePicker() {
+        val popup = newPopup(workspaceButton)
+        workspaces.forEachIndexed { index, workspace ->
+            val item = popup.menu.add(Menu.NONE, WORKSPACE_MENU_BASE + index, index, workspace.name)
+            item.isCheckable = true
+            item.isChecked = workspace.id == activeWorkspaceId
+        }
+        popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, workspaces.size + 1, "New workspace…")
+        popup.setOnMenuItemClickListener { item ->
+            if (item.itemId == MENU_NEW_WORKSPACE) {
+                promptNewWorkspace()
+            } else {
+                val index = item.itemId - WORKSPACE_MENU_BASE
+                workspaces.getOrNull(index)?.let { switchWorkspace(it.id) }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showColumnMenu(column: BrowserColumn) {
+        val popup = newPopup(column.menuButton)
+        popup.menu.add(Menu.NONE, MENU_OPEN_URL, 0, "Open website…")
+        popup.menu.add(Menu.NONE, MENU_BACK, 1, "Back").isEnabled = column.webView?.canGoBack() == true
+        popup.menu.add(Menu.NONE, MENU_FORWARD, 2, "Forward").isEnabled = column.webView?.canGoForward() == true
+        popup.menu.add(Menu.NONE, MENU_RELOAD, 3, "Reload")
+        popup.menu.add(Menu.NONE, MENU_PROFILE, 4, "Browser profile")
+        if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 5, "Column width…")
+        popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 6, "Close column").isEnabled = columns.size > 1
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_OPEN_URL -> promptNavigate(column)
+                MENU_BACK -> if (column.webView?.canGoBack() == true) column.webView?.goBack()
+                MENU_FORWARD -> if (column.webView?.canGoForward() == true) column.webView?.goForward()
+                MENU_RELOAD -> column.webView?.reload()
+                MENU_PROFILE -> chooseProfile(column)
+                MENU_COLUMN_WIDTH -> promptColumnWidth(column)
+                MENU_CLOSE_COLUMN -> closeColumn(column)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showColumnPicker() {
+        val popup = newPopup(phoneColumnButton)
+        columns.forEachIndexed { index, column ->
+            popup.menu.add(Menu.NONE, COLUMN_MENU_BASE + index, index, "Column ${index + 1}${profileSuffix(column.profileId)}")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            selectColumn(item.itemId - COLUMN_MENU_BASE)
+            true
+        }
+        popup.show()
+    }
+
+    private fun promptNavigate(column: BrowserColumn) {
+        val field = EditText(themeContext()).apply {
+            hint = "https://example.com"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(column.webView?.url.orEmpty().takeUnless { it == "about:blank" }.orEmpty())
+            setSelection(text.length)
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        dialogBuilder().setTitle("Open website").setView(field)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Go") { _, _ ->
+                val destination = normalizeUrl(field.text.toString())
+                if (destination == null) showMessage("Enter a valid HTTP or HTTPS address.")
+                else {
+                    activeColumnIndex = columns.indexOf(column).coerceAtLeast(0)
+                    column.webView?.loadUrl(destination)
+                }
+            }
+            .show()
+    }
+
+    private fun promptColumnWidth(column: BrowserColumn) {
+        if (!isTabletWidth()) return
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(4))
+        }
+        val value = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 14f
+            setTextColor(palette.text)
+        }
+        val slider = SeekBar(themeContext()).apply {
+            max = MAX_WIDTH_DP - MIN_WIDTH_DP
+            progress = column.preferredWidthDp - MIN_WIDTH_DP
+            progressTintList = android.content.res.ColorStateList.valueOf(palette.accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(palette.accentStrong)
+        }
+        fun updateValue(width: Int) { value.text = "$width dp" }
+        updateValue(column.preferredWidthDp)
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = updateValue(progress + MIN_WIDTH_DP)
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        content.addView(value, LinearLayout.LayoutParams(-1, dp(32)))
+        content.addView(slider, LinearLayout.LayoutParams(-1, dp(52)))
+        dialogBuilder().setTitle("Column ${columns.indexOf(column) + 1} width")
+            .setView(content)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Reset") { _, _ ->
+                column.preferredWidthDp = DEFAULT_WIDTH_DP
+                updateAdaptiveLayout()
+            }
+            .setPositiveButton("Done") { _, _ ->
+                column.preferredWidthDp = slider.progress + MIN_WIDTH_DP
+                updateAdaptiveLayout()
+            }
+            .show()
+    }
+
+    private fun chooseProfile(column: BrowserColumn) {
+        if (!multiProfileAvailable) {
+            showMessage("This WebView provider does not support isolated browser profiles.")
             return
         }
-        val destination = normalizeUrl(column.urlField.text.toString())
-        if (destination == null) {
-            column.urlField.error = "Enter an http or https address"
-            return
+        val choices = profiles.map { it.name }.toTypedArray()
+        dialogBuilder().setTitle("Profile for Column ${columns.indexOf(column) + 1}")
+            .setSingleChoiceItems(choices, profiles.indexOfFirst { it.id == column.profileId }) { dialog, which ->
+                dialog.dismiss()
+                changeColumnProfile(column, profiles[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun changeColumnProfile(column: BrowserColumn, profile: BrowserProfile) {
+        if (!multiProfileAvailable || columns.none { it === column }) return
+        val oldWebView = column.webView
+        val url = oldWebView?.url?.takeUnless { it == "about:blank" }.orEmpty()
+        if (oldWebView != null) destroyWebView(oldWebView)
+        column.profileId = profile.id
+        val replacement = createWebView(column)
+        column.webView = replacement
+        column.frame.removeAllViews()
+        if (replacement != null) {
+            column.frame.addView(replacement, FrameLayout.LayoutParams(-1, -1))
+            if (url.isNotBlank()) replacement.loadUrl(url)
+        } else {
+            column.frame.addView(profileUnavailableView(column), FrameLayout.LayoutParams(-1, -1))
         }
-        val webView = column.webView ?: return
-        activeColumnIndex = columns.indexOf(column).coerceAtLeast(0)
-        column.urlField.clearFocus()
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(column.urlField.windowToken, 0)
-        webView.loadUrl(destination)
-        horizontalScroll.smoothScrollTo(column.card.left, 0)
-    }
-
-    private fun reloadColumn(column: BrowserColumn) {
-        column.webView?.reload()
-        activeColumnIndex = columns.indexOf(column).coerceAtLeast(0)
-    }
-
-    private fun selectColumn(index: Int, smooth: Boolean = true) {
-        if (columns.isEmpty()) return
-        activeColumnIndex = index.coerceIn(0, columns.lastIndex)
-        val target = columns[activeColumnIndex]
-        horizontalScroll.post {
-            if (columns.getOrNull(activeColumnIndex) !== target) return@post
-            if (smooth) horizontalScroll.smoothScrollTo(target.card.left, 0)
-            else horizontalScroll.scrollTo(target.card.left, 0)
-        }
-        target.webView?.requestFocus()
-    }
-
-    private fun activateColumn(card: View) {
-        val index = columns.indexOfFirst { it.card === card }
-        if (index >= 0) activeColumnIndex = index
-    }
-
-    private fun resizeColumn(card: View, requestedWidthDp: Int) {
-        val column = columns.firstOrNull { it.card === card } ?: return
-        column.widthDp = requestedWidthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        card.layoutParams = card.layoutParams.apply { width = dp(column.widthDp) }
-        card.requestLayout()
+        updateColumnHeader(column)
         saveWorkspace()
     }
 
-    private fun saveWorkspace() {
-        val records = JSONArray()
-        columns.forEach { column ->
-            val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }
-            val typedUrl = column.urlField.text.toString().trim()
-            records.put(JSONObject()
-                .put("url", currentUrl ?: typedUrl)
-                .put("width", column.widthDp)
-                .put("profile", column.profileId))
+    private fun promptCreateProfile() {
+        if (!multiProfileAvailable) {
+            showMessage("This WebView provider does not support isolated browser profiles.")
+            return
         }
-        getPreferences().edit().putString(KEY_COLUMNS, records.toString()).apply()
+        val input = EditText(themeContext()).apply {
+            hint = "Profile name"
+            setSingleLine(true)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        dialogBuilder().setTitle("Create browser profile").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                when {
+                    name.isBlank() -> showMessage("Enter a profile name.")
+                    name.length > MAX_PROFILE_NAME_LENGTH -> showMessage("Profile names can be at most $MAX_PROFILE_NAME_LENGTH characters.")
+                    profiles.any { it.name.equals(name, ignoreCase = true) } -> showMessage("That profile name already exists.")
+                    else -> {
+                        val profile = BrowserProfile("$PROFILE_PREFIX${UUID.randomUUID()}", name)
+                        profileStore?.getOrCreateProfile(profile.id)
+                        profiles.add(profile)
+                        saveProfiles()
+                        updateLabels()
+                    }
+                }
+            }
+            .show()
     }
+
+    private fun promptNewWorkspace() {
+        val input = EditText(themeContext()).apply { hint = "Workspace name"; setSingleLine(true) }
+        dialogBuilder().setTitle("New workspace").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) showMessage("Enter a workspace name.")
+                else if (workspaces.any { it.name.equals(name, true) }) showMessage("That workspace name already exists.")
+                else {
+                    val workspace = Workspace(UUID.randomUUID().toString(), name, mutableListOf(ColumnSpec()))
+                    workspaces.add(workspace)
+                    switchWorkspace(workspace.id)
+                }
+            }
+            .show()
+    }
+
+    private fun promptRenameWorkspace() {
+        val input = EditText(themeContext()).apply {
+            setText(currentWorkspace.name)
+            setSelection(text.length)
+            setSingleLine(true)
+        }
+        dialogBuilder().setTitle("Rename workspace").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) showMessage("Enter a workspace name.")
+                else if (workspaces.any { it.id != activeWorkspaceId && it.name.equals(name, true) }) showMessage("That workspace name already exists.")
+                else {
+                    currentWorkspace.name = name
+                    updateLabels()
+                    saveWorkspace()
+                }
+            }
+            .show()
+    }
+
+    private fun switchWorkspace(id: String) {
+        if (id == activeWorkspaceId || workspaces.none { it.id == id }) return
+        saveWorkspace()
+        columns.forEach { destroyWebView(it.webView) }
+        columns.clear()
+        columnContainer.removeAllViews()
+        activeWorkspaceId = id
+        activeColumnIndex = currentWorkspace.activeColumn.coerceAtLeast(0)
+        currentWorkspace.columns.ifEmpty { mutableListOf(ColumnSpec()) }.forEach { addColumn(it, scrollTo = false) }
+        activeColumnIndex = activeColumnIndex.coerceIn(0, columns.lastIndex)
+        updateLabels()
+        saveWorkspaces()
+        root.post { updateAdaptiveLayout(scrollToActive = true) }
+    }
+
+    private fun closeColumn(column: BrowserColumn) {
+        if (columns.size <= 1) return
+        val index = columns.indexOf(column)
+        if (index < 0) return
+        destroyWebView(column.webView)
+        columnContainer.removeView(column.card)
+        columns.removeAt(index)
+        if (activeColumnIndex >= columns.size) activeColumnIndex = columns.lastIndex
+        else if (index < activeColumnIndex) activeColumnIndex--
+        columns.forEachIndexed { newIndex, item -> updateColumnHeader(item, newIndex) }
+        saveWorkspace()
+        updateLabels()
+        updateAdaptiveLayout(scrollToActive = true)
+    }
+
+    private fun selectColumn(index: Int) {
+        if (columns.isEmpty()) return
+        activeColumnIndex = index.coerceIn(0, columns.lastIndex)
+        updateLabels()
+        scrollToColumn(columns[activeColumnIndex])
+        saveWorkspace()
+    }
+
+    private fun activateColumn(column: BrowserColumn) {
+        val index = columns.indexOf(column)
+        if (index < 0) return
+        activeColumnIndex = index
+        updateLabels()
+    }
+
+    private fun updateAdaptiveLayout(scrollToActive: Boolean = false) {
+        if (!::root.isInitialized || columns.isEmpty()) return
+        val availableWidthDp = ((root.width - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val phoneWidth = availableWidthDp < TABLET_WIDTH_DP
+        phoneColumnBar.visibility = if (phoneWidth) View.VISIBLE else View.GONE
+        if (topBar.width > 0) {
+            val params = workspaceButton.layoutParams as LinearLayout.LayoutParams
+            params.width = (topBar.width - dp(112) - dp(56) - dp(28)).coerceIn(dp(72), dp(190))
+            params.weight = 0f
+            workspaceButton.layoutParams = params
+        }
+        columns.forEach { column ->
+            val width = if (phoneWidth) availableWidthDp else column.preferredWidthDp
+            val params = column.card.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(dp(width), -1)
+            params.width = dp(width)
+            column.card.layoutParams = params
+        }
+        updateLabels()
+        if (scrollToActive) scrollToColumn(columns[activeColumnIndex.coerceIn(0, columns.lastIndex)], smooth = false)
+    }
+
+    private fun renderedWidthDp(column: BrowserColumn): Int {
+        val availableWidthDp = if (::root.isInitialized && root.width > 0)
+            ((root.width - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt()
+        else resources.configuration.screenWidthDp
+        return if (availableWidthDp < TABLET_WIDTH_DP) availableWidthDp.coerceAtLeast(MIN_WIDTH_DP) else column.preferredWidthDp
+    }
+
+    private fun updateLabels() {
+        if (workspaces.none { it.id == activeWorkspaceId }) return
+        workspaceButton.text = "${currentWorkspace.name}  ⌄"
+        phoneColumnButton.text = "Column ${activeColumnIndex + 1} of ${columns.size}  ⌄"
+        columns.forEachIndexed { index, column -> updateColumnHeader(column, index) }
+    }
+
+    private fun updateColumnHeader(column: BrowserColumn, index: Int = columns.indexOf(column)) {
+        val name = profileName(column.profileId)
+        column.title.text = "Column ${index + 1}"
+        column.profileBadge.text = name.take(1).uppercase()
+        column.profileBadge.contentDescription = "$name profile"
+        column.profileBadge.background = rounded(if (column.profileId == DEFAULT_PROFILE) palette.line else palette.accentWash, dp(20))
+        column.profileBadge.setTextColor(if (column.profileId == DEFAULT_PROFILE) palette.muted else palette.accentStrong)
+        column.card.setBackgroundColor(palette.surface)
+        column.title.setTextColor(if (index == activeColumnIndex) palette.text else palette.muted)
+        column.menuButton.setTextColor(palette.muted)
+        column.menuButton.background = rounded(Color.TRANSPARENT, dp(7), palette.line)
+        column.webView?.setBackgroundColor(palette.surface)
+        columnContainer.invalidate()
+    }
+
+    private fun scrollToColumn(column: BrowserColumn, smooth: Boolean = true) {
+        horizontalScroll.post {
+            if (columns.none { it === column }) return@post
+            if (smooth) horizontalScroll.smoothScrollTo(column.card.left, 0)
+            else horizontalScroll.scrollTo(column.card.left, 0)
+        }
+    }
+
+    private fun applyTheme() {
+        palette = when (themeChoice) {
+            THEME_LIGHT -> Palette.light()
+            THEME_DARK -> Palette.dark()
+            else -> if (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) Palette.dark() else Palette.light()
+        }
+        window.statusBarColor = palette.bar
+        window.navigationBarColor = palette.bar
+        window.decorView.systemUiVisibility = if (palette.dark) 0 else
+            (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (!::root.isInitialized) return
+        root.setBackgroundColor(palette.bar)
+        brandMark.background = rounded(palette.accentStrong, dp(6))
+        topBar.setBackgroundColor(palette.bar)
+        workspaceButton.setTextColor(palette.text)
+        workspaceButton.background = rounded(palette.surface, dp(7), palette.line)
+        appMenuButton.setTextColor(palette.muted)
+        appMenuButton.background = rounded(Color.TRANSPARENT, dp(7), palette.line)
+        phoneColumnBar.setBackgroundColor(palette.bar)
+        for (index in 0 until phoneColumnBar.childCount) {
+            val button = phoneColumnBar.getChildAt(index) as? TextView ?: continue
+            val selected = button === phoneColumnButton
+            button.setTextColor(if (selected) palette.text else palette.muted)
+            button.background = rounded(if (selected) palette.selected else Color.TRANSPARENT, dp(7), palette.line)
+        }
+        horizontalScroll.setBackgroundColor(palette.canvas)
+        columns.forEach { updateColumnHeader(it) }
+        root.requestApplyInsets()
+    }
+
+    private fun setThemeChoice(choice: String) {
+        themeChoice = choice
+        preferences().edit().putString(KEY_THEME, choice).apply()
+        applyTheme()
+    }
+
+    private fun newPopup(anchor: View): PopupMenu = PopupMenu(themeContext(), anchor).apply {
+        setOnDismissListener { saveWorkspace() }
+    }
+
+    private fun themeContext(): Context = android.view.ContextThemeWrapper(
+        this,
+        if (palette.dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light,
+    ).apply { theme.applyStyle(if (palette.dark) R.style.PolydeckAccentDark else R.style.PolydeckAccentLight, true) }
+
+    private fun dialogBuilder(): AlertDialog.Builder = AlertDialog.Builder(
+        android.view.ContextThemeWrapper(
+            this,
+            if (palette.dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert,
+        ).apply { theme.applyStyle(if (palette.dark) R.style.PolydeckAccentDark else R.style.PolydeckAccentLight, true) }
+    )
+
+    private fun textButton(label: String, role: UiRole): TextView = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        minHeight = dp(44)
+        minWidth = dp(44)
+        textSize = 13f
+        setTextColor(if (role == UiRole.SELECTED) palette.text else palette.muted)
+        background = rounded(if (role == UiRole.SELECTED) palette.selected else Color.TRANSPARENT, dp(7), palette.line)
+        isClickable = true
+        isFocusable = true
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+    }
+
+    private fun rounded(fill: Int, radius: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = radius.toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun profileName(id: String): String = profiles.firstOrNull { it.id == id }?.name ?: "Default"
+    private fun profileSuffix(id: String): String = " · ${profileName(id)}"
+    private fun preferences() = getSharedPreferences(PREFS, MODE_PRIVATE)
+    private fun isTabletWidth(): Boolean = lastWindowWidthDp >= TABLET_WIDTH_DP
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun showMessage(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun themeTitle(theme: String) = if (themeChoice == theme) "✓ ${theme.replaceFirstChar { it.uppercase() }}" else theme.replaceFirstChar { it.uppercase() }
 
     private fun destroyWebView(webView: WebView?) {
         if (webView == null) return
@@ -468,38 +878,97 @@ class MainActivity : Activity() {
         return candidate.takeIf { uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() }
     }
 
-    private fun profileDisplayName(id: String): String = profiles.firstOrNull { it.id == id }?.name ?: "Unknown profile"
+    private fun saveProfiles() {
+        val values = JSONArray()
+        profiles.forEach { values.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        preferences().edit().putString(KEY_PROFILES, values.toString()).apply()
+    }
 
-    private fun getPreferences() = getSharedPreferences(PREFS, MODE_PRIVATE)
-
-    private fun showMessage(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private data class Palette(
+        val dark: Boolean,
+        val canvas: Int,
+        val bar: Int,
+        val surface: Int,
+        val selected: Int,
+        val text: Int,
+        val muted: Int,
+        val line: Int,
+        val accent: Int,
+        val accentStrong: Int,
+        val accentWash: Int,
+    ) {
+        companion object {
+            fun light() = Palette(false, Color.rgb(244,245,247), Color.WHITE, Color.WHITE, Color.rgb(232,238,247), Color.rgb(32,36,42), Color.rgb(97,106,118), Color.rgb(214,219,226), Color.rgb(47,111,219), Color.rgb(32,86,179), Color.rgb(234,242,255))
+            fun dark() = Palette(true, Color.rgb(23,26,31), Color.rgb(32,36,42), Color.rgb(36,41,48), Color.rgb(38,59,88), Color.rgb(237,240,244), Color.rgb(169,177,189), Color.rgb(58,65,74), Color.rgb(145,186,255), Color.rgb(145,186,255), Color.rgb(38,59,88))
+        }
+    }
 
     private data class BrowserProfile(val id: String, val name: String)
-
+    private data class ColumnSpec(var url: String = "", var widthDp: Int = DEFAULT_WIDTH_DP, var profileId: String = DEFAULT_PROFILE)
+    private data class Workspace(val id: String, var name: String, val columns: MutableList<ColumnSpec>, var activeColumn: Int = 0)
+    private enum class UiRole { NORMAL, SELECTED }
     private data class BrowserColumn(
         val card: LinearLayout,
-        var webView: WebView?,
-        val urlField: EditText,
-        val profileButton: Button,
-        var widthDp: Int,
+        val title: TextView,
+        val profileBadge: TextView,
+        val menuButton: TextView,
+        val frame: FrameLayout,
+        var preferredWidthDp: Int,
         var profileId: String,
-        var contentView: View? = null,
+        var webView: WebView? = null,
     )
 
     companion object {
         private const val PREFS = "polydeck_android"
         private const val KEY_COLUMNS = "columns"
         private const val KEY_PROFILES = "profiles"
+        private const val KEY_WORKSPACES = "workspaces_v1"
+        private const val KEY_ACTIVE_WORKSPACE = "active_workspace"
+        private const val KEY_THEME = "theme"
         private const val STATE_WEBVIEWS = "webview_states"
         private const val STATE_ACTIVE_COLUMN = "active_column"
-        private const val PROFILE_PREFIX = "polydeck-"
+        private const val STATE_ACTIVE_WORKSPACE = "active_workspace_state"
         private const val DEFAULT_PROFILE = "polydeck-default"
-        private const val DEFAULT_WIDTH_DP = 390
-        private const val WIDTH_STEP_DP = 40
+        private const val PROFILE_PREFIX = "polydeck-"
+        private const val DEFAULT_WORKSPACE_ID = "polydeck-personal"
+        private const val DEFAULT_WIDTH_DP = 440
         private const val MIN_WIDTH_DP = 280
         private const val MAX_WIDTH_DP = 640
+        private const val TABLET_WIDTH_DP = 600
+        private const val COLUMN_HEADER_HEIGHT = 38
         private const val MAX_PROFILE_NAME_LENGTH = 32
+        private const val MAX_COLUMNS = 8
+        private const val THEME_SYSTEM = "system"
+        private const val THEME_LIGHT = "light"
+        private const val THEME_DARK = "dark"
+        private const val WORKSPACE_MENU_BASE = 1000
+        private const val COLUMN_MENU_BASE = 2000
+        private const val MENU_ADD_COLUMN = 10
+        private const val MENU_NEW_WORKSPACE = 11
+        private const val MENU_RENAME_WORKSPACE = 12
+        private const val MENU_NEW_PROFILE = 13
+        private const val MENU_THEME_SYSTEM = 14
+        private const val MENU_THEME_LIGHT = 15
+        private const val MENU_THEME_DARK = 16
+        private const val MENU_OPEN_URL = 20
+        private const val MENU_BACK = 21
+        private const val MENU_FORWARD = 22
+        private const val MENU_RELOAD = 23
+        private const val MENU_PROFILE = 24
+        private const val MENU_COLUMN_WIDTH = 25
+        private const val MENU_CLOSE_COLUMN = 26
+    }
+
+    private class ColumnScrollView(context: Context) : HorizontalScrollView(context) {
+        override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
+                val child = getChildAt(0) ?: return false
+                val localY = ev.y
+                if (localY > child.context.resources.displayMetrics.density * COLUMN_HEADER_HEIGHT) return false
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+
+        companion object { private const val COLUMN_HEADER_HEIGHT = 38 }
     }
 }
