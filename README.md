@@ -2,84 +2,128 @@
 
 **Your web. In parallel.**
 
-Polydeck+ is an open-source personal-use workspace browser for reading and browsing several original websites side by side. It is Windows-first, local-first, and built with Rust, Tauri and native Microsoft Edge WebView2 views.
+Polydeck+ is an open-source, local-first workspace browser for Windows and Android. Open your favorite websites in independent, configurable columns, organize them into workspaces, and read with minimal distractions.
 
-The owner has approved the RC.3 feature set for personal Windows use. A locally versioned `0.1.0` package is being prepared; no public stable release or GitHub release has been issued. Website behavior and compatibility depend on each provider and may change.
+Originally inspired by deck.blue, Polydeck+ has evolved into a general-purpose web dashboard. It displays the original websites rather than rebuilding them as dedicated social media clients.
 
-## What it does
+**Content is king.** The interface stays compact so the web content gets the space.
 
-- Displays independent Bluesky, Reddit and generic website columns. Bluesky main feeds and lists, Reddit home feeds and communities are the primary workflows; custom Bluesky feeds remain pending owner validation.
-- Starts fresh configurations with one persistent **Default** browser profile. Any profile can be shared across columns and websites; separate profiles provide independent browser contexts.
-- Saves workspaces, column order, titles, relative widths, selected column, theme and preferences in local JSON configuration.
-- Supports column navigation, reordering, unequal widths, horizontal workspace scrolling, focus mode, native menus and owned dialogs.
-- Offers optional network ad/tracker filtering and a narrowly constrained filter-list-driven CSS hiding mode. Both blocking preferences are off by default; effectiveness varies by site.
-- Offers bounded, user-triggered Feed Rewind with four provisional intensity levels. This scrolls a column; it does not identify read posts or save a reading boundary.
+## Features
 
-RSS/Atom is disabled. Semantic reading-position restoration, Android, browser extensions, social APIs, scraping, cloud synchronization and dedicated publishing features are not included.
+- **Workspaces:** organize websites into separate, persistent layouts.
+- **Independent columns:** custom titles, URLs, order and widths; up to eight columns per workspace.
+- **Browser profiles:** share a persistent browser context across columns or use separate profiles for isolated cookies and sessions.
+- **Adaptive layouts:** parallel columns on Windows and wide Android screens; a focused single-column view on narrow phone screens.
+- **Minimal navigation:** compact menus and controls, with automatic navigation collapse and reveal while scrolling on Android phones.
+- **Ad & tracker blocking:** optional independent controls, per-column overrides, origin exceptions and EasyList/EasyPrivacy updates.
+- **Feed Rewind:** four levels of bounded, cancellable downward scrolling to help return to older content. It does not track read posts or restore a semantic reading position.
+- **Appearance:** Light, Dark and System themes. Android also supports native website dark themes and optional automatic content darkening; the Windows equivalent is planned for 0.1.2.
+- **Local-first:** no Polydeck+ account, dedicated backend or mandatory cloud service.
 
-## Windows requirements and installation
+Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can be opened directly. Website compatibility and authentication depend on each provider.
 
-The local `0.1.0` package targets 64-bit Windows 11. It uses the Microsoft Edge WebView2 Evergreen Runtime; the runtime is separate from Polydeck+. A directly run executable requires a usable WebView2 Runtime to already be present. The configured NSIS installer uses Microsoft's WebView2 bootstrapper if one is produced; that requires access to Microsoft's runtime download service. Microsoft documents the [WebView2 distribution options](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
+## Platforms
 
-For the review build, use the included disposable fixture launcher from the repository root:
+| | Windows | Android |
+| --- | --- | --- |
+| Interface | Rust, Tauri, native WebView2 | Native Kotlin, single Activity, Android WebView |
+| Layout | Resizable, horizontally navigable columns | Adaptive phone and tablet layouts |
+| Profiles | Persistent WebView2 profiles | AndroidX WebKit profiles on supported providers |
+| Filtering | Rust adblock engine, limited cosmetic filtering | Rust adblock engine via native integration; network filtering |
+| Status | 0.1.1 local build; 0.1.2 planned | Core features implemented and emulator-tested; physical-device release acceptance pending |
 
-```powershell
-.\scripts\run_f7_4_rc3_review.ps1
-```
+Both applications live in this repository and can be built independently. No public stable release or GitHub release has been issued as of this documentation update.
 
-It starts the candidate with bundled synthetic pages and fresh configuration, profile, cache and diagnostics directories below ignored `target/f7_4_rc3/review-runs/`. It does not change `LOCALAPPDATA` or access the normal Polydeck+ browser profiles. Close the review window normally. The launcher does not remove its run data automatically.
+## Getting started
 
-The final-preparation direct executable is `target/f7_5_final/release/polydeck-plus.exe`; the portable folder/archive with license notices is `target/f7_5_final/portable/` and `target/f7_5_final/PolydeckPlus-0.1.0-win-x64.zip`. For ordinary use, launch the executable directly with no test arguments. Do not use it to run disposable review fixtures.
+### Windows
 
-The package is unsigned. Windows may show its normal publisher/security warning. Do not bypass Windows protections. The `0.1.0` files are local release-preparation artifacts only; no public GitHub release or stable release tag has been created.
+Requires 64-bit Windows 11 and the [Microsoft Edge WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
-## Use and local data
+The local 0.1.1 portable build is produced under `target/windows_0_1_1/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
 
-Add a website column from its HTTP or HTTPS URL, then resize, reorder or focus columns to suit the workspace. Fresh configurations start with one protected **Default** browser profile selected for new columns. Profiles are not tied to particular websites and can be shared across any columns; choose another profile to use a separate browser context. Existing site interactions remain available in the native WebViews.
+The package is unsigned. Windows may display a publisher/security warning; follow applicable security policies. An NSIS installer has not yet passed clean-host installation and upgrade validation.
 
-Normal application data is stored under `%LOCALAPPDATA%\PolydeckPlus`:
+See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md) and [0.1.1 build report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md).
 
-- `config\workspaces.json` — workspaces, layout, theme and local preferences.
-- `config\browser-profiles.json` — profile names and assignments.
-- `phase-c\webview-data\` — WebView2 browser profiles, including website authentication/session data.
-- `config\filter-lists\` — validated filter-list generations and update state.
+### Android
 
-Treat the WebView2 profile directory as sensitive: it contains browser session data. Never send it, upload it, or include it in bug reports. For a layout-only backup, close Polydeck+ normally and copy `config\workspaces.json` and `config\browser-profiles.json` to a private location; workspace URLs and names may be personal. The application has no supported profile export or cross-device profile migration. Do not copy or move WebView2 profile data as part of routine backup. Keep binaries separate from user data. The portable update procedure and data locations are documented in [`docs/WINDOWS_INSTALLATION_AND_DATA.md`](docs/WINDOWS_INSTALLATION_AND_DATA.md). No NSIS installer has passed clean-host install/upgrade/uninstall validation.
+The native Android project lives in `android/`. It has been tested on API 36 phone and tablet emulators, including profile isolation, adaptive layouts, filtering, Feed Rewind and content darkening.
 
-Existing profile IDs and WebView2 storage identities are preserved during the neutral-profile migration. If available, the existing `generic` profile is renamed `Default`; legacy `shared`, `isolated`, and custom profiles, their display names, and all column assignments remain intact. The migration changes profile catalog metadata only and never copies, merges, moves, resets or inspects browser profile data.
+A signed ARM64 release APK is planned for sideloading. Physical phone/tablet acceptance and release signing remain pending. No Google Play Store distribution is required or currently planned.
 
-No credentials, cookies or tokens are exported by the application. Local profile data remains under the user's control. The filter updater uses official EasyList sources over HTTPS and validates bounded list metadata, but upstream publisher signatures are not verified.
+## Development
 
-## Known limitations
+### Windows
 
-- Ordinary workspaces support up to eight columns. The owner approved this personal-use capacity; eight-view resource, lifecycle, persistence, DPI and full-release checks remain pending and are not represented as passed.
-- The four-second cold-start median target remains unmet by the historical seven-sample result. Active CPU and equivalent Edge comparisons remain pending.
-- Full shutdown/process-family, duplicate-instance runtime, clean-host upgrade migration, DPI/theme, session persistence, custom-feed and ordinary website-authentication checks remain open in the release ledger. The F7.4 synthetic profile-catalog migration itself passed on disposable roots.
-- Alt/Ctrl+wheel horizontal navigation is deferred; use the workspace scrollbar or Previous/Next controls.
-- Expanded-shell menus are an accepted temporary PoC limitation. Some websites may not adapt well to narrow columns. Universal website compatibility is not claimed.
-- Ad/tracker filtering can miss content or affect a site. Disable blocking or use a site exception to recover; no effectiveness guarantee is made.
-- Feed Rewind supports root-document scrolling and does not promise nested-scroll-container support or persistent reading position.
-- RSS, semantic reading position, and all Android/extension work remain deferred.
+Install the stable Rust MSVC toolchain, Visual Studio C++ build tools, Windows SDK and Node.js for frontend tests.
 
-See [`docs/evidence/f7/F7_5_WINDOWS_FINAL_ACCEPTANCE.md`](docs/evidence/f7/F7_5_WINDOWS_FINAL_ACCEPTANCE.md) for owner acceptance and outstanding release gates, and [`docs/evidence/f7/F7_4_NEUTRAL_BROWSER_PROFILES.md`](docs/evidence/f7/F7_4_NEUTRAL_BROWSER_PROFILES.md) for profile migration evidence.
-
-## Build and checks
-
-Install a current stable Rust MSVC toolchain, the Visual Studio C++ build tools/Windows SDK required by Tauri, Node.js for frontend tests, and the platform tooling needed by Tauri's NSIS bundler. From the repository root:
+From the repository root:
 
 ```powershell
 cargo fmt --all -- --check
 cargo test --locked --offline
 node --test tests/web/*.test.cjs
-.\scripts\build_f7_5_final.ps1
 ```
 
-`scripts/build_f7_5_final.ps1` rebuilds the direct executable and license-notice portable archive in the ignored `target/f7_5_final` directory. The NSIS packaging path is attempted and its outcome is recorded in the final acceptance report. No application auto-updater is included.
+See the [Windows build report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md) for release packaging.
 
-The direct executable uses embedded local shell assets. If an NSIS installer is produced, its configured mode is per-user and uses the WebView2 download bootstrapper; it is not a bundled WebView2 runtime. The installer has not been validated in a clean isolated Windows installation environment. For this repository's isolated review flow only, use `scripts/run_f7_4_rc3_review.ps1` instead of launching the ordinary executable.
+### Android
 
-## Project and licensing
+Install Android Studio, the Android SDK/NDK, a compatible JDK and Rust Android targets. Use the project's Gradle Wrapper and follow the [Android development setup](docs/ANDROID_DEVELOPMENT_SETUP.md).
 
-Polydeck+ is a personal open-source project. Third parties may fork and use it under the existing license without additional support or compatibility guarantees. It is not affiliated with Bluesky, Reddit, Microsoft, or other website providers.
+From the repository root in a configured PowerShell session:
 
-Application code is licensed under [Apache License 2.0](LICENSE). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and the bundled filter-list notice for third-party code and data licenses.
+```powershell
+. .\scripts\android\enter-android-dev.ps1
+Push-Location .\android
+.\gradlew.bat :app:assembleDebug
+Pop-Location
+adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n com.polydeck.plus/.MainActivity
+```
+
+The setup guide also documents the phone and tablet emulator scripts.
+
+## Local data and privacy
+
+Workspaces, preferences and browser profiles are stored locally. Websites manage their own authentication.
+
+On Windows, normal application data lives under `%LOCALAPPDATA%\PolydeckPlus`:
+
+- `config\workspaces.json` — workspace configuration.
+- `config\browser-profiles.json` — profile names and assignments.
+- `phase-c\webview-data\` — sensitive WebView2 profile and session data.
+- `config\filter-lists\` — filter-list data and update state.
+
+Android uses app-private storage. Treat browser profile data as sensitive; do not upload it or include it in bug reports. No supported cross-device profile migration or synchronization is provided. Keep application binaries separate from user data. For Windows layout-only backups and updates, follow the [data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md).
+
+Filter lists are obtained from official EasyList sources over HTTPS; publisher signatures are not independently verified.
+
+## Known limitations
+
+- Website compatibility is not guaranteed; some authentication flows and narrow layouts may behave differently from a conventional browser.
+- Android profile isolation and automatic content darkening depend on the installed WebView provider. Eight configured columns are supported, but sustained eight-WebView operation has not yet been validated on Android.
+- Android network interception has limited request context and redirect/scheme coverage. Cosmetic filtering is currently disabled on Android.
+- Blocking and automatic darkening can affect website appearance or behavior.
+- Feed Rewind and automatic navigation visibility may not work with nested website scroll containers.
+- Safe browser-profile deletion, semantic reading-position restoration, RSS/Atom, extensions and cloud synchronization are deferred.
+- Windows formal release acceptance, installer validation and some performance/lifecycle checks remain outstanding. Android physical-device acceptance is pending; intermittent tablet redraw behavior has been documented.
+
+## Documentation
+
+- [Development roadmap](docs/ROADMAP.md)
+- [Product backlog](docs/PRODUCT_BACKLOG.md)
+- [Windows acceptance record](docs/evidence/f7/F7_5_WINDOWS_FINAL_ACCEPTANCE.md)
+- [Android architecture and feasibility](docs/G1_ANDROID_ARCHITECTURE_FEASIBILITY.md)
+- [Android development setup](docs/ANDROID_DEVELOPMENT_SETUP.md)
+- [Android adaptive UI](docs/evidence/g3/G3_ANDROID_ADAPTIVE_UI.md)
+- [Android workspaces and profiles](docs/evidence/g4/G4_ANDROID_WORKSPACES_PROFILES.md)
+- [Android filtering and Feed Rewind](docs/evidence/g5/G5_ANDROID_ADBLOCK_FEED_REWIND.md)
+- [Android content dark mode](docs/evidence/g5_4/G5_4_ANDROID_CONTENT_DARK_MODE.md)
+
+## Project and license
+
+Polydeck+ is a personal, non-commercial open-source project. Others are welcome to use or fork it under its license, without a guarantee of support or compatibility. It is not affiliated with any website provider.
+
+Licensed under the [Apache License 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency and filter-list licensing.
