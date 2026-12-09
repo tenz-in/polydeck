@@ -1,6 +1,6 @@
 # G3 Android Adaptive UI
 
-**Status:** First UI iteration implemented; Product Owner design review pending. Runtime evidence below is agent-verified on the existing Android 16/API 36 AVDs. This is a review build, not final design acceptance.
+**Status:** G3 design accepted by the Product Owner. Runtime evidence below is agent-verified on the existing Android 16/API 36 AVDs; G3.1 and G3.2 refinements are recorded separately.
 
 ## Implementation
 
@@ -15,7 +15,7 @@
 - `:app:assembleDebug` completed successfully and the APK installed/launched on both existing API 36 AVDs.
 - Controlled `https://example.com` content rendered in phone portrait and landscape and across three tablet columns in portrait and landscape. Phone landscape exposed two columns at once; tablet showed all three at the current widths.
 - Opened the application and column menus, changed Light/Dark themes, and exercised an individual tablet column width change from 440 dp to 560 dp. The original three-column tablet workspace was restored after the width test.
-- The tablet is currently left running in landscape and Light mode for Product Owner inspection.
+- The tablet was left running in landscape; current theme and screenshots are recorded in [G3.2 stability](../g3_1/G3_2_ANDROID_STABILITY.md).
 
 ## Review captures
 
@@ -37,7 +37,7 @@ All PNGs are direct emulator screenshots. Phone is 1272×2772 portrait / 2772×1
 
 ## Pending review and limitations
 
-- Product Owner/Thinker visual review and refinements are pending; G4 has not started.
+- G3.2 reduced the workspace-bar clutter, added a subtle tablet divider, and investigated intermittent blank tablet captures after theme changes. Latest Light/Dark captures render the saved pages; an occasional delayed redraw remains documented in [G3.2 stability](../g3_1/G3_2_ANDROID_STABILITY.md).
 - This pass used controlled test content. Bluesky/Reddit compatibility, broad site coverage, keyboard edge cases, accessibility review, and prolonged multi-WebView memory behavior remain unverified.
 - WebView engine memory use is higher on the laptop when an emulator is active. Runtime UI remained responsive during these checks; no application crash was observed.
 - Release signing and distribution are outside this review iteration.

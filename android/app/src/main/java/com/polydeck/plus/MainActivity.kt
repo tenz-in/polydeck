@@ -10,6 +10,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.animation.ValueAnimator
 import android.view.Gravity
 import android.view.Menu
 import android.view.View
@@ -42,9 +44,13 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var phoneColumnBar: LinearLayout
+    private lateinit var brandContainer: LinearLayout
+    private lateinit var brandWordmark: TextView
     private lateinit var workspaceButton: TextView
     private lateinit var brandMark: TextView
     private lateinit var phoneColumnButton: TextView
+    private lateinit var phoneColumnPosition: TextView
+    private lateinit var phoneColumnMenuButton: TextView
     private lateinit var horizontalScroll: ColumnScrollView
     private lateinit var columnContainer: LinearLayout
     private lateinit var appMenuButton: TextView
@@ -55,6 +61,11 @@ class MainActivity : Activity() {
     private var themeChoice = THEME_SYSTEM
     private var palette = Palette.light()
     private var lastWindowWidthDp = -1
+    private var phoneNavigationVisible = true
+    private var phoneNavigationAnimator: ValueAnimator? = null
+    private var scrollDirection = 0
+    private var scrollDistancePx = 0
+    private var suppressScrollUntil = 0L
 
     private val currentWorkspace: Workspace
         get() = workspaces.first { it.id == activeWorkspaceId }
@@ -143,12 +154,12 @@ class MainActivity : Activity() {
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(2), dp(4), dp(2))
+            setPadding(dp(8), 0, dp(4), 0)
         }
-        val brand = LinearLayout(this).apply {
+        brandContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumWidth = dp(94)
+            minimumWidth = 0
         }
         brandMark = TextView(this).apply {
             text = "P"
@@ -158,55 +169,71 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = rounded(palette.accentStrong, dp(6))
         }
-        brand.addView(brandMark, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(6) })
-        brand.addView(TextView(this).apply {
+        brandContainer.addView(brandMark, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(6) })
+        brandWordmark = TextView(this).apply {
             text = "Polydeck+"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setTextColor(palette.text)
-        })
-        topBar.addView(brand, LinearLayout.LayoutParams(-2, dp(48)))
+        }
+        brandContainer.addView(brandWordmark)
+        topBar.addView(brandContainer, LinearLayout.LayoutParams(-2, dp(APP_BAR_HEIGHT)))
 
         workspaceButton = textButton("Personal  ⌄", UiRole.NORMAL).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { showWorkspacePicker() }
         }
-        topBar.addView(workspaceButton, LinearLayout.LayoutParams(dp(180), dp(48)).apply {
+        topBar.addView(workspaceButton, LinearLayout.LayoutParams(dp(136), dp(APP_BAR_HEIGHT)).apply {
             marginStart = dp(4)
             marginEnd = dp(4)
         })
+        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         appMenuButton = textButton("⋮", UiRole.NORMAL).apply {
             textSize = 22f
             gravity = Gravity.CENTER
             contentDescription = "Application menu"
             setOnClickListener { showAppMenu() }
         }
-        topBar.addView(appMenuButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-        root.addView(topBar, LinearLayout.LayoutParams(-1, dp(50)))
+        topBar.addView(appMenuButton, LinearLayout.LayoutParams(dp(48), dp(APP_BAR_HEIGHT)))
+        root.addView(topBar, LinearLayout.LayoutParams(-1, dp(APP_BAR_HEIGHT)))
 
         phoneColumnBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(1), dp(4), dp(1))
+            setPadding(dp(2), 0, dp(2), 0)
         }
         phoneColumnBar.addView(textButton("‹", UiRole.NORMAL).apply {
             textSize = 24f
             contentDescription = "Previous column"
             setOnClickListener { selectColumn(activeColumnIndex - 1) }
-        }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        phoneColumnButton = textButton("Column 1 of 1  ⌄", UiRole.SELECTED).apply {
+        }, LinearLayout.LayoutParams(dp(44), dp(PHONE_COLUMN_BAR_HEIGHT)))
+        phoneColumnButton = textButton("Column 1  ⌄", UiRole.NORMAL).apply {
             gravity = Gravity.CENTER
             setOnClickListener { showColumnPicker() }
         }
-        phoneColumnBar.addView(phoneColumnButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        phoneColumnBar.addView(phoneColumnButton, LinearLayout.LayoutParams(0, dp(PHONE_COLUMN_BAR_HEIGHT), 1f))
+        phoneColumnPosition = TextView(this).apply {
+            textSize = 11f
+            gravity = Gravity.CENTER
+            minWidth = dp(32)
+            contentDescription = "Column position"
+        }
+        phoneColumnBar.addView(phoneColumnPosition, LinearLayout.LayoutParams(dp(36), dp(PHONE_COLUMN_BAR_HEIGHT)))
         phoneColumnBar.addView(textButton("›", UiRole.NORMAL).apply {
             textSize = 24f
             contentDescription = "Next column"
             setOnClickListener { selectColumn(activeColumnIndex + 1) }
-        }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        root.addView(phoneColumnBar, LinearLayout.LayoutParams(-1, dp(44)))
+        }, LinearLayout.LayoutParams(dp(44), dp(PHONE_COLUMN_BAR_HEIGHT)))
+        phoneColumnMenuButton = textButton("⋯", UiRole.NORMAL).apply {
+            textSize = 20f
+            contentDescription = "Column options"
+            setOnClickListener { columns.getOrNull(activeColumnIndex)?.let(::showColumnMenu) }
+        }
+        phoneColumnBar.addView(phoneColumnMenuButton, LinearLayout.LayoutParams(dp(44), dp(PHONE_COLUMN_BAR_HEIGHT)))
+        root.addView(phoneColumnBar, LinearLayout.LayoutParams(-1, dp(PHONE_COLUMN_BAR_HEIGHT)))
 
         horizontalScroll = ColumnScrollView(this).apply {
             isFillViewport = false
@@ -366,7 +393,7 @@ class MainActivity : Activity() {
             minHeight = dp(24)
             contentDescription = "Browser profile"
         }
-        header.addView(profileBadge, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(3) })
+        profileBadge.visibility = View.GONE
         val menuButton = textButton("⋯", UiRole.NORMAL).apply {
             textSize = 20f
             contentDescription = "Column options"
@@ -377,7 +404,7 @@ class MainActivity : Activity() {
         val frame = FrameLayout(this)
         card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         val width = spec.widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        val column = BrowserColumn(card, label, profileBadge, menuButton, frame, width, spec.profileId)
+        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId)
         columns.add(column)
         menuButton.setOnClickListener { showColumnMenu(column) }
         label.setOnClickListener { activateColumn(column) }
@@ -417,6 +444,7 @@ class MainActivity : Activity() {
                 if (event.action == android.view.MotionEvent.ACTION_DOWN) activateColumn(column)
                 false
             }
+            setOnScrollChangeListener { _, _, scrollY, _, _ -> handleWebViewScroll(column, scrollY) }
         }
     }
 
@@ -430,6 +458,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAppMenu() {
+        revealNavigationForInteraction()
         val popup = newPopup(appMenuButton)
         popup.menu.add(Menu.NONE, MENU_ADD_COLUMN, 0, "Add column")
         popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 1, "New workspace")
@@ -475,12 +504,13 @@ class MainActivity : Activity() {
     }
 
     private fun showColumnMenu(column: BrowserColumn) {
+        revealNavigationForInteraction()
         val popup = newPopup(column.menuButton)
         popup.menu.add(Menu.NONE, MENU_OPEN_URL, 0, "Open website…")
         popup.menu.add(Menu.NONE, MENU_BACK, 1, "Back").isEnabled = column.webView?.canGoBack() == true
         popup.menu.add(Menu.NONE, MENU_FORWARD, 2, "Forward").isEnabled = column.webView?.canGoForward() == true
         popup.menu.add(Menu.NONE, MENU_RELOAD, 3, "Reload")
-        popup.menu.add(Menu.NONE, MENU_PROFILE, 4, "Browser profile")
+        popup.menu.add(Menu.NONE, MENU_PROFILE, 4, "Profile: ${profileName(column.profileId)}")
         if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 5, "Column width…")
         popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 6, "Close column").isEnabled = columns.size > 1
         popup.setOnMenuItemClickListener { item ->
@@ -499,6 +529,7 @@ class MainActivity : Activity() {
     }
 
     private fun showColumnPicker() {
+        revealNavigationForInteraction()
         val popup = newPopup(phoneColumnButton)
         columns.forEachIndexed { index, column ->
             popup.menu.add(Menu.NONE, COLUMN_MENU_BASE + index, index, "Column ${index + 1}${profileSuffix(column.profileId)}")
@@ -717,6 +748,9 @@ class MainActivity : Activity() {
         val index = columns.indexOf(column)
         if (index < 0) return
         activeColumnIndex = index
+        column.webView?.scrollY?.let { column.lastScrollY = it }
+        scrollDistancePx = 0
+        scrollDirection = 0
         updateLabels()
     }
 
@@ -724,21 +758,134 @@ class MainActivity : Activity() {
         if (!::root.isInitialized || columns.isEmpty()) return
         val availableWidthDp = ((root.width - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val phoneWidth = availableWidthDp < TABLET_WIDTH_DP
-        phoneColumnBar.visibility = if (phoneWidth) View.VISIBLE else View.GONE
+        if (!phoneWidth) setPhoneNavigationVisible(true, immediate = true)
+        brandWordmark.visibility = if (phoneWidth) View.GONE else View.VISIBLE
+        brandContainer.layoutParams = (brandContainer.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (phoneWidth) dp(30) else ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        phoneColumnBar.visibility = if (phoneWidth && phoneNavigationVisible) View.VISIBLE else View.GONE
         if (topBar.width > 0) {
             val params = workspaceButton.layoutParams as LinearLayout.LayoutParams
-            params.width = (topBar.width - dp(112) - dp(56) - dp(28)).coerceIn(dp(72), dp(190))
+            val available = topBar.width - topBar.paddingLeft - topBar.paddingRight - brandContainer.measuredWidth - dp(56)
+            val desired = (workspaceButton.paint.measureText(workspaceButton.text.toString()) / resources.displayMetrics.density).toInt() + dp(24)
+            params.width = minOf(desired.coerceAtLeast(dp(96)), available.coerceAtLeast(dp(72)), dp(if (phoneWidth) 160 else 190))
             params.weight = 0f
             workspaceButton.layoutParams = params
         }
         columns.forEach { column ->
+            column.header.visibility = if (phoneWidth) View.GONE else View.VISIBLE
             val width = if (phoneWidth) availableWidthDp else column.preferredWidthDp
             val params = column.card.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(dp(width), -1)
             params.width = dp(width)
+            params.marginEnd = if (phoneWidth) 0 else dp(TABLET_COLUMN_GUTTER_DP)
             column.card.layoutParams = params
         }
         updateLabels()
         if (scrollToActive) scrollToColumn(columns[activeColumnIndex.coerceIn(0, columns.lastIndex)], smooth = false)
+    }
+
+    private fun handleWebViewScroll(column: BrowserColumn, scrollY: Int) {
+        val index = columns.indexOf(column)
+        if (index != activeColumnIndex || isTabletWidth()) {
+            column.lastScrollY = scrollY
+            return
+        }
+
+        val now = SystemClock.uptimeMillis()
+        if (now < suppressScrollUntil) {
+            column.lastScrollY = scrollY
+            return
+        }
+
+        val delta = scrollY - column.lastScrollY
+        column.lastScrollY = scrollY
+        if (kotlin.math.abs(delta) < dp(2)) return
+
+        val direction = if (delta > 0) 1 else -1
+        if (direction != scrollDirection) {
+            scrollDirection = direction
+            scrollDistancePx = 0
+        }
+        scrollDistancePx += kotlin.math.abs(delta)
+
+        if (direction > 0 && phoneNavigationVisible && column.webView?.canScrollVertically(1) == true &&
+            scrollDistancePx >= dp(PHONE_HIDE_THRESHOLD_DP)) {
+            setPhoneNavigationVisible(false)
+        } else if (direction < 0 && !phoneNavigationVisible && scrollDistancePx >= dp(PHONE_SHOW_THRESHOLD_DP)) {
+            setPhoneNavigationVisible(true)
+        }
+    }
+
+    private fun revealNavigationForInteraction() {
+        if (!isTabletWidth()) setPhoneNavigationVisible(true)
+    }
+
+    private fun setPhoneNavigationVisible(visible: Boolean, immediate: Boolean = false) {
+        if (!::topBar.isInitialized || !::phoneColumnBar.isInitialized) return
+        phoneNavigationAnimator?.cancel()
+        phoneNavigationAnimator = null
+        val fullTopHeight = dp(APP_BAR_HEIGHT)
+        val fullColumnHeight = dp(PHONE_COLUMN_BAR_HEIGHT)
+        val currentHeight = (topBar.layoutParams.height.coerceAtLeast(0) +
+            phoneColumnBar.layoutParams.height.coerceAtLeast(0))
+        val targetHeight = if (visible) fullTopHeight + fullColumnHeight else 0
+
+        if (!immediate && visible == phoneNavigationVisible && currentHeight == targetHeight) return
+        phoneNavigationVisible = visible
+        scrollDistancePx = 0
+        scrollDirection = 0
+        suppressScrollUntil = SystemClock.uptimeMillis() + PHONE_SCROLL_SETTLE_MS
+
+        if (visible) {
+            topBar.visibility = View.VISIBLE
+            phoneColumnBar.visibility = View.VISIBLE
+        }
+        if (immediate) {
+            setBarHeights(if (visible) fullTopHeight else 0, if (visible) fullColumnHeight else 0)
+            finishNavigationAnimation(visible)
+            return
+        }
+
+        val startTop = if (currentHeight == 0 && visible) 0 else topBar.layoutParams.height.coerceAtLeast(0)
+        val startColumn = if (currentHeight == 0 && visible) 0 else phoneColumnBar.layoutParams.height.coerceAtLeast(0)
+        val endTop = if (visible) fullTopHeight else 0
+        val endColumn = if (visible) fullColumnHeight else 0
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = PHONE_NAV_ANIMATION_MS
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                setBarHeights(
+                    (startTop + (endTop - startTop) * fraction).toInt(),
+                    (startColumn + (endColumn - startColumn) * fraction).toInt(),
+                )
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (phoneNavigationAnimator === animation) finishNavigationAnimation(visible)
+                }
+            })
+        }
+        phoneNavigationAnimator = animator
+        animator.start()
+    }
+
+    private fun setBarHeights(topHeight: Int, columnHeight: Int) {
+        topBar.layoutParams = topBar.layoutParams.apply { height = topHeight }
+        phoneColumnBar.layoutParams = phoneColumnBar.layoutParams.apply { height = columnHeight }
+    }
+
+    private fun finishNavigationAnimation(visible: Boolean) {
+        setBarHeights(if (visible) dp(APP_BAR_HEIGHT) else 0, if (visible) dp(PHONE_COLUMN_BAR_HEIGHT) else 0)
+        topBar.visibility = if (visible) View.VISIBLE else View.GONE
+        phoneColumnBar.visibility = if (visible) View.VISIBLE else View.GONE
+        phoneNavigationAnimator = null
+        columns.getOrNull(activeColumnIndex)?.webView?.let { active ->
+            columns[activeColumnIndex].lastScrollY = active.scrollY
+        }
+        root.requestLayout()
+        root.postDelayed({ columns.getOrNull(activeColumnIndex)?.webView?.let { active ->
+            columns[activeColumnIndex].lastScrollY = active.scrollY
+        } }, PHONE_SCROLL_SETTLE_MS)
     }
 
     private fun renderedWidthDp(column: BrowserColumn): Int {
@@ -751,22 +898,20 @@ class MainActivity : Activity() {
     private fun updateLabels() {
         if (workspaces.none { it.id == activeWorkspaceId }) return
         workspaceButton.text = "${currentWorkspace.name}  ⌄"
-        phoneColumnButton.text = "Column ${activeColumnIndex + 1} of ${columns.size}  ⌄"
+        phoneColumnButton.text = "Column ${activeColumnIndex + 1}  ⌄"
+        phoneColumnPosition.text = "${activeColumnIndex + 1}/${columns.size}"
+        phoneColumnPosition.setTextColor(palette.muted)
+        phoneColumnButton.contentDescription = "Column ${activeColumnIndex + 1} of ${columns.size}, choose column"
+        columns.getOrNull(activeColumnIndex)?.webView?.scrollY?.let { columns[activeColumnIndex].lastScrollY = it }
         columns.forEachIndexed { index, column -> updateColumnHeader(column, index) }
     }
 
     private fun updateColumnHeader(column: BrowserColumn, index: Int = columns.indexOf(column)) {
-        val name = profileName(column.profileId)
         column.title.text = "Column ${index + 1}"
-        column.profileBadge.text = name.take(1).uppercase()
-        column.profileBadge.contentDescription = "$name profile"
-        column.profileBadge.background = rounded(if (column.profileId == DEFAULT_PROFILE) palette.line else palette.accentWash, dp(20))
-        column.profileBadge.setTextColor(if (column.profileId == DEFAULT_PROFILE) palette.muted else palette.accentStrong)
         column.card.setBackgroundColor(palette.surface)
         column.title.setTextColor(if (index == activeColumnIndex) palette.text else palette.muted)
         column.menuButton.setTextColor(palette.muted)
-        column.menuButton.background = rounded(Color.TRANSPARENT, dp(7), palette.line)
-        column.webView?.setBackgroundColor(palette.surface)
+        column.menuButton.background = null
         columnContainer.invalidate()
     }
 
@@ -779,6 +924,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyTheme() {
+        val wasDark = palette.dark
         palette = when (themeChoice) {
             THEME_LIGHT -> Palette.light()
             THEME_DARK -> Palette.dark()
@@ -795,21 +941,24 @@ class MainActivity : Activity() {
         if (!::root.isInitialized) return
         root.setBackgroundColor(palette.bar)
         brandMark.background = rounded(palette.accentStrong, dp(6))
+        brandWordmark.setTextColor(palette.text)
         topBar.setBackgroundColor(palette.bar)
         workspaceButton.setTextColor(palette.text)
-        workspaceButton.background = rounded(palette.surface, dp(7), palette.line)
+        workspaceButton.background = null
         appMenuButton.setTextColor(palette.muted)
-        appMenuButton.background = rounded(Color.TRANSPARENT, dp(7), palette.line)
+        appMenuButton.background = null
         phoneColumnBar.setBackgroundColor(palette.bar)
         for (index in 0 until phoneColumnBar.childCount) {
             val button = phoneColumnBar.getChildAt(index) as? TextView ?: continue
-            val selected = button === phoneColumnButton
-            button.setTextColor(if (selected) palette.text else palette.muted)
-            button.background = rounded(if (selected) palette.selected else Color.TRANSPARENT, dp(7), palette.line)
+            button.setTextColor(if (button === phoneColumnButton) palette.text else palette.muted)
+            button.background = null
         }
+        phoneColumnPosition.setTextColor(palette.muted)
         horizontalScroll.setBackgroundColor(palette.canvas)
-        columns.forEach { updateColumnHeader(it) }
-        root.requestApplyInsets()
+        columns.forEach {
+            updateColumnHeader(it)
+            if (palette.dark != wasDark) it.webView?.postInvalidateOnAnimation()
+        }
     }
 
     private fun setThemeChoice(choice: String) {
@@ -818,8 +967,9 @@ class MainActivity : Activity() {
         applyTheme()
     }
 
-    private fun newPopup(anchor: View): PopupMenu = PopupMenu(themeContext(), anchor).apply {
-        setOnDismissListener { saveWorkspace() }
+    private fun newPopup(anchor: View): PopupMenu {
+        revealNavigationForInteraction()
+        return PopupMenu(themeContext(), anchor).apply { setOnDismissListener { saveWorkspace() } }
     }
 
     private fun themeContext(): Context = android.view.ContextThemeWrapper(
@@ -827,12 +977,15 @@ class MainActivity : Activity() {
         if (palette.dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light,
     ).apply { theme.applyStyle(if (palette.dark) R.style.PolydeckAccentDark else R.style.PolydeckAccentLight, true) }
 
-    private fun dialogBuilder(): AlertDialog.Builder = AlertDialog.Builder(
-        android.view.ContextThemeWrapper(
-            this,
-            if (palette.dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert,
-        ).apply { theme.applyStyle(if (palette.dark) R.style.PolydeckAccentDark else R.style.PolydeckAccentLight, true) }
-    )
+    private fun dialogBuilder(): AlertDialog.Builder {
+        revealNavigationForInteraction()
+        return AlertDialog.Builder(
+            android.view.ContextThemeWrapper(
+                this,
+                if (palette.dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert,
+            ).apply { theme.applyStyle(if (palette.dark) R.style.PolydeckAccentDark else R.style.PolydeckAccentLight, true) }
+        )
+    }
 
     private fun textButton(label: String, role: UiRole): TextView = TextView(this).apply {
         text = label
@@ -841,7 +994,7 @@ class MainActivity : Activity() {
         minWidth = dp(44)
         textSize = 13f
         setTextColor(if (role == UiRole.SELECTED) palette.text else palette.muted)
-        background = rounded(if (role == UiRole.SELECTED) palette.selected else Color.TRANSPARENT, dp(7), palette.line)
+        background = null
         isClickable = true
         isFocusable = true
         setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -909,6 +1062,7 @@ class MainActivity : Activity() {
     private enum class UiRole { NORMAL, SELECTED }
     private data class BrowserColumn(
         val card: LinearLayout,
+        val header: LinearLayout,
         val title: TextView,
         val profileBadge: TextView,
         val menuButton: TextView,
@@ -916,6 +1070,7 @@ class MainActivity : Activity() {
         var preferredWidthDp: Int,
         var profileId: String,
         var webView: WebView? = null,
+        var lastScrollY: Int = 0,
     )
 
     companion object {
@@ -935,7 +1090,14 @@ class MainActivity : Activity() {
         private const val MIN_WIDTH_DP = 280
         private const val MAX_WIDTH_DP = 640
         private const val TABLET_WIDTH_DP = 600
-        private const val COLUMN_HEADER_HEIGHT = 38
+        private const val COLUMN_HEADER_HEIGHT = 44
+        private const val TABLET_COLUMN_GUTTER_DP = 1
+        private const val APP_BAR_HEIGHT = 48
+        private const val PHONE_COLUMN_BAR_HEIGHT = 48
+        private const val PHONE_HIDE_THRESHOLD_DP = 30
+        private const val PHONE_SHOW_THRESHOLD_DP = 22
+        private const val PHONE_NAV_ANIMATION_MS = 140L
+        private const val PHONE_SCROLL_SETTLE_MS = 420L
         private const val MAX_PROFILE_NAME_LENGTH = 32
         private const val MAX_COLUMNS = 8
         private const val THEME_SYSTEM = "system"
