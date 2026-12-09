@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Polydeck+ Technical Spike",
-  "version": "0.1.0",
-  "identifier": "local.polydeck.plus.spike",
+  "productName": "Polydeck+",
+  "version": "0.1.0-rc.1",
+  "identifier": "in.tenz.polydeckplus",
   "build": {
     "frontendDist": "web"
   },
@@ -15,6 +15,29 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": ["nsis"],
+    "category": "Productivity",
+    "publisher": "Tenzin Trepp",
+    "shortDescription": "Your web. In parallel.",
+    "longDescription": "A local-first, reading-first multi-column workspace browser for Windows.",
+    "license": "Apache-2.0",
+    "licenseFile": "LICENSE",
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "resources/filter_lists/NOTICE.md": "licenses/filter-lists-NOTICE.md",
+      "resources/licenses/MPL-2.0.txt": "licenses/MPL-2.0.txt"
+    },
+    "useLocalToolsDir": true,
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

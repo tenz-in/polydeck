@@ -1,6 +1,6 @@
 # Proposed Windows Release Acceptance Criteria
 
-**Status:** Proposed for Phase E owner review; not yet approved  
+**Status:** Owner-approved baseline; thresholds and required evidence remain unchanged. Not all gates have passed.
 **Applies to:** Windows desktop release candidates after Phase F  
 **Principle:** Full Technical GO and Product GO are independent mandatory gates. A conditional PoC closure does not pass or waive either gate.
 
@@ -17,9 +17,11 @@
 | T-07 | Security boundary remains intact | External-origin negative tests for privileged shell actions, privileged-origin navigation, local resources, popups, permissions and cross-profile storage; no remote-accessible privileged capability | Core shell-only tests PASS; remaining release/runtime cases stay pending. |
 | T-08 | Workspace configuration is compatible and recoverable | Versioned JSON round-trip, migration, invalid values, corrupt config preservation, atomic writes, repeated workspace switching, restart restoration | Automated serialization/validation tests pass; final release migration matrix remains pending. |
 | T-09 | Long-running stability | Previously approved two-hour fixture soak retained; repeat release-candidate soak and confirm memory trend, responsiveness, no deadlocks, graceful shutdown | Prior fixture result accepted for its tested build; release-candidate check pending. |
-| T-10 | Current dependency and license review | Locked direct/transitive graph and advisory audit against current database; resolved warnings documented; Apache-2.0 notices included | Prior scan had zero vulnerability findings and one unmaintained `chrono` warning; refresh at release. |
+| T-10 | Current dependency and license review | Locked direct/transitive graph and advisory audit against current database; resolved warnings documented; Apache-2.0 notices included | **PENDING:** F7.2 scanned 446 locked crate dependencies with the cached RustSec database dated 2026-12-05: no vulnerability advisory, one unmaintained `chrono` warning (RUSTSEC-2026-0543). Network DNS and the read-only Cargo cache lock prevented a fresh database/index update. License notice packaging was prepared; clean-host installer validation remains pending. |
 
 No threshold, metric, workload, sample count, or cleanup observation bound changes without explicit owner-approved change control. Exploratory, invalid, source-only, or missing evidence is not a PASS.
+
+F7.2 has not relaxed or removed any acceptance criterion. Its current evidence and limitations are consolidated in the [F7.2 Windows RC report](evidence/f7/F7_2_WINDOWS_RELEASE_CANDIDATE.md).
 
 ## Product GO
 

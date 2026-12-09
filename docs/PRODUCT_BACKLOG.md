@@ -1,6 +1,6 @@
 # Polydeck+ Prioritized Product Backlog
 
-**Status:** Owner-approved Phase F order; Feed Rewind added as F6 future exploration
+**Status:** Owner-approved Phase F order; F7.2 Windows release candidate prepared for owner review
 **Principles:** Desktop-first, reading-first, local-first, minimal dependencies, native website rendering, no unnecessary recreation of social features.
 
 | Priority | Item | Phase/package | Status | Completion signal |
@@ -16,10 +16,10 @@
 | P2 | Persistent Reading Position — GitHub Issue #2 | F3 | Backlog; not implemented | Per-column reading position behaves reliably across navigation, restart and workspace switch without violating security/site boundaries. |
 | P3 | More than four columns and horizontal workspace overflow | F4 | Owner functional review positive; technical gates pending; production cap remains four | Runtime geometry/state, DPI, resize, persistence, bounded lifecycle, resource gates and safe horizontal input meet acceptance before raising the cap. |
 | P3.1 | Alt+mouse-wheel horizontal workspace navigation | F4 / F7.1 feasibility review | Deferred as a desirable enhancement; no supported per-WebView host-input option is exposed by pinned Tauri/Wry | Reassess only if a supported native route is available and preserves normal vertical scrolling, pointer capture, resize interaction and accessibility. Do not add global hooks, private HWND traversal, framework patches or website scripts. This deferral does not waive F4 technical acceptance. Ctrl+wheel remains browser zoom. |
-| P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | F5.1 feasibility spike complete; CONDITIONAL GO recommendation; no production integration | Owner reviews F5.2 design, then validate shipped list provenance/licensing, integrity, compatibility, recovery, resource use and lifecycle before any production integration. |
-| P5 | Feed Rewind: explicit per-column bounded downward-scroll action with four intensities | F6 | Owner-approved future exploration; implementation not authorized | Separate technical/provider review; cancelable bounded action; no post identity/extraction, stored read state, or exact historic-position promise. |
-| P6 | Installer/portable packaging, metadata and update strategy | F7.2 | Not started | Owner selects packaging after clean-install/upgrade/rollback tests and release gates pass. |
-| P7 | Full Windows release acceptance and independent GO decisions | F7.2 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. |
+| P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | Owner functional acceptance recorded; technical, security, performance and lifecycle gates remain open for F7 | Preserve default-off settings, exceptions, manual/optional automatic list updates, last-known-good and bundled fallback. Complete F7 release checks without claiming universal effectiveness. |
+| P5 | Feed Rewind: explicit per-column bounded downward-scroll action with four intensities | F6 | Integrated on review builds; synthetic evidence and some owner observations recorded; remaining runtime lifecycle/site checks open | Preserve one-column explicit bounded scrolling, native Cancel and no content extraction/history; complete F7 checks and owner review. |
+| P6 | Installer/portable packaging, metadata and update strategy | F7.2 | Unsigned direct EXE and license-notice archive prepared; per-user NSIS configuration is ready but installer not built | Owner reviews the executable/archive. Validate data-preserving install/upgrade/rollback/uninstall on a clean supported host before release; decide update channel separately. |
+| P7 | Full Windows release acceptance and independent GO decisions | F7.2 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. No missed or pending threshold is waived by RC preparation. |
 
 ## Core product acceptance still required
 
@@ -31,7 +31,7 @@
 
 ## Deferred / not in current backlog scope
 
-- RSS/Atom: secondary and disabled until owner reprioritization; no implementation work is scheduled by this package.
+- RSS/Atom: secondary, unavailable in ordinary use, and deferred; no implementation work is scheduled by this package.
 - Android: subsequent development phase after Windows completion and stabilization.
 - Chromium browser extension: optional long-term exploration only.
 - Standalone webapp: no planned development.

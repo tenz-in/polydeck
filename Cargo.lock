@@ -2530,7 +2530,7 @@ dependencies = [
 
 [[package]]
 name = "polydeck-plus"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "adblock",
  "polydeck-d5-1-spike",

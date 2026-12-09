@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete, combined owner review pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.2 direct-run RC prepared for owner review, installer and release gates pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -215,7 +215,7 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Use isolated synthetic roots for capacity validation. Keep release thresholds and owner/product criteria unchanged.
 - Perform a bounded visual/interaction coherence review without redesigning the existing menus, dialogs, themes or controls.
 
-See the [F7.1 Windows refinements report](evidence/f7/F7_1_WINDOWS_REFINEMENTS.md) for the current decision and evidence. The exploratory eight-view idle sample and automated regression suites are complete. The four-view shutdown trace remains inconclusive; owner review is still required to close this package. F7.2 has not started.
+See the [F7.1 Windows refinements report](evidence/f7/F7_1_WINDOWS_REFINEMENTS.md) for its decision and evidence. The exploratory eight-view idle sample and automated regression suites are complete. The four-view shutdown trace remains inconclusive; owner review is still required to close that package. F7.2 packaging work has begun, but it does not waive F7.1 or release acceptance.
 
 ### F7.2 — Windows distribution and release readiness
 
@@ -232,6 +232,8 @@ See the [F7.1 Windows refinements report](evidence/f7/F7_1_WINDOWS_REFINEMENTS.m
 - Installer and portable option are compared and the owner selects the supported format(s).
 - New install, upgrade, rollback and uninstall are validated without deleting or overwriting browser profiles or user workspace data unexpectedly.
 - All [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md) pass. Full Technical GO and Product GO are evaluated separately and both must pass before production release.
+
+**F7.2 current state:** An unsigned `0.1.0-rc.1` direct executable and license-notice archive are prepared for disposable owner review. NSIS is configured for per-user installation with the WebView2 bootstrapper, but the installer could not be built because the Tauri CLI was unavailable and the execution environment could not resolve crates.io. No public release or tag was created. The original startup target remains unmet and all open Technical/Product gates are retained. See the [F7.2 RC report](evidence/f7/F7_2_WINDOWS_RELEASE_CANDIDATE.md) and [acceptance ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
 
 ## Deferred and out-of-scope work
 
