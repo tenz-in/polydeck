@@ -12,14 +12,11 @@ use url::Url;
 
 pub const CONFIG_VERSION: u32 = 5;
 pub const MAX_WORKSPACES: usize = 32;
-pub const MAX_COLUMNS: usize = 4;
-pub const REVIEW_MAX_COLUMNS: usize = 8;
-pub const fn column_limit(review_mode: bool) -> usize {
-    if review_mode {
-        REVIEW_MAX_COLUMNS
-    } else {
-        MAX_COLUMNS
-    }
+pub const MAX_COLUMNS: usize = 8;
+/// Kept as a source-compatible name for review tools; the product and review cap share one limit.
+pub const DEFAULT_COLUMNS: usize = 4;
+pub const fn column_limit(_review_mode: bool) -> usize {
+    MAX_COLUMNS
 }
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -121,7 +118,6 @@ impl Config {
     }
 
     /// Validate a configuration against an explicitly selected runtime cap.
-    /// Ordinary product callers keep using `validate` and remain capped at four.
     pub fn validate_with_column_limit(&self, column_limit: usize) -> Result<(), String> {
         if self.format_version != CONFIG_VERSION {
             return Err("Unsupported workspace configuration version.".into());
@@ -513,7 +509,7 @@ mod tests {
         assert!(config.validate().is_err());
     }
     #[test]
-    fn review_limit_persists_eight_columns_without_raising_product_limit() {
+    fn ordinary_configuration_validates_and_round_trips_eight_columns() {
         let mut config = sample();
         let base = config.workspaces[0].columns[0].clone();
         config.workspaces[0].columns = (0..8)
@@ -525,16 +521,24 @@ mod tests {
             })
             .collect();
         config.workspaces[0].selected_id = "col-1".into();
-        assert!(config.validate().is_err());
-        assert!(config.validate_with_column_limit(8).is_ok());
+        assert!(config.validate().is_ok());
+        assert!(config.validate_with_column_limit(MAX_COLUMNS).is_ok());
 
         let path = std::env::temp_dir().join(format!(
-            "polydeck-review-config-{}/workspaces.json",
+            "polydeck-eight-column-config-{}/workspaces.json",
             std::process::id()
         ));
-        save_with_column_limit(&path, &config, 8).unwrap();
-        assert_eq!(load_with_column_limit(&path, 8).unwrap(), config);
-        assert!(load(&path).is_err());
+        save(&path, &config).unwrap();
+        assert_eq!(load(&path).unwrap(), config);
+
+        let overflow_column = SavedColumn {
+            id: "col-9".into(),
+            title: "Over limit".into(),
+            width: 0.1,
+            ..base
+        };
+        config.workspaces[0].columns.push(overflow_column);
+        assert!(config.validate().is_err());
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
     #[test]

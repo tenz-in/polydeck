@@ -453,7 +453,7 @@ fn record_review_horizontal_trace(
         )
         || record.shell_headers.len() > 3
         || record.shell_headers.iter().any(|header| {
-            header.index >= 8
+            header.index >= workspace::MAX_COLUMNS
                 || !header.x.is_finite()
                 || !header.width.is_finite()
                 || header.x.abs() > 1_000_000.0
@@ -660,8 +660,13 @@ fn review_initial_column_count(args: &[String]) -> Result<usize, String> {
     value
         .parse::<usize>()
         .ok()
-        .filter(|count| (1..=workspace::REVIEW_MAX_COLUMNS).contains(count))
-        .ok_or_else(|| "F7 review column count must be between 1 and 8.".to_owned())
+        .filter(|count| (1..=workspace::MAX_COLUMNS).contains(count))
+        .ok_or_else(|| {
+            format!(
+                "F7 review column count must be between 1 and {}.",
+                workspace::MAX_COLUMNS
+            )
+        })
 }
 
 fn is_external_profile_probe_binary() -> bool {
@@ -2096,16 +2101,7 @@ fn open_workspace_menu(
     {
         return Err("Invalid workspace menu anchor.".into());
     }
-    let (
-        can_restore,
-        has_columns,
-        can_add,
-        count,
-        limit,
-        review_mode,
-        workspaces,
-        active_workspace_id,
-    ) = {
+    let (can_restore, has_columns, can_add, count, limit, workspaces, active_workspace_id) = {
         let state = state.lock().map_err(|_| "Layout state unavailable.")?;
         (
             !state.closed_columns.is_empty(),
@@ -2113,7 +2109,6 @@ fn open_workspace_menu(
             can_add_columns(&state),
             state.columns.len(),
             column_limit(&state),
-            state.review_mode,
             state.workspaces.clone(),
             state.active_workspace_id.clone(),
         )
@@ -2128,13 +2123,7 @@ fn open_workspace_menu(
         )
     };
     let manage = item("manage", "Manage workspaces…", true).map_err(|error| error.to_string())?;
-    let add_label = if review_mode {
-        if can_add {
-            format!("Add a column… ({count}/{limit})")
-        } else {
-            format!("Review capacity reached ({count}/{limit})")
-        }
-    } else if can_add {
+    let add_label = if can_add {
         "Add a column…".to_owned()
     } else {
         format!("Column limit reached ({count}/{limit})")
@@ -3905,8 +3894,8 @@ fn main() {
         args.windows(2)
             .find(|pair| pair[0] == "--phase-c-native-views")
             .and_then(|pair| pair[1].parse::<usize>().ok())
-            .filter(|count| matches!(count, 1 | 2 | 4))
-            .unwrap_or(workspace::MAX_COLUMNS)
+            .filter(|count| (1..=workspace::MAX_COLUMNS).contains(count))
+            .unwrap_or(workspace::DEFAULT_COLUMNS)
     };
     let window_width = args
         .windows(2)
@@ -4715,50 +4704,52 @@ mod tests {
     }
 
     #[test]
-    fn eight_column_review_scrolls_from_first_column_to_last_without_selecting() {
-        let mut state = geometry_fixture(8, 1200.0, 1.5);
-        state.review_mode = true;
-        let stable_view_labels = state
-            .columns
-            .iter()
-            .map(|column| column.view_label.clone())
-            .collect::<Vec<_>>();
-        let selected = state.selected_id.clone();
-
-        let (first_geometry, first_viewport) = calculate_geometry(&state);
-        assert_eq!(first_geometry.first().unwrap().x, 0.0);
-        assert!(first_geometry.last().unwrap().x > first_viewport.viewport_width);
-
-        set_viewport_offset(&mut state, first_viewport.max_offset * 0.5);
-        let (middle_geometry, middle_viewport) = calculate_geometry(&state);
-        assert!(middle_viewport.offset > 0.0);
-        assert!(
-            middle_geometry.iter().any(|item| {
-                item.x < middle_viewport.viewport_width && item.x + item.width > 0.0
-            })
-        );
-
-        set_viewport_offset(&mut state, first_viewport.max_offset);
-        let (last_geometry, last_viewport) = calculate_geometry(&state);
-        assert!((last_viewport.offset - last_viewport.max_offset).abs() < 1.0);
-        let last = last_geometry.last().unwrap();
-        assert!(last.x >= -1.0);
-        assert!((last.x + last.width - last_viewport.viewport_width).abs() < 1.0);
-        assert_eq!(state.selected_id, selected);
-        assert_eq!(
-            stable_view_labels,
-            state
+    fn eight_column_workspace_scrolls_from_first_column_to_last_without_selecting() {
+        for review_mode in [false, true] {
+            let mut state = geometry_fixture(8, 1200.0, 1.5);
+            state.review_mode = review_mode;
+            let stable_view_labels = state
                 .columns
                 .iter()
-                .map(|c| c.view_label.clone())
-                .collect::<Vec<_>>()
-        );
+                .map(|column| column.view_label.clone())
+                .collect::<Vec<_>>();
+            let selected = state.selected_id.clone();
+
+            let (first_geometry, first_viewport) = calculate_geometry(&state);
+            assert_eq!(first_geometry.first().unwrap().x, 0.0);
+            assert!(first_geometry.last().unwrap().x > first_viewport.viewport_width);
+
+            set_viewport_offset(&mut state, first_viewport.max_offset * 0.5);
+            let (middle_geometry, middle_viewport) = calculate_geometry(&state);
+            assert!(middle_viewport.offset > 0.0);
+            assert!(middle_geometry.iter().any(|item| {
+                item.x < middle_viewport.viewport_width && item.x + item.width > 0.0
+            }));
+
+            set_viewport_offset(&mut state, first_viewport.max_offset);
+            let (last_geometry, last_viewport) = calculate_geometry(&state);
+            assert!((last_viewport.offset - last_viewport.max_offset).abs() < 1.0);
+            let last = last_geometry.last().unwrap();
+            assert!(last.x >= -1.0);
+            assert!((last.x + last.width - last_viewport.viewport_width).abs() < 1.0);
+            assert_eq!(state.selected_id, selected);
+            assert_eq!(
+                stable_view_labels,
+                state
+                    .columns
+                    .iter()
+                    .map(|c| c.view_label.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]
-    fn ordinary_column_capacity_remains_four_and_add_is_allowed_below_limit() {
-        let state = geometry_fixture(3, 1200.0, 1.0);
+    fn ordinary_column_capacity_is_eight_and_add_is_allowed_below_limit() {
+        let state = geometry_fixture(7, 1200.0, 1.0);
         assert_eq!(column_limit(&state), workspace::MAX_COLUMNS);
+        assert_eq!(column_limit_for_mode(false), 8);
+        assert_eq!(column_limit_for_mode(true), 8);
         assert!(can_add_columns(&state));
         let full = geometry_fixture(workspace::MAX_COLUMNS, 1200.0, 1.0);
         assert!(!can_add_columns(&full));

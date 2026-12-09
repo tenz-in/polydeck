@@ -53,7 +53,73 @@ const TIMER: usize = 7;
 const TIMER_MS: u32 = 30;
 const OPERATION_MS: u128 = 40_000;
 const TRANSITION_MS: u128 = 150;
-const SCRIM_ALPHA: u32 = 115;
+const SCRIM_ALPHA: u32 = 166;
+
+#[derive(Clone, Copy, Debug)]
+struct OverlayLayout {
+    ui_scale: f32,
+    icon_x: i32,
+    icon_y: i32,
+    icon_size: i32,
+    label_y: f32,
+    label_height: f32,
+    intensity_y: f32,
+    intensity_height: f32,
+    button: (i32, i32, i32, i32),
+    #[cfg(test)]
+    group_top: i32,
+    #[cfg(test)]
+    group_bottom: i32,
+}
+
+fn overlay_layout(width: i32, height: i32, dpi_scale: f32) -> OverlayLayout {
+    const ICON: f32 = 64.0;
+    const BUTTON_WIDTH: f32 = 160.0;
+    const GROUP_HEIGHT: f32 = 197.0;
+    const HORIZONTAL_MARGIN: f32 = 16.0;
+    const VERTICAL_MARGIN: f32 = 16.0;
+
+    let width = width.max(1);
+    let height = height.max(1);
+    let dpi_scale = dpi_scale.clamp(0.5, 4.0);
+    let logical_width = width as f32 / dpi_scale;
+    let logical_height = height as f32 / dpi_scale;
+    let width_fit = ((logical_width - HORIZONTAL_MARGIN).max(1.0) / BUTTON_WIDTH).min(1.0);
+    let height_fit = ((logical_height - VERTICAL_MARGIN).max(1.0) / GROUP_HEIGHT).min(1.0);
+    let ui_scale = dpi_scale * width_fit.min(height_fit).max(0.01);
+    let group_height = GROUP_HEIGHT * ui_scale;
+    let group_top = ((height as f32 - group_height) / 2.0).max(0.0);
+    let icon_size = (ICON * ui_scale).round().max(1.0) as i32;
+    let icon_y = group_top.round() as i32;
+    let label_y = group_top + (ICON + 16.0) * ui_scale;
+    let intensity_y = group_top + (ICON + 16.0 + 34.0) * ui_scale;
+    let button_y = group_top + 155.0 * ui_scale;
+    let button_width = (BUTTON_WIDTH * ui_scale).round().max(1.0) as i32;
+    let button_height = (42.0 * ui_scale).round().max(1.0) as i32;
+    let button_x = ((width - button_width) / 2).max(0);
+    let button_top = button_y.round().max(0.0) as i32;
+
+    OverlayLayout {
+        ui_scale,
+        icon_x: ((width - icon_size) / 2).max(0),
+        icon_y,
+        icon_size,
+        label_y,
+        label_height: 28.0 * ui_scale,
+        intensity_y,
+        intensity_height: 25.0 * ui_scale,
+        button: (
+            button_x,
+            button_top,
+            button_x + button_width,
+            button_top + button_height,
+        ),
+        #[cfg(test)]
+        group_top: icon_y,
+        #[cfg(test)]
+        group_bottom: (group_top + group_height).round() as i32,
+    }
+}
 
 fn should_begin_fade(active: bool, cancelled: bool, elapsed_ms: u128, fading_out: bool) -> bool {
     active && (cancelled || elapsed_ms >= OPERATION_MS) && !fading_out
@@ -566,16 +632,15 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
             )
         };
     }
-    let icon = (64.0 * state.scale) as i32;
-    let top = (32.0 * state.scale) as i32;
+    let layout = overlay_layout(state.width, state.height, state.scale);
     let _ = unsafe {
         GdipDrawImageRectI(
             graphics,
             state.image.cast::<GpImage>(),
-            (state.width - icon) / 2,
-            top,
-            icon,
-            icon,
+            layout.icon_x,
+            layout.icon_y,
+            layout.icon_size,
+            layout.icon_size,
         )
     };
 
@@ -586,7 +651,7 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
     let _ = unsafe {
         GdipCreateFont(
             family,
-            17.0 * state.scale,
+            17.0 * layout.ui_scale,
             FontStyleRegular,
             UnitPixel,
             &mut font,
@@ -607,12 +672,11 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
         &[69, 120, 116, 114, 101, 109, 101],
     ];
     let intensity_name = intensity[state.intensity as usize];
-    let y1 = top + icon + (16.0 * state.scale) as i32;
     let label_rect = RectF {
-        X: 4.0,
-        Y: y1 as f32,
-        Width: (state.width - 8) as f32,
-        Height: 28.0 * state.scale,
+        X: (4.0 * layout.ui_scale) as f32,
+        Y: layout.label_y,
+        Width: (state.width as f32 - 8.0 * layout.ui_scale).max(1.0),
+        Height: layout.label_height,
     };
     let _ = unsafe {
         GdipDrawString(
@@ -625,12 +689,11 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
             text.cast::<GpBrush>(),
         )
     };
-    let y2 = y1 + (34.0 * state.scale) as i32;
     let intensity_rect = RectF {
-        X: 4.0,
-        Y: y2 as f32,
-        Width: (state.width - 8) as f32,
-        Height: 25.0 * state.scale,
+        X: (4.0 * layout.ui_scale) as f32,
+        Y: layout.intensity_y,
+        Width: (state.width as f32 - 8.0 * layout.ui_scale).max(1.0),
+        Height: layout.intensity_height,
     };
     let _ = unsafe {
         GdipDrawString(
@@ -643,7 +706,7 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
             text.cast::<GpBrush>(),
         )
     };
-    let (left, button_top, right, bottom) = button_rect(state);
+    let (left, button_top, right, bottom) = layout.button;
     let mut button: *mut GpSolidFill = ptr::null_mut();
     let _ = unsafe { GdipCreateSolidFill(0xFF25313F, &mut button) };
     let _ = unsafe {
@@ -661,9 +724,9 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
     ];
     let cancel_rect = RectF {
         X: left as f32,
-        Y: (button_top + 7) as f32,
+        Y: (button_top as f32) + (7.0 * layout.ui_scale),
         Width: (right - left) as f32,
-        Height: (bottom - button_top - 8) as f32,
+        Height: ((bottom - button_top) as f32 - 8.0 * layout.ui_scale).max(1.0),
     };
     let _ = unsafe {
         GdipDrawString(
@@ -718,12 +781,7 @@ unsafe fn render(hwnd: HWND, state: &mut OverlayState, fade: f32) -> Result<(), 
 }
 
 fn button_rect(state: &OverlayState) -> (i32, i32, i32, i32) {
-    let w = (160.0 * state.scale) as i32;
-    let h = (42.0 * state.scale) as i32;
-    let x = (state.width - w) / 2;
-    let y =
-        (32.0 * state.scale + 64.0 * state.scale + 16.0 * state.scale + 55.0 * state.scale) as i32;
-    (x, y, x + w, y + h)
+    overlay_layout(state.width, state.height, state.scale).button
 }
 
 unsafe fn cleanup(state: &mut OverlayState) {
@@ -749,7 +807,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 #[cfg(test)]
 mod tests {
-    use super::should_begin_fade;
+    use super::{SCRIM_ALPHA, overlay_layout, should_begin_fade};
 
     #[test]
     fn expired_operation_starts_one_fade_and_does_not_restart_it() {
@@ -764,5 +822,28 @@ mod tests {
         assert!(!should_begin_fade(true, true, 26, true));
         assert!(!should_begin_fade(false, true, 40_000, false));
         assert!(!should_begin_fade(true, false, 39_999, false));
+    }
+
+    #[test]
+    fn overlay_content_group_is_vertically_centered_at_normal_and_high_dpi() {
+        for (width, height, dpi) in [(520, 700, 1.0), (1040, 1400, 2.0)] {
+            let layout = overlay_layout(width, height, dpi);
+            let center = (layout.group_top + layout.group_bottom) as f32 / 2.0;
+            assert!((center - height as f32 / 2.0).abs() <= 1.0);
+            assert!(layout.button.0 >= 0 && layout.button.2 <= width);
+            assert!(layout.button.1 >= 0 && layout.button.3 <= height);
+            assert_eq!(layout.icon_size, (64.0 * dpi) as i32);
+        }
+    }
+
+    #[test]
+    fn overlay_content_scales_to_fit_small_column_bounds_and_uses_darker_scrim() {
+        let layout = overlay_layout(260, 150, 1.0);
+        assert!(layout.ui_scale < 1.0);
+        assert!(layout.icon_y >= 0);
+        assert!(layout.group_bottom <= 150);
+        assert!(layout.button.0 >= 0 && layout.button.2 <= 260);
+        assert!(layout.button.1 >= 0 && layout.button.3 <= 150);
+        assert_eq!(SCRIM_ALPHA, 166);
     }
 }

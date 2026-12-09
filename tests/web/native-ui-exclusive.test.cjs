@@ -10,6 +10,8 @@ const dialogScript = fs.readFileSync(path.join(root, 'web/app-dialog.js'), 'utf8
 const stylesheet = fs.readFileSync(path.join(root, 'web/style.css'), 'utf8');
 const dialogStylesheet = fs.readFileSync(path.join(root, 'web/app-dialog.css'), 'utf8');
 const buildScript = fs.readFileSync(path.join(root, 'build.rs'), 'utf8');
+const mainRs = fs.readFileSync(path.join(root, 'src/main.rs'), 'utf8');
+const workspaceRs = fs.readFileSync(path.join(root, 'src/workspace.rs'), 'utf8');
 const shellCapability = JSON.parse(fs.readFileSync(path.join(root, 'capabilities/shell.json'), 'utf8'));
 
 test('shell has no expanded legacy forms, panels, or custom column menus', () => {
@@ -68,12 +70,15 @@ test('horizontal commands are registered and permitted only for the local shell'
   assert.ok(shellCapability.permissions.includes('allow-record-review-horizontal-trace'));
 });
 
-test('review capacity comes from the Rust snapshot and allows the same Add Column path', () => {
+test('eight-column capacity comes from the Rust snapshot in product and review modes', () => {
   assert.match(script, /layout\.columnLimit/);
-  assert.match(script, /layout\.reviewMode/);
+  assert.match(script, /`Add column \(\$\{layout\.columns\.length\}\/\$\{layout\.columnLimit\}\)`/);
+  assert.match(mainRs, /column_limit: column_limit\(state\)/);
+  assert.match(workspaceRs, /pub const MAX_COLUMNS: usize = 8;/);
+  assert.match(workspaceRs, /pub const fn column_limit\(_review_mode: bool\) -> usize\s*\{\s*MAX_COLUMNS\s*\}/);
   assert.doesNotMatch(script, /layout\.evaluationMode|fixed synthetic evaluation/);
   assert.match(dialogScript, /layout\.reviewMode[\s\S]*?https:\/\/tauri\.localhost\/site-probe\.html/);
-  assert.doesNotMatch(script, /columns\.length\s*>=\s*4/);
+  assert.doesNotMatch(script, /columns\.length\s*>=\s*[48]/);
 });
 
 test('Add Column keeps Website URL label adjacent to its input', () => {

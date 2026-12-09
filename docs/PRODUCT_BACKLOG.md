@@ -1,6 +1,6 @@
 # Polydeck+ Prioritized Product Backlog
 
-**Status:** Owner-approved Phase F order; F7.2 Windows release candidate prepared for owner review
+**Status:** Owner-approved Phase F order; F7.3 Windows 0.1.0-rc.2 prepared for owner review
 **Principles:** Desktop-first, reading-first, local-first, minimal dependencies, native website rendering, no unnecessary recreation of social features.
 
 | Priority | Item | Phase/package | Status | Completion signal |
@@ -14,12 +14,12 @@
 | P1 | Refined toolbar and column controls, scale/theme/accessibility validation | F2 | Partly implemented; runtime checks pending | Owner accepts consistent blue design across Light/Dark/System and 100%/125% scaling; recovery and keyboard paths work. |
 | P1 | Safe native overlay scrollbar feasibility | F2 | Deferred | Implement only if a documented host-level mechanism is stable, accessible, and does not alter external site content; otherwise retain current behavior. |
 | P2 | Persistent Reading Position — GitHub Issue #2 | F3 | Backlog; not implemented | Per-column reading position behaves reliably across navigation, restart and workspace switch without violating security/site boundaries. |
-| P3 | More than four columns and horizontal workspace overflow | F4 | Owner functional review positive; technical gates pending; production cap remains four | Runtime geometry/state, DPI, resize, persistence, bounded lifecycle, resource gates and safe horizontal input meet acceptance before raising the cap. |
+| P3 | Extended workspace up to eight columns and horizontal workspace overflow | F4 / F7.3 | Owner authorizes eight-column ordinary capacity; RC.2 implementation and isolated validation in review; full technical gates pending | Eight columns add, duplicate, delete, reorder, resize, navigate and restore in normal mode; preserve individual WebView state; complete applicable release resource, lifecycle, persistence and DPI gates. |
 | P3.1 | Alt+mouse-wheel horizontal workspace navigation | F4 / F7.1 feasibility review | Deferred as a desirable enhancement; no supported per-WebView host-input option is exposed by pinned Tauri/Wry | Reassess only if a supported native route is available and preserves normal vertical scrolling, pointer capture, resize interaction and accessibility. Do not add global hooks, private HWND traversal, framework patches or website scripts. This deferral does not waive F4 technical acceptance. Ctrl+wheel remains browser zoom. |
 | P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | Owner functional acceptance recorded; technical, security, performance and lifecycle gates remain open for F7 | Preserve default-off settings, exceptions, manual/optional automatic list updates, last-known-good and bundled fallback. Complete F7 release checks without claiming universal effectiveness. |
 | P5 | Feed Rewind: explicit per-column bounded downward-scroll action with four intensities | F6 | Integrated on review builds; synthetic evidence and some owner observations recorded; remaining runtime lifecycle/site checks open | Preserve one-column explicit bounded scrolling, native Cancel and no content extraction/history; complete F7 checks and owner review. |
-| P6 | Installer/portable packaging, metadata and update strategy | F7.2 | Unsigned direct EXE and license-notice archive prepared; per-user NSIS configuration is ready but installer not built | Owner reviews the executable/archive. Validate data-preserving install/upgrade/rollback/uninstall on a clean supported host before release; decide update channel separately. |
-| P7 | Full Windows release acceptance and independent GO decisions | F7.2 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. No missed or pending threshold is waived by RC preparation. |
+| P6 | Installer/portable packaging, metadata and update strategy | F7.2–F7.3 | RC.2 direct EXE and license-notice archive prepared; per-user NSIS configuration is ready but installer not built | Owner reviews the executable/archive. Validate data-preserving install/upgrade/rollback/uninstall on a clean supported host before release; decide update channel separately. |
+| P7 | Full Windows release acceptance and independent GO decisions | F7.2–F7.3 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. No missed or pending threshold is waived by RC preparation. |
 
 ## Core product acceptance still required
 

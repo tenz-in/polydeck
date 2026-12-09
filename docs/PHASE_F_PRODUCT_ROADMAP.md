@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.2 direct-run RC prepared for owner review, installer and release gates pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.3 `0.1.0-rc.2` direct-run candidate prepared for owner review, installer and release gates pending
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -22,7 +22,7 @@ Do not introduce a backend, database, social platform APIs, scraping, dedicated 
 | 6 | F6 — Feed Rewind (approved future exploration) | Explicit per-column bounded downward browsing aid | Separate technical/provider review and opt-in UX approval; no post harvesting or reading-state tracking |
 | 7 | F7 — Windows distribution and release readiness | Reproducible installer/portable package and release operations | All Windows release acceptance criteria pass; Full Technical GO and Product GO assessed independently |
 
-Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. F4 keeps ordinary capacity at four; eight-view resource, persistence, DPI and lifecycle gates remain pending. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility and the limited F5.2A loopback cases were accepted. F5.2B matcher-only performance passed; broad compatibility, updater runtime, lifecycle, resource and advisory checks remain pending. F5 functional use is owner-accepted for the observed manual updates and Reddit browsing session; its technical, security, performance and lifecycle gates remain mandatory for F7. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; F6.1 now recommends NO-GO for the current Tauri/Wry native input path; the former distribution/release package is renumbered F7.
+Full F1 acceptance remains a prerequisite for release; its original four-second cold-start criterion is unmet and all other outstanding reliability criteria remain mandatory release gates. F2.3 is owner-accepted at the product level, with individually unverified runtime rows still pending. F3 remains deferred with Issue #2 open. By explicit F7.3 owner decision, ordinary capacity is eight with a four-column default; eight-view resource, persistence, DPI and lifecycle gates remain pending and are not waived by the capacity decision. Modifier-wheel navigation is deferred for consideration near the end of Windows development and is not a dependency of F6. F5.1 feasibility and the limited F5.2A loopback cases were accepted. F5.2B matcher-only performance passed; broad compatibility, updater runtime, lifecycle, resource and advisory checks remain pending. F5 functional use is owner-accepted for the observed manual updates and Reddit browsing session; its technical, security, performance and lifecycle gates remain mandatory for F7. Blocking stays off by default. The owner added Feed Rewind as a future F6 exploration; F6.1 now recommends NO-GO for the current Tauri/Wry native input path; the former distribution/release package is renumbered F7.
 
 ## F1 — Product foundation and reliability
 
@@ -138,7 +138,7 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ## F4 — Extended multi-column workspace (F4.2B functional review gate)
 
-**Current status:** F4.2B implementation is ready for review. Rust owns horizontal geometry and the shell controls the horizontal viewport. Four columns remain the production maximum; eight is a controlled evaluation mode requiring disposable roots. Unit tests and release build pass. Native UI visibility, physical scrollbar drag, DPI, persisted restart behavior, document-state retention, settled resource and process-family checks remain pending. See [F4.2B implementation report](evidence/f4/F4_2B_PRODUCTION_IMPLEMENTATION.md), [F4.1 architecture and resource budget](evidence/f4/F4_1_EXTENDED_WORKSPACE_ARCHITECTURE.md), [F4.2A runtime prototype](evidence/f4/F4_2A_RUNTIME_PROTOTYPE.md), and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+**Historical F4 status:** F4.2B implemented four-column ordinary capacity with eight-column isolated evaluation. The owner now approves eight columns for ordinary personal use in F7.3. RC.2 raises the authoritative limit to eight; its integrated runtime review and the existing full-release resource, lifecycle, persistence and DPI gates remain pending. See the [F7.3 refinement report](evidence/f7/F7_3_RC2_OWNER_REFINEMENTS.md) and [F4 ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
 
 ### F4.1 — Architecture and resource budget (review package complete)
 
@@ -151,14 +151,14 @@ F1 acceptance is not complete until startup meets the unchanged target, relevant
 
 ### Work
 
-- Keep the current four-column production limit. Raising it requires settled four/eight resource and CPU comparison, the scoped Edge viewing-arrangement comparison, actual input/resize/DPI verification, persistent layout behavior and bounded shutdown evidence.
+- The F7.3 owner decision sets the ordinary per-workspace hard cap to eight. This product choice does not pass or waive settled resource/CPU comparison, Edge comparison, input/resize/DPI validation, persistent layout behavior or bounded shutdown evidence.
 - Add horizontal workspace overflow and keep the future `Alt` + mouse-wheel interaction pending until a safe, supported host route is demonstrated.
 - Preserve individual relative widths, reordering identity, independent navigation, profile assignment, focus mode, selected-column state and automatic narrow mode.
 - Use a bounded active/inactive WebView lifecycle. Avoid retaining an unbounded number of live WebViews.
 
 ### Exit criteria
 
-- The owner-approved maximum column count passes geometry, focus, input, reorder, resize, narrow-layout and workspace persistence tests. Until then, four remains the production cap.
+- The owner-approved maximum column count is eight. Geometry, focus, input, reorder, resize, narrow-layout and workspace persistence must be validated at that maximum; their pending release status is retained.
 - Resource use remains within thresholds defined by the release criteria at the approved maximum; no extrapolation from four columns alone.
 - Shutdown and profile cleanup remain bounded after switching and closing large workspaces.
 
@@ -211,7 +211,7 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 
 - Review the existing horizontal navigation path and retain the Rust-authoritative offset, scrollbar, and Previous/Next controls.
 - Reassess Alt+wheel against documented native WebView2 and pinned Tauri/Wry input APIs. Do not use global hooks, private Chromium HWND traversal, framework forks, or external-page scripts. If no supported route is available, record it as a desirable deferred enhancement.
-- Keep ordinary capacity at four unless all applicable eight-view geometry, persistence, DPI, lifecycle, CPU, resource and comparative-workload criteria pass.
+- Ordinary capacity is eight by explicit F7.3 owner decision, with a four-column default and a hard cap of eight. This product capacity decision does not waive the outstanding eight-view geometry, persistence, DPI, lifecycle, CPU, resource and comparative-workload release criteria.
 - Use isolated synthetic roots for capacity validation. Keep release thresholds and owner/product criteria unchanged.
 - Perform a bounded visual/interaction coherence review without redesigning the existing menus, dialogs, themes or controls.
 

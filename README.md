@@ -50,7 +50,7 @@ No credentials, cookies or tokens are exported by the application. Local profile
 
 ## Known limitations
 
-- Four columns is the ordinary product limit. Eight-column mode remains an isolated review path pending its technical release gates.
+- Ordinary workspaces support up to eight columns. The owner approved this personal-use capacity for RC.2; eight-view resource, lifecycle, persistence, DPI and full-release checks remain pending and are not represented as passed.
 - The four-second cold-start median target remains unmet by the historical seven-sample result. Active CPU and equivalent Edge comparisons remain pending.
 - Full shutdown/process-family, duplicate-instance runtime, migration, DPI/theme, session persistence, custom-feed and ordinary website-authentication checks remain open in the release ledger.
 - Alt/Ctrl+wheel horizontal navigation is deferred; use the workspace scrollbar or Previous/Next controls.

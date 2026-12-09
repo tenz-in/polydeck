@@ -196,7 +196,7 @@ function render(nextLayout) {
   addColumn.disabled = false;
   addColumn.title = atLimit
     ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})`
-    : layout.reviewMode ? `Add review column (${layout.columns.length}/${layout.columnLimit})` : "Add column";
+    : `Add column (${layout.columns.length}/${layout.columnLimit})`;
   addColumn.setAttribute("aria-disabled", String(atLimit));
   const restoreFocus = document.querySelector("#restore-focus");
   restoreFocus.hidden = !layout.focusedId;

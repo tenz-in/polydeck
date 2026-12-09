@@ -1,6 +1,6 @@
 [package]
 name = "polydeck-plus"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 edition = "2024"
 publish = false
 description = "A local-first, reading-first multi-column workspace browser for Windows."

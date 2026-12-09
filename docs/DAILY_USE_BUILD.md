@@ -22,6 +22,16 @@ Run the ordinary application from the repository root:
 
 Do not pass Phase C/D test-profile or test-config arguments for daily use. A normal launch does not select the disposable fixture workspace or profile roots. This is an unsigned debug executable, not an installer or a production release. It expects Windows 11 and the installed WebView2 runtime. Portable packaging, signing, update handling, and installer behavior remain unvalidated.
 
+## RC.2 owner review build
+
+The unsigned 0.1.0-rc.2 executable is at `target\f7_3_rc2\release\polydeck-plus.exe`. Launch it directly for ordinary use:
+
+```powershell
+& '.\target\f7_3_rc2\release\polydeck-plus.exe'
+```
+
+For a synthetic review only, use `scripts\run_f7_3_rc2_review.ps1`. That script creates fresh disposable roots and local fixture pages; it is separate from the daily-use command.
+
 ## Local data and persistence
 
 - Workspace names, column URLs/titles/order/widths/profile assignments, selected column, and theme are saved to `%LOCALAPPDATA%\PolydeckPlus\config\workspaces.json` using versioned local JSON and atomic replacement.
@@ -35,7 +45,7 @@ Do not pass Phase C/D test-profile or test-config arguments for daily use. A nor
 Use a normal Windows host session with internet access. The previous agent-side DNS/HTTPS probe was denied by the host environment; no network workaround or security-setting change is recommended.
 
 1. Launch the executable with no arguments and verify the existing workspace opens. Do not reset the workspace or profile data.
-2. Create a temporary workspace for the review, keeping each workspace at four columns or fewer.
+2. Create a temporary workspace for the review. Ordinary workspaces now support up to eight columns; use horizontal navigation to reach columns outside the current viewport.
 3. Use **Add column** → **Bluesky** for the main feed. Leave the default Bluesky session selected. Add a list and a custom feed by using their original Bluesky URLs in the editable URL field; keep each column's title distinct.
 4. Add a **Reddit** home column and a subreddit column. Leave the default Reddit session selected for both.
 5. Add a **Website** column with an arbitrary valid HTTP(S) URL. Choose Generic, Bluesky, or Reddit session only when that sharing behavior is intended.

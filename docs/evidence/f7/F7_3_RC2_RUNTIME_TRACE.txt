@@ -1,0 +1,23 @@
+Polydeck+ F7.3 RC.2 — sanitized synthetic runtime trace
+Evidence class: agent Windows runtime; no live websites or personal profiles.
+
+Run A — eight-column ordinary-mode load/restart
+- Executable: 0.1.0-rc.2 release build.
+- Startup flags: --phase-c-native-views 8 plus explicit disposable config/profile/cache/diagnostics roots. No F4 review-mode flag.
+- Bundled fixture views loaded: 8/8; all use the disposable generic profile.
+- Startup diagnostic sample: shell WebView ready at 523 ms; first website WebView initialized at 5,930 ms elapsed (5,407 ms stage duration); all website content ready at 6,672 ms elapsed. This is one fresh-root observation, not the ten-launch cold-start acceptance benchmark.
+- Strong Rewind, column 1: 30 viewport target; 25 calls; 15,160 CSS px moved; end-of-content; 6,004 ms total; not canceled.
+- Normal close: window-close-requested to run-exit was 443 ms. Launcher returned exit code 0. WebView2 process-family cleanup was not measured.
+- Same disposable configuration/profile roots relaunched. Eight columns loaded; the saved horizontal viewport returned at offset 560 with the final column visible; the fixture marker reported persistence across app restart.
+
+Run B — ordinary-mode capacity boundary
+- Fresh disposable root; seven numbered local fixtures loaded.
+- Native Duplicate action created column 8/8. Add showed the limit reached and became disabled.
+- Native Close action removed the disposable duplicate and returned the workspace to seven columns.
+- Add Column dialog opened at 7/8; Cancel/close left the workspace unchanged. No Add form was submitted and no external page was opened.
+- Soft Rewind, column 7: 5 calls; 3,290 CSS px moved; complete; 829 ms total.
+- The window was closed normally; the launcher returned exit code 0.
+
+Process attribution limitation: a read-only CIM query was unavailable to the execution environment. No claim is made that all out-of-process WebView2 children exited within the release deadline.
+
+Privacy: trace excludes user data, external URLs, credentials, cookies, tokens, and personal profile paths. Runtime fixture roots remain under the ignored target directory and are disposable.
