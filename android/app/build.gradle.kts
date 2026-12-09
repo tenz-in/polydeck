@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystore = providers.environmentVariable("POLYDECK_ANDROID_RELEASE_KEYSTORE").orNull
+val releaseStorePassword = providers.environmentVariable("POLYDECK_ANDROID_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyPassword = providers.environmentVariable("POLYDECK_ANDROID_RELEASE_KEY_PASSWORD").orNull
+
 android {
     namespace = "com.polydeck.plus"
     compileSdk = 37
@@ -12,7 +16,26 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0-android"
+        versionName = "0.1.0-rc.1"
+    }
+
+    signingConfigs {
+        if (!releaseKeystore.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+            create("localRelease") {
+                storeFile = file(releaseKeystore)
+                storePassword = releaseStorePassword
+                keyAlias = "polydeck-plus-android-release"
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (!releaseKeystore.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("localRelease")
+            }
+        }
     }
 
     compileOptions {
@@ -64,4 +87,21 @@ kotlin {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.17.1")
+}
+
+val verifyLocalReleaseSigning = tasks.register("verifyLocalReleaseSigning") {
+    doLast {
+        if (releaseKeystore.isNullOrBlank() || releaseStorePassword.isNullOrBlank() || releaseKeyPassword.isNullOrBlank()) {
+            throw GradleException("Release signing is not configured. Run scripts/android/build-android-release.ps1 to use the local project signing identity.")
+        }
+        if (!file(releaseKeystore).isFile) {
+            throw GradleException("The configured local release keystore does not exist.")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        dependsOn(verifyLocalReleaseSigning)
+    }
 }

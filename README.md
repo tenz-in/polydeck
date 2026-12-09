@@ -17,7 +17,7 @@ Originally inspired by deck.blue, Polydeck+ has evolved into a general-purpose w
 - **Minimal navigation:** compact menus and controls, with automatic navigation collapse and reveal while scrolling on Android phones.
 - **Ad & tracker blocking:** optional independent controls, per-column overrides, origin exceptions and EasyList/EasyPrivacy updates.
 - **Feed Rewind:** four levels of bounded, cancellable downward scrolling to help return to older content. It does not track read posts or restore a semantic reading position.
-- **Appearance:** Light, Dark and System themes. Android also supports native website dark themes and optional automatic content darkening; the Windows equivalent is planned for 0.1.2.
+- **Appearance:** Light, Dark and System themes. Android and Windows use native website color schemes and optional Chromium algorithmic content darkening.
 - **Local-first:** no Polydeck+ account, dedicated backend or mandatory cloud service.
 
 Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can be opened directly. Website compatibility and authentication depend on each provider.
@@ -30,7 +30,7 @@ Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can b
 | Layout | Resizable, horizontally navigable columns | Adaptive phone and tablet layouts |
 | Profiles | Persistent WebView2 profiles | AndroidX WebKit profiles on supported providers |
 | Filtering | Rust adblock engine, limited cosmetic filtering | Rust adblock engine via native integration; network filtering |
-| Status | 0.1.1 local build; 0.1.2 planned | Core features implemented and emulator-tested; physical-device release acceptance pending |
+| Status | 0.1.2 local release build | Signed Android 0.1.0-rc.1 prepared; physical-device release acceptance pending |
 
 Both applications live in this repository and can be built independently. No public stable release or GitHub release has been issued as of this documentation update.
 
@@ -40,17 +40,17 @@ Both applications live in this repository and can be built independently. No pub
 
 Requires 64-bit Windows 11 and the [Microsoft Edge WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
-The local 0.1.1 portable build is produced under `target/windows_0_1_1/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
+The local 0.1.2 portable build is produced under `target/windows_0_1_2/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
 
 The package is unsigned. Windows may display a publisher/security warning; follow applicable security policies. An NSIS installer has not yet passed clean-host installation and upgrade validation.
 
-See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md) and [0.1.1 build report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md).
+See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), and [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md).
 
 ### Android
 
-The native Android project lives in `android/`. It has been tested on API 36 phone and tablet emulators, including profile isolation, adaptive layouts, filtering, Feed Rewind and content darkening.
+The native Android project lives in `android/`. A signed `0.1.0-rc.1` ARM64-capable APK is prepared for sideloading and OnePlus 15 / OnePlus Pad 3 testing. Emulator evidence covers profile isolation, adaptive layouts, filtering, Feed Rewind and content darkening; fresh G6 regression and physical-device acceptance remain pending.
 
-A signed ARM64 release APK is planned for sideloading. Physical phone/tablet acceptance and release signing remain pending. No Google Play Store distribution is required or currently planned.
+The release package, checksum, installation notes and owner checklist are under `target/android_0_1_0_rc1/`. The signing identity is stored locally outside the repository for future compatible updates. No Google Play Store distribution is required or currently planned.
 
 ## Development
 
@@ -121,6 +121,8 @@ Filter lists are obtained from official EasyList sources over HTTPS; publisher s
 - [Android workspaces and profiles](docs/evidence/g4/G4_ANDROID_WORKSPACES_PROFILES.md)
 - [Android filtering and Feed Rewind](docs/evidence/g5/G5_ANDROID_ADBLOCK_FEED_REWIND.md)
 - [Android content dark mode](docs/evidence/g5_4/G5_4_ANDROID_CONTENT_DARK_MODE.md)
+- [Android release candidate and G6 verification](docs/evidence/g6/G6_ANDROID_RELEASE_CANDIDATE.md)
+- [Android device test checklist](docs/evidence/g6/PRODUCT_OWNER_DEVICE_TEST_CHECKLIST.md)
 
 ## Project and license
 

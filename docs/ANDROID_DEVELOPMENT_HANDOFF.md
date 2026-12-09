@@ -1,6 +1,6 @@
 # Android Development Handoff
 
-**Status:** G1/G1.1 and the G2 Android foundation are complete. The standalone Kotlin Activity and AndroidX-profiled WebViews are under `android/`; the Windows Tauri application remains separate. See the [G2 implementation and verification report](evidence/g2/G2_ANDROID_FOUNDATION.md).
+**Status:** G1 through G5.4 are complete. G6 has prepared a locally signed Android `0.1.0-rc.1` for OnePlus 15 and OnePlus Pad 3 testing. Fresh G6 emulator regression checks were limited by this shell's emulator acceleration/ADB context; physical device acceptance remains pending. The standalone Kotlin Activity and AndroidX-profiled WebViews are under `android/`; the Windows Tauri application remains separate. See the [G6 RC report](evidence/g6/G6_ANDROID_RELEASE_CANDIDATE.md).
 
 ## Product direction
 
@@ -49,6 +49,14 @@ Keep the personal-use, reading-first, local-first model and sideloadable APK dir
 2. **Complete:** Phone navigation, tablet multi-column display, adjustable widths, WebView retention, URL/back/reload, and app-private workspace persistence.
 3. **Complete:** AndroidX profile creation/selection with runtime feature detection; controlled sharing, isolation and restart persistence verified.
 4. **Complete:** Both AVDs launched the fresh APK; orientation and restart checks passed. Screenshots and remaining coverage are in the G2 report.
-5. **G3 first iteration complete; Product Owner review pending:** Adaptive native UI is implemented over the G2 browser foundation. Review screenshots and verification notes are in [G3 Android adaptive UI](evidence/g3/G3_ANDROID_ADAPTIVE_UI.md). Do not begin G4 until the Product Owner has reviewed this iteration. Sideloading remains the local distribution path; signing and Play Store are separate decisions.
+5. **G3 through G5.4 complete:** accepted adaptive UI, workspace/profile management, filtering, Feed Rewind and content darkening are retained. Prior emulator evidence is linked in their phase reports.
+
+## G6 release candidate
+
+- Candidate APK: `target/android_0_1_0_rc1/PolydeckPlus-0.1.0-rc.1-android-arm64.apk` (includes ARM64 and x86_64 native libraries).
+- Build a later compatible signed APK with `scripts/android/build-android-release.ps1`. This uses the existing current-user DPAPI signing identity; do not delete or regenerate its keystore.
+- Keystore and DPAPI password file are local to `%USERPROFILE%\.android\polydeck-plus-signing\` and are not committed. Securely preserve both for future updates.
+- Install and update guidance and the concise physical-device test checklist are in [G6 evidence](evidence/g6/G6_ANDROID_RELEASE_CANDIDATE.md).
+- No public distribution or stable tag has been created. Do not call G6 physically accepted until both target devices have been tested.
 
 See [G1 Android Architecture & Feasibility](G1_ANDROID_ARCHITECTURE_FEASIBILITY.md) for the experiment evidence and bounded G2 acceptance checks.

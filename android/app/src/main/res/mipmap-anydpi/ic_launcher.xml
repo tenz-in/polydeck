@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path android:fillColor="@color/polydeck_blue" android:pathData="M15,0H49C57.284,0 64,6.716 64,15V49C64,57.284 57.284,64 49,64H15C6.716,64 0,57.284 0,49V15C0,6.716 6.716,0 15,0Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M16,20H20C21.657,20 23,21.343 23,23V51H13V23C13,21.343 14.343,20 16,20ZM30,13H34C35.657,13 37,14.343 37,16V51H27V16C27,14.343 28.343,13 30,13ZM44,25H48C49.657,25 51,26.343 51,28V51H41V28C41,26.343 42.343,25 44,25Z" />
+</vector>

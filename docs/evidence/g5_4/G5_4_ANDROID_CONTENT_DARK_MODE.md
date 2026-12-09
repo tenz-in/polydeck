@@ -47,4 +47,4 @@ All images are emulator screenshots. They may contain normal public-site content
 - The browser engine's algorithm is not a Dark Reader equivalent. Some branded surfaces, embedded media and site-specific colors can remain light or differ from a website's own dark theme. Public-site checks were visual spot checks, not exhaustive compatibility testing.
 - The G5 controls and a Soft Rewind completion were smoke-tested here. The full ad/tracker effectiveness suite and phone scroll-responsive navigation were not repeated for this theme-only change; their existing G5/G3.1 evidence remains applicable because those implementations were not changed.
 
-No blocker remains for G5.4. The Windows equivalent and G6 have not been started; this checkpoint is ready for Product Owner review.
+No blocker remained for G5.4 at its original checkpoint. Windows 0.1.2 and Android G6 were completed later; see the [Windows report](../win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md) and [G6 RC report](../g6/G6_ANDROID_RELEASE_CANDIDATE.md). Physical Android device testing is still pending.
