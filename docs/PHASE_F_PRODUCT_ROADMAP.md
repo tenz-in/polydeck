@@ -1,6 +1,6 @@
 # Phase F — Windows Product Development Roadmap
 
-**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.4 `0.1.0-rc.3` direct-run candidate prepared for owner review, installer and release gates pending
+**Status:** F1 conditionally closed for progression; F2.3 owner-accepted; F6.3 synthetic stabilization complete; F7.5 records owner approval of RC.3 and prepares local `0.1.0` artifacts; technical/product gates remain open
 **Foundation:** Rust, pinned Tauri architecture, native WebView2, bundled static shell, local JSON configuration  
 **Product:** Windows-first, reading-first, local-first
 
@@ -236,6 +236,18 @@ See the [F7.1 Windows refinements report](evidence/f7/F7_1_WINDOWS_REFINEMENTS.m
 - All [Windows release acceptance criteria](WINDOWS_RELEASE_ACCEPTANCE_CRITERIA.md) pass. Full Technical GO and Product GO are evaluated separately and both must pass before production release.
 
 **F7.2 current state:** An unsigned `0.1.0-rc.1` direct executable and license-notice archive are prepared for disposable owner review. NSIS is configured for per-user installation with the WebView2 bootstrapper, but the installer could not be built because the Tauri CLI was unavailable and the execution environment could not resolve crates.io. No public release or tag was created. The original startup target remains unmet and all open Technical/Product gates are retained. See the [F7.2 RC report](evidence/f7/F7_2_WINDOWS_RELEASE_CANDIDATE.md) and [acceptance ledger](evidence/f4/ACCEPTANCE_LEDGER.md).
+
+### F7.5 — Windows final acceptance and release preparation
+
+- The owner explicitly approved RC.3 after successful Windows use. Record functional owner acceptance at the feature-set level; do not turn untested criteria into passes.
+- Freeze Windows features for the initial release. Do not reopen deferred F3 reading position, Alt+wheel, profile deletion, nested Rewind, RSS, or startup optimization.
+- Prepare local version `0.1.0` Windows x64 executable and portable ZIP with SHA-256, release notes and data/backup guidance. Attempt official Tauri CLI and NSIS tooling installation using supported channels.
+- Only validate NSIS install, upgrade and uninstall in an isolated Windows installation environment. If no such environment or installer is available, leave the installer path explicitly pending and retain direct-run ZIP distribution.
+- Preserve the original acceptance criteria and independent Technical GO / Product GO rules. The historical cold-start threshold remains unmet; open security, shutdown, process, performance, dependency and product criteria remain as listed in the ledger.
+- Do not publish a public GitHub release or stable tag without a separate owner authorization.
+- Document Android architecture reuse only; Phase G implementation remains unstarted and emulator-first device validation is planned before any physical-device test.
+
+See [F7.5 Windows final acceptance](evidence/f7/F7_5_WINDOWS_FINAL_ACCEPTANCE.md) and [Android development handoff](ANDROID_DEVELOPMENT_HANDOFF.md).
 
 ## Deferred and out-of-scope work
 

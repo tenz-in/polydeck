@@ -1,36 +1,32 @@
-# Polydeck+ daily-use Windows build
+# Polydeck+ Windows 0.1.0 local package
 
-## Current local build
+The owner approved the RC.3 feature set for personal Windows use. The local `0.1.0` package is a re-versioned build of that feature set; the binary has not received a separate owner runtime test. It is not a public release or a validated installer.
 
-Build from the repository root with the pinned dependency lockfile:
+## Build and launch
+
+From the repository root, rebuild the executable and portable archive with the pinned lockfile:
 
 ```powershell
-cargo build --locked
+.\scripts\build_f7_5_final.ps1
 ```
 
-Executable path relative to the checkout:
+Executable path:
 
 ```text
-target\debug\polydeck-plus.exe
+target\f7_5_final\release\polydeck-plus.exe
 ```
 
-Run the ordinary application from the repository root:
+Launch normally with no test arguments:
 
 ```powershell
-.\target\debug\polydeck-plus.exe
+& '.\target\f7_5_final\release\polydeck-plus.exe'
 ```
 
-Do not pass Phase C/D test-profile or test-config arguments for daily use. A normal launch does not select the disposable fixture workspace or profile roots. This is an unsigned debug executable, not an installer or a production release. It expects Windows 11 and the installed WebView2 runtime. Portable packaging, signing, update handling, and installer behavior remain unvalidated.
+This is an unsigned Windows x64 executable. It expects Windows 11 and a usable Microsoft Edge WebView2 Runtime. Do not bypass Windows publisher/security warnings. There is no automatic application updater. NSIS packaging and isolated install/upgrade/uninstall behavior remain unvalidated.
 
-## RC.3 owner review build
+## RC.3 synthetic review tooling
 
-The unsigned 0.1.0-rc.3 executable is at `target\f7_4_rc3\release\polydeck-plus.exe`. Launch it directly for ordinary use:
-
-```powershell
-& '.\target\f7_4_rc3\release\polydeck-plus.exe'
-```
-
-For a synthetic review only, use `scripts\run_f7_4_rc3_review.ps1`. That script creates fresh disposable roots and local fixture pages; it is separate from the daily-use command.
+The owner-tested `0.1.0-rc.3` binary is retained at `target\f7_4_rc3\release\polydeck-plus.exe`. For synthetic profile-catalog testing only, use `scripts\run_f7_4_rc3_review.ps1`; it creates fresh disposable roots and local fixture pages. This is separate from the normal `0.1.0` launch.
 
 ## Local data and persistence
 

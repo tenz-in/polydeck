@@ -1,6 +1,6 @@
 # Polydeck+ Prioritized Product Backlog
 
-**Status:** Owner-approved Phase F order; F7.4 Windows 0.1.0-rc.3 prepared for owner review
+**Status:** F7.5: RC.3 functionally owner-accepted; local `0.1.0` Windows artifacts prepared; Technical GO and Product GO remain open
 **Principles:** Desktop-first, reading-first, local-first, minimal dependencies, native website rendering, no unnecessary recreation of social features.
 
 | Priority | Item | Phase/package | Status | Completion signal |
@@ -18,8 +18,8 @@
 | P3.1 | Alt+mouse-wheel horizontal workspace navigation | F4 / F7.1 feasibility review | Deferred as a desirable enhancement; no supported per-WebView host-input option is exposed by pinned Tauri/Wry | Reassess only if a supported native route is available and preserves normal vertical scrolling, pointer capture, resize interaction and accessibility. Do not add global hooks, private HWND traversal, framework patches or website scripts. This deferral does not waive F4 technical acceptance. Ctrl+wheel remains browser zoom. |
 | P4 | Ad and tracker blocking — GitHub Issue #1 | F5 | Owner functional acceptance recorded; technical, security, performance and lifecycle gates remain open for F7 | Preserve default-off settings, exceptions, manual/optional automatic list updates, last-known-good and bundled fallback. Complete F7 release checks without claiming universal effectiveness. |
 | P5 | Feed Rewind: explicit per-column bounded downward-scroll action with four intensities | F6 | Integrated on review builds; synthetic evidence and some owner observations recorded; remaining runtime lifecycle/site checks open | Preserve one-column explicit bounded scrolling, native Cancel and no content extraction/history; complete F7 checks and owner review. |
-| P6 | Installer/portable packaging, metadata and update strategy | F7.2–F7.4 | RC.3 direct EXE and license-notice archive prepared; Tauri CLI/NSIS compiler unavailable for installer | Owner reviews the executable/archive. Validate data-preserving install/upgrade/rollback/uninstall on a clean supported host before release; decide update channel separately. |
-| P7 | Full Windows release acceptance and independent GO decisions | F7.2–F7.4 | Not achieved | All mandatory Technical GO and Product GO criteria pass independently. No missed or pending threshold is waived by RC preparation. |
+| P6 | Installer/portable packaging, metadata and update strategy | F7.2–F7.5 | Local `0.1.0` direct EXE and license-notice archive prepared; installer attempt/isolated install validation recorded in F7.5 | Validate data-preserving install/upgrade/rollback/uninstall on an isolated supported host before any installer release; decide update channel separately. |
+| P7 | Full Windows release acceptance and independent GO decisions | F7.2–F7.5 | Not achieved; owner accepts RC.3 functionality | All mandatory Technical GO and Product GO criteria pass independently. No missed or pending threshold is waived by owner functional acceptance or local package preparation. |
 | P7.1 | Platform-neutral persistent browser profile catalog | F7.4 | RC.3 baseline implemented; fresh and legacy disposable Windows runtime checks pass | Fresh config has one protected Default profile; any website can use any profile; stable IDs/storage/workspace assignments are retained. Owner review and live cross-site/session checks remain pending. |
 
 ## Core product acceptance still required
@@ -39,3 +39,8 @@
 - LinkedIn: optional compatibility exploration, not a mandatory target.
 - Dedicated posting, commenting, reactions and cross-posting: not approved.
 - Backend, social platform APIs, scraping, synchronization and speculative cross-platform abstractions: not approved.
+
+## Owner-approved deferrals for initial Windows use
+
+- Persistent semantic reading position (F3), Alt/Ctrl+wheel horizontal navigation, browser-profile deletion, nested-container Feed Rewind, RSS/Atom, and further startup optimization are deferred. Keep the work visible in the backlog and do not reopen it as part of F7.5.
+- The Windows feature set is frozen for initial release preparation. Any new feature requires separate scope approval after this package.
