@@ -1,10 +1,18 @@
 # Android Development Handoff
 
-**Status:** Architecture preparation only. Android implementation is not authorized by this document.
+**Status:** G1/G1.1 architecture investigation complete. G2 has started with a standalone Kotlin Activity hosting AndroidX-profiled WebViews under `android/`; the Windows Tauri application remains separate.
 
 ## Product direction
 
-Android is a future phase after the Windows product has reached its owner-approved stopping point. Start with Windows-hosted Android emulators, then test on physical phones/tablets. Preserve the personal-use, reading-first, local-first model and sideloadable APK direction. Do not assume Windows-specific browser behavior, authentication sharing, filtering, or release gates transfer unchanged.
+Keep the personal-use, reading-first, local-first model and sideloadable APK direction. The approved first implementation target is the existing phone/tablet AVD pair; physical devices are later coverage, not a prerequisite for useful progress. Do not assume Windows-specific browser behavior, authentication sharing, filtering, or release gates transfer unchanged.
+
+## G1.1 architecture decision
+
+- Use one native Kotlin Activity with native Android `WebView` instances and a horizontally navigable, width-configurable column container. This supports one focused phone column and multiple tablet columns while keeping the same WebViews alive as the selection changes.
+- Use current stable AndroidX WebKit `ProfileStore` profiles and assign each WebView with `WebViewCompat.setProfile` before first use. Check `WebViewFeature.MULTI_PROFILE` at runtime; the API 36 / WebView 133.0.6943.137 tablet probe passed profile sharing, isolation, process-restart persistence, and retained DOM/scroll state.
+- Tauri plus AndroidX Activity Embedding remains a viable option for a small fixed number of independent Activities, but it is a poorer fit for arbitrary column widths and one Activity's multi-column state. Do not port the existing Windows child-WebView manager to Android.
+- Keep Rust available for small proven platform-independent logic. Add a JNI/shared-library boundary only when a specific feature justifies the extra integration.
+- Keep RSS, request filtering, Feed Rewind, and website permissions out of the first Android slice. The D5 transport currently uses `ureq/native-tls` and its resolver is Windows-only; a Rustls swap alone does not make that feed client Android-ready.
 
 ## Likely reusable product logic
 
@@ -35,13 +43,12 @@ Android is a future phase after the Windows product has reached its owner-approv
 - Reassess Feed Rewind with explicit operation limits, isolated execution context, cancellation, and accessible Android controls.
 - Add Android-specific dependency, permission, privacy, performance, packaging, signing, and upgrade criteria before implementation.
 
-## Suggested handoff sequence
+## G2 starting sequence
 
-1. Owner approves an Android product scope and emulator-first acceptance plan after Windows review.
-2. Build a minimal Tauri Android shell with no authenticated profiles or remote capability expansion.
-3. Verify workspace JSON round-trip in app-private storage and a single unprivileged website WebView.
-4. Validate local navigation, back handling, lifecycle, theme, responsive phone/tablet UI, and profile separation in emulator.
-5. Add approved filtering/Rewind capabilities only after Android-specific security review.
-6. Package a sideloadable debug APK for owner review; move to signed distribution only under a separate release decision.
+1. **Started:** Native Kotlin Android project and single-Activity WebView host are in `android/`; the root Windows Tauri entry point is unchanged.
+2. Implement phone-focused single-column navigation and tablet side-by-side columns with horizontal overflow and adjustable widths. Keep WebViews mounted while switching or resizing.
+3. Add AndroidX profile selection with a runtime feature check and a clear unsupported-provider behavior.
+4. Add app-private workspace metadata persistence and basic navigation/back behavior; validate rotation and background/foreground restoration on both AVDs.
+5. Keep the initial APK sideloadable and unsigned for local review. Signing, Play Store, and distribution remain separate decisions.
 
-No Android code, dependency, build configuration, browser profile, or platform abstraction was changed for this handoff.
+See [G1 Android Architecture & Feasibility](G1_ANDROID_ARCHITECTURE_FEASIBILITY.md) for the experiment evidence and bounded G2 acceptance checks.

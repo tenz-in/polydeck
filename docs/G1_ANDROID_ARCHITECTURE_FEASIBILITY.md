@@ -1,0 +1,71 @@
+# G1 — Android Architecture & Feasibility
+
+**Date:** 2026-12-09
+**Status:** G1.1 complete; G2 has started with a small standalone Kotlin app under `android/`. The native Activity/WebView direction does not change the Windows application architecture.
+
+## Product constraints
+
+Polydeck+ remains a Windows Tauri 2.13 application built around native child WebView2 instances, independent columns, explicit profile selection, and Windows-specific Feed Rewind. Android now has its own approved emulator-first phase. Reuse only small platform-independent Rust logic when it is proven useful; file paths, profiles, native views, navigation, permissions, popups, downloads, and lifecycle stay Android-specific.
+
+## Feasibility findings
+
+1. **Tauri packages and runs on Android, but its current multi-window route is Activity based.** The isolated Tauri 2.13.0 app compiled with Rust, assembled with the Gradle Wrapper, and ran on both AVDs. Tauri's mobile guide creates one `TauriActivity` per window and uses AndroidX Activity Embedding for side-by-side tablet display. The two-activity experiment worked, but adds split rules and follows Android Activity behavior.
+2. **One native Activity can host several independent native WebViews.** A bounded Kotlin probe hosted three WebViews in one horizontal container on the tablet. All three rendered simultaneously; each retained its DOM and scroll offset after horizontal navigation away and back. Width is set per view, so a phone can show one column while a tablet shows several, without creating Activities for each column.
+3. **Persistent profile isolation works on the installed provider.** With `androidx.webkit:webkit:1.17.1`, runtime feature detection returned `MULTI_PROFILE=true` on WebView 133.0.6943.137 (API 36 AVD). Two WebViews attached to the same AndroidX `Profile` observed the same synthetic cookie and local storage. A second `Profile` saw neither. After force-stopping and relaunching the app, both A views still had their values and B remained isolated. This uses WebView's actual profile store, not names as a substitute for separation.
+4. **The profile feature is provider-gated.** `ProfileStore`, profile-specific cookie/storage accessors and `WebViewCompat.setProfile` must be guarded by `WebViewFeature.isFeatureSupported(MULTI_PROFILE)`. Call `setProfile` before using a new WebView. Device/provider compatibility beyond this API 36 image remains unverified; the app needs a clear fallback or must disable profile creation when the provider does not support the feature.
+5. **D5 RSS is not a required Android runtime feature today.** Ordinary RSS UI and refresh behavior remain disabled (`RSS_ORDINARY_USE_ENABLED=false`). The D5 crate's network agent currently uses `ureq/native-tls`; its pinned DNS resolver is functional only on Windows and returns `HostNotFound` elsewhere. The crate therefore cannot provide Android feed networking just by changing TLS. The manifest now places D5 and the existing Windows native crates under `cfg(windows)`. The Android target dependency graph no longer contains `ureq`, `native-tls`, or `openssl-sys`; the Windows graph still contains D5 unchanged. If Android later includes RSS, choose and validate both an Android-compatible TLS backend and a DNS/resolution policy first.
+6. **The existing Windows entry point is intentionally not an Android entry point.** `cargo check --target aarch64-linux-android --bin polydeck-plus` now gets past OpenSSL but reports expected platform-specific blockers: Tauri desktop menus/owned windows, unstable Windows child-WebView geometry and focus APIs, unguarded D5 references in Windows RSS/filter/workspace modules, and a target configuration icon path. Keep `src/main.rs` and its Windows features intact; the Android app should have its own Kotlin Activity. The Windows `cargo check --locked --offline --bin polydeck-plus` passes after dependency scoping.
+7. **Feed Rewind and filter integration are out of the first Android slice.** Do not map WebView2 isolated-world behavior onto Android. Any future remote-page operation needs its own bounded scope, safe execution context, cancellation, and review. Keep the initial browser shell free of page scripting and request interception.
+
+## Architecture comparison and recommendation
+
+| Approach | Verified benefit | Cost / fit |
+|---|---|---|
+| Tauri windows + Activity Embedding | Rust-backed Tauri shell runs; two live Tauri WebViews displayed side by side on the tablet; Android Back works on the phone. Reuses the Tauri command/UI stack. | Each view is another Activity/window with embedding rules. Best for a small, fixed number of panes; variable-width columns and one-row horizontal navigation require more coordination with Activity split rules and lifecycle. |
+| One Kotlin Activity + native WebViews | Three views rendered in one horizontal container on the tablet; per-view widths are simple layout parameters; phone-sized viewport shows one column at a time; same WebView objects preserve DOM/scroll state during horizontal navigation. AndroidX profile APIs attach profiles directly to each view. | Android presentation and browser lifecycle live in Kotlin. Shared Rust logic needs a deliberate JNI/library boundary later; no need to port the existing Tauri shell. |
+
+**Recommendation:** Use a native Kotlin Activity as the Android browser host, with a horizontal container of native `WebView` instances and AndroidX named profiles. Keep the first layout simple: phone-focused one-column navigation; tablet side-by-side columns with horizontally scrollable overflow and configurable widths. Retain WebView instances when columns are switched or resized. Keep Rust for small pure shared logic only when it avoids duplication; do not make Tauri Activity Embedding the product column model.
+
+This is the simplest match for arbitrary independent columns and single-Activity profile attachment. Tauri remains a working alternative if later Android screens benefit enough from shared Rust commands/UI to justify its Activity-per-window model.
+
+## G2 implementation plan
+
+1. **Started:** A conventional native Kotlin Android app now lives under `android/`; its launcher Activity hosts native WebViews. The root Windows Tauri entry point and release flow remain unchanged.
+2. Implement one Activity with a phone-focused active-column view and a tablet horizontal multi-column layout. Store column widths and WebView instances in Activity-owned state, and handle resize/orientation without destroying browsing state.
+3. Add AndroidX profile creation/selection using `ProfileStore` and `WebViewCompat.setProfile`; check `MULTI_PROFILE` at runtime and show a safe, understandable limitation when unavailable.
+4. Persist only workspace/column metadata in Android app-private storage. Start with URL entry, Back, reload, and ordinary WebView navigation. Do not transfer Windows profile files or authentication data.
+5. Keep RSS, filter interception, Feed Rewind, popups/download grants, and distribution outside the first slice. Reassess each against its Android APIs and security/lifecycle requirements before adding it.
+
+**G2 acceptance checks:** build/install the native APK on both AVDs; one visible phone column and multiple tablet columns; width change and horizontal navigation preserve page state; profiles share within a profile, isolate across profiles, and persist after process restart on supported providers; rotation/background/foreground/back remain stable; app-private workspace data survives restart. Mark other providers and physical devices pending rather than blocking the emulator-first slice.
+
+**G2 progress:** The standalone Kotlin APK built with the Gradle Wrapper and launched on both `Polydeck_Phone` and `Polydeck_Tablet`. The phone displayed one column; the tablet displayed three native WebViews side by side and loaded `https://example.com` in one column. The tablet restored its three-column metadata and URL after force-stop and relaunch. The app currently uses only the Default profile; profile chooser and width-control interaction remain pending. Controlled profile sharing/isolation/persistence was separately verified in the G1 probe.
+
+## G1 conclusion and G2 next slice
+
+G1 is complete. The selected implementation is the separate Kotlin Activity already started in `android/`; do not expand feasibility research before shipping the next useful app slice. Add a small profile picker backed by real AndroidX profiles, preserve current column instances and width controls, then add Back/reload/navigation polish. Keep the project local-first and emulator-tested. Revisit Rust reuse only when a specific shared pure-logic function appears. RSS, request filtering, Feed Rewind, downloads/popups, physical-device coverage and distribution remain outside the first slice.
+
+## Practical experiment evidence
+
+- **Agent-verified runtime:** Android Studio 2026.2.3.6 launches; WHPX is installed and usable. The AVDs share Android API 36 Google APIs x86_64: `Polydeck_Phone` at 1272×2772 / 450 dpi and `Polydeck_Tablet` at 3392×2400 / 315 dpi. Both booted and reported Android WebView 133.0.6943.137.
+- **Agent-verified runtime:** Tauri 2.13.0 generated a Gradle-wrapper Android project, built a debug APK with NDK 29.0.14206865 and Gradle 9.9.2, installed/launched the app on both AVDs, and delivered touch input to the web UI. The tablet rendered the app in its wide profile. This verifies basic Android packaging/WebView/input only.
+- **Agent-verified runtime:** Following the [Tauri Android multi-window guide](https://v2.tauri.app/learn/mobile-multiwindow/), the isolated spike added `androidx.window:window:1.5.0`, `androidx.startup:startup-runtime:1.2.0`, a second `TauriActivity`, and a 50/50 split rule with an 840dp minimum width. The API 36 tablet displayed `MainActivity` and `DetailActivity` simultaneously; separate touch state was visible in each WebView. On the API 36 phone, `DetailActivity` occupied the screen and Android Back returned to `MainActivity`.
+- **Agent-verified runtime:** A Kotlin `ProfileProbeActivity` in the ignored smoke app created three native WebViews in one Activity at 390dp each. Tablet screenshot showed three independent controlled pages side by side in one horizontally navigable strip.
+- **Agent-verified runtime:** AndroidX WebKit 1.17.1 reported `MULTI_PROFILE=true` on `com.google.android.webview` 133.0.6943.137. The probe attached A/A/B WebViews to two actual `ProfileStore` profiles. Synthetic cookie and localStorage reads passed: the two A views shared both values; B saw neither. After `am force-stop` and relaunch, the same assertions passed. A programmatic horizontal move away from and back to A1 retained its DOM input value and scroll position (800 → 800).
+- **Agent-verified compile/runtime:** Rebuilt the isolated Tauri Android host and native probe with `cargo tauri android build --debug --apk --target x86_64 --ci`, then installed and ran the APK on `Polydeck_Tablet`. The app remains visible in the tablet emulator for owner inspection.
+- **Agent-verified compile/runtime:** Built the standalone app under `android/` with Gradle 9.9.2 / Android Gradle Plugin 9.5.2 and AndroidX WebKit 1.17.1; installed and launched it on API 36 `Polydeck_Phone` and `Polydeck_Tablet`. The phone showed one column; the tablet showed three columns and loaded the reserved `example.com` documentation page. Tablet force-stop/relaunch restored column metadata and the URL. No crash was observed.
+- **Agent-verified compile:** `cargo check --target aarch64-linux-android --bin polydeck-plus` no longer fails at `openssl-sys`; it reports platform-entry blockers listed above. Android's target-specific dependency tree contains no D5/ureq/native-tls/OpenSSL chain; the Windows target graph retains D5. `cargo check --locked --offline --bin polydeck-plus` succeeds on Windows.
+- **Still pending:** Profile creation/selection in the actual app, width-button interaction, horizontal state-retention in the app (the controlled probe passed), rotation and background lifecycle, live-site/authenticated pages, resource/memory use, providers outside WebView 133 and physical devices are unverified.
+- **Scope:** The smoke project, APK and screenshots are local under ignored `.android-local/`; no main application source, browser profile, or production external-page execution was changed.
+
+## Evidence and limits
+
+- Project evidence: [Android Development Handoff](ANDROID_DEVELOPMENT_HANDOFF.md), [Roadmap](ROADMAP.md), and pinned Tauri dependency in `Cargo.toml`.
+- Official toolchain: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+- Large screen layout: [Tauri Multi-Window on Mobile](https://v2.tauri.app/learn/mobile-multiwindow/).
+- Runtime model: [Tauri WebView versions](https://v2.tauri.app/reference/webview-versions/).
+- Android acceleration: [Android Emulator acceleration](https://developer.android.com/studio/run/emulator-acceleration).
+- Android app WebView behavior and security: [WebView API](https://developer.android.com/reference/android/webkit/WebView), [Android WebView native bridge risks](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges).
+- Current stable AndroidX WebKit APIs: [WebKit release notes](https://developer.android.com/jetpack/androidx/releases/webkit), [ProfileStore](https://developer.android.com/reference/androidx/webkit/ProfileStore), [Profile](https://developer.android.com/reference/androidx/webkit/Profile), [WebViewFeature.MULTI_PROFILE](https://developer.android.com/reference/androidx/webkit/WebViewFeature#MULTI_PROFILE), and [WebViewCompat.setProfile](https://developer.android.com/reference/androidx/webkit/WebViewCompat#setProfile(android.webkit.WebView,java.lang.String)).
+- Phone display reference: [OnePlus 15 specifications](https://www.oneplus.com/us/15/specs). The suggested AVD is a display approximation only.
+- Tablet display reference: [OnePlus Pad 3 specifications](https://www.oneplus.com/ca_en/oneplus-pad-3/specs).
+- Setup versions and host checks are recorded in [Android Development Setup](ANDROID_DEVELOPMENT_SETUP.md). Profile behavior is verified for one emulator WebView provider only; native phone layout, rotation/lifecycle, live websites, device diversity and memory remain pending for G2.

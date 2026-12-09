@@ -3,6 +3,7 @@
 /spikes/**/gen/
 /dist/
 /gen/
+/.android-local/
 /permissions/
 /artifacts/phase-c/edge-profiles/
 # Browser profiles and authentication state must stay outside the repository.
