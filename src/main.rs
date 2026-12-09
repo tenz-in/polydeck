@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod adblock_filter;
 mod feed_rewind;
 mod instance_guard;
