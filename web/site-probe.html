@@ -3,8 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
-    <title>Polydeck+ controlled layout and profile fixture</title>
+    <meta name="color-scheme" content="light">
+    <title>Polydeck+ controlled layout, profile and appearance fixture</title>
+    <style>
+      .content-dark-fixture { margin-top: 18px; border: 1px solid #ccc; border-radius: 8px; padding: 18px; background: #fff; color: #111; font: 14px/1.5 Arial, sans-serif; }
+      .content-dark-fixture h2, .content-dark-fixture p { color: #111; }
+      .content-dark-swatches { display: flex; gap: 10px; margin: 12px 0; }
+      .content-dark-swatch { width: 42px; height: 30px; border-radius: 5px; }
+      .content-dark-swatch.red { background: #e53935; }
+      .content-dark-swatch.blue { background: #1e88e5; }
+      .content-dark-swatch.yellow { background: #fdd835; }
+      .content-dark-swatch.green { background: #43a047; }
+    </style>
     <link rel="stylesheet" href="./style.css">
     <script src="./site-probe.js" defer></script>
   </head>
@@ -29,6 +39,21 @@
         <output id="runtime-probe-result" aria-live="polite">Runtime probes have not been run.</output>
       </section>
       <footer id="profile-note">This page is bundled only with the Phase C spike. It is not external site content.</footer>
+      <section class="content-dark-fixture" aria-label="Controlled light-only content darkening check">
+        <h2>Light-only content check</h2>
+        <p>This white surface has no dark theme. Native color scheme: <strong id="content-color-scheme">checking</strong>.</p>
+        <div class="content-dark-swatches" aria-label="Color preservation swatches">
+          <span class="content-dark-swatch red"></span><span class="content-dark-swatch blue"></span>
+          <span class="content-dark-swatch yellow"></span><span class="content-dark-swatch green"></span>
+        </div>
+        <img src="./favicon.svg" width="42" height="42" alt="Polydeck+ colored image preservation check">
+      </section>
+      <script>
+        const colorSchemeQuery = matchMedia("(prefers-color-scheme: dark)");
+        const updateColorScheme = () => { document.querySelector("#content-color-scheme").textContent = colorSchemeQuery.matches ? "dark" : "light"; };
+        colorSchemeQuery.addEventListener("change", updateColorScheme);
+        updateColorScheme();
+      </script>
     </main>
   </body>
 </html>

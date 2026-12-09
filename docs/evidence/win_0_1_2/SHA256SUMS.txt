@@ -1,0 +1,2 @@
+a4ca988171caae35ca31ee950ce03e0fd99a6a2207ee8ecae095201753c784e9  release/polydeck-plus.exe
+d2388842179ffcaaaaef820bdbd807043ebfe9395f68bfcde934a2206721e22b  PolydeckPlus-0.1.2-win-x64.zip

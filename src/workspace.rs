@@ -100,6 +100,8 @@ impl Default for HorizontalViewport {
 pub struct Config {
     pub format_version: u32,
     pub theme: String,
+    #[serde(default = "default_darken_website_content")]
+    pub darken_website_content: bool,
     #[serde(default = "default_toolbar_visible")]
     pub toolbar_visible: bool,
     #[serde(default)]
@@ -109,6 +111,10 @@ pub struct Config {
 }
 
 fn default_toolbar_visible() -> bool {
+    true
+}
+
+fn default_darken_website_content() -> bool {
     true
 }
 
@@ -468,6 +474,7 @@ mod tests {
         Config {
             format_version: CONFIG_VERSION,
             theme: "system".into(),
+            darken_website_content: true,
             toolbar_visible: true,
             filtering: FilterPreferences::default(),
             workspaces: vec![Workspace {
@@ -486,6 +493,20 @@ mod tests {
         let json = serde_json::to_string(&config).unwrap();
         assert!(!json.contains("cookie") && !json.contains("token") && !json.contains("viewLabel"));
         assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), config);
+    }
+
+    #[test]
+    fn darken_website_content_defaults_on_for_existing_configurations() {
+        let mut value = serde_json::to_value(sample()).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("darkenWebsiteContent");
+        assert!(
+            serde_json::from_value::<Config>(value)
+                .unwrap()
+                .darken_website_content
+        );
     }
     #[test]
     fn rejects_invalid_urls_profiles_widths_and_selection() {

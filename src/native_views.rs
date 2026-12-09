@@ -230,6 +230,8 @@ pub fn create(
     data_directory: &Path,
     initialization_script: String,
     filter_policy: &str,
+    theme: &str,
+    darken_website_content: bool,
     navigation_generation: std::sync::Arc<AtomicU64>,
     document_ready: std::sync::Arc<AtomicBool>,
 ) -> tauri::Result<()> {
@@ -291,6 +293,11 @@ pub fn create(
         LogicalPosition::new(0.0, 68.0),
         LogicalSize::new(1120.0, 686.0),
     )?;
+    if let Err(error) =
+        apply_website_appearance(&view, theme, darken_website_content, window.theme().ok())
+    {
+        eprintln!("WebView2 appearance initialization was unavailable: {error}");
+    }
     install_external_popup_policy(&view, window.clone());
     if let Some(url) = pending_external {
         if let Err(error) = install_request_filter(&view, label, filter_policy) {
@@ -304,6 +311,96 @@ pub fn create(
         }
     }
     Ok(())
+}
+
+/// Apply WebView2's profile-scoped native color scheme and Chromium's native
+/// auto-dark override. CDP is intentionally limited to this WebView target;
+/// no page script or stylesheet is injected.
+pub(crate) fn apply_website_appearance(
+    view: &tauri::Webview,
+    theme: &str,
+    darken_website_content: bool,
+    system_theme: Option<tauri::Theme>,
+) -> tauri::Result<()> {
+    #[cfg(windows)]
+    {
+        use webview2_com::{
+            CallDevToolsProtocolMethodCompletedHandler,
+            Microsoft::Web::WebView2::Win32::{
+                COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+                COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, ICoreWebView2, ICoreWebView2_13,
+            },
+        };
+        use windows::core::{Interface, PCWSTR, w};
+
+        let effective_dark = match theme {
+            "dark" => true,
+            "light" => false,
+            _ => matches!(system_theme, Some(tauri::Theme::Dark)),
+        };
+        let preference = match theme {
+            "dark" => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+            "light" => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+            _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+        };
+        let failure = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+        let failure_sink = failure.clone();
+        view.with_webview(move |platform| unsafe {
+            let core: ICoreWebView2 = match platform.controller().CoreWebView2() {
+                Ok(core) => core,
+                Err(error) => {
+                    *failure_sink.lock().unwrap() = Some(format!("WebView2 core: {error}"));
+                    return;
+                }
+            };
+            let profile = match core.cast::<ICoreWebView2_13>().and_then(|v| v.Profile()) {
+                Ok(profile) => profile,
+                Err(error) => {
+                    *failure_sink.lock().unwrap() =
+                        Some(format!("WebView2 profile color scheme: {error}"));
+                    return;
+                }
+            };
+            if let Err(error) = profile.SetPreferredColorScheme(preference) {
+                *failure_sink.lock().unwrap() =
+                    Some(format!("WebView2 preferred color scheme: {error}"));
+                return;
+            }
+
+            let parameters = format!(
+                r#"{{"enabled":{}}}"#,
+                darken_website_content && effective_dark
+            );
+            let parameters = windows::core::HSTRING::from(parameters);
+            let callback = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                move |result, response| {
+                    if let Err(error) = result {
+                        eprintln!("WebView2 auto-dark CDP command was rejected: {error}");
+                    } else if !response.is_empty() && response != "{}" {
+                        eprintln!("WebView2 auto-dark CDP response: {response}");
+                    }
+                    Ok(())
+                },
+            ));
+            if let Err(error) = core.CallDevToolsProtocolMethod(
+                w!("Emulation.setAutoDarkModeOverride"),
+                PCWSTR(parameters.as_ptr()),
+                &callback,
+            ) {
+                *failure_sink.lock().unwrap() =
+                    Some(format!("WebView2 auto-dark override: {error}"));
+            }
+        })?;
+        if let Some(error) = failure.lock().ok().and_then(|mut error| error.take()) {
+            return Err(std::io::Error::other(error).into());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (view, theme, darken_website_content, system_theme);
+        Ok(())
+    }
 }
 
 /// Refresh only Polydeck's bounded cosmetic stylesheet in the current

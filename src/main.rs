@@ -85,6 +85,7 @@ struct LayoutSnapshot {
     workspaces: Vec<workspace::Workspace>,
     active_workspace_id: String,
     theme: String,
+    darken_website_content: bool,
     toolbar_visible: bool,
     theme_migration_pending: bool,
     recovery_notice: Option<String>,
@@ -134,6 +135,7 @@ struct LayoutState {
     workspaces: Vec<workspace::Workspace>,
     active_workspace_id: String,
     theme: String,
+    darken_website_content: bool,
     toolbar_visible: bool,
     filtering: workspace::FilterPreferences,
     theme_migration_pending: bool,
@@ -160,6 +162,7 @@ fn snapshot(state: &LayoutState) -> LayoutSnapshot {
         workspaces: state.workspaces.clone(),
         active_workspace_id: state.active_workspace_id.clone(),
         theme: state.theme.clone(),
+        darken_website_content: state.darken_website_content,
         toolbar_visible: state.toolbar_visible,
         theme_migration_pending: state.theme_migration_pending,
         recovery_notice: state.recovery_notice.clone(),
@@ -981,6 +984,7 @@ fn persist_state(state: &mut LayoutState) -> Result<(), String> {
     let config = workspace::Config {
         format_version: workspace::CONFIG_VERSION,
         theme: state.theme.clone(),
+        darken_website_content: state.darken_website_content,
         toolbar_visible: state.toolbar_visible,
         filtering: state.filtering.clone(),
         workspaces: state.workspaces.clone(),
@@ -990,6 +994,32 @@ fn persist_state(state: &mut LayoutState) -> Result<(), String> {
         workspace::save_with_column_limit(&state.config_path, &config, column_limit(state))
     } else {
         workspace::save(&state.config_path, &config)
+    }
+}
+
+fn apply_active_website_appearance(
+    window: &Window,
+    state: &LayoutState,
+    system_theme: Option<tauri::Theme>,
+) {
+    for column in state
+        .columns
+        .iter()
+        .filter(|column| column.kind == "website")
+    {
+        if let Some(view) = window.get_webview(&column.view_label) {
+            if let Err(error) = native_views::apply_website_appearance(
+                &view,
+                &state.theme,
+                state.darken_website_content,
+                system_theme,
+            ) {
+                eprintln!(
+                    "WebView2 appearance update failed for {}: {error}",
+                    column.view_label
+                );
+            }
+        }
     }
 }
 
@@ -1178,6 +1208,8 @@ fn create_column_view(
     window: &Window,
     column: &Column,
     root: &std::path::Path,
+    theme: &str,
+    darken_website_content: bool,
 ) -> tauri::Result<()> {
     if column.kind == "rss" {
         return native_views::create_rss_reader(
@@ -1213,6 +1245,8 @@ fn create_column_view(
             review_fixture_mode,
         ),
         &column.filter_policy,
+        theme,
+        darken_website_content,
         Arc::clone(&column.navigation_generation),
         Arc::clone(&column.document_ready),
     )
@@ -3035,7 +3069,13 @@ async fn add_column(
         prepare_rss_generation(&mut column, rss_runtime.inner())?;
         (column, previous_widths)
     };
-    if let Err(error) = create_column_view(&window, &new_column, &root) {
+    let (theme, darken) = {
+        let state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        (state.theme.clone(), state.darken_website_content)
+    };
+    if let Err(error) = create_column_view(&window, &new_column, &root, &theme, darken) {
         let mut state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
@@ -3132,7 +3172,14 @@ async fn duplicate_column(
         }
         duplicate
     };
-    create_column_view(&window, &duplicate, &root).map_err(|error| error.to_string())?;
+    let (theme, darken) = {
+        let state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        (state.theme.clone(), state.darken_website_content)
+    };
+    create_column_view(&window, &duplicate, &root, &theme, darken)
+        .map_err(|error| error.to_string())?;
     let theme = state
         .lock()
         .map_err(|_| "Layout state unavailable.".to_owned())?
@@ -3235,7 +3282,13 @@ async fn restore_last_column(
         prepare_rss_generation(&mut column, rss_runtime.inner())?;
         column
     };
-    if let Err(error) = create_column_view(&window, &column, &root) {
+    let (theme, darken) = {
+        let state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        (state.theme.clone(), state.darken_website_content)
+    };
+    if let Err(error) = create_column_view(&window, &column, &root, &theme, darken) {
         let mut state = state
             .lock()
             .map_err(|_| "Layout state unavailable.".to_owned())?;
@@ -3484,7 +3537,14 @@ async fn set_profile(
     if let Ok(url) = Url::parse(&current) {
         replacement.url = url.to_string();
     }
-    create_column_view(&window, &replacement, &root).map_err(|error| error.to_string())?;
+    let (theme, darken) = {
+        let state = state
+            .lock()
+            .map_err(|_| "Layout state unavailable.".to_owned())?;
+        (state.theme.clone(), state.darken_website_content)
+    };
+    create_column_view(&window, &replacement, &root, &theme, darken)
+        .map_err(|error| error.to_string())?;
     if let Err(error) = native_views::close(&window, &old_label) {
         let _ = native_views::close(&window, &replacement.view_label);
         return Err(error);
@@ -3509,7 +3569,7 @@ fn switch_workspace_views(
     if let Ok(layout) = state.lock() {
         layout.rewind.cancel("workspace-switch");
     }
-    let (target, old, theme) = {
+    let (target, old, theme, darken) = {
         let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
         sync_active_workspace(&mut state);
         let target = state
@@ -3520,7 +3580,12 @@ fn switch_workspace_views(
             .ok_or("Workspace no longer exists.")?;
         let old = state.columns.clone();
         let columns = runtime_columns(&target.columns, &mut state.next_view_id);
-        (columns, old, state.theme.clone())
+        (
+            columns,
+            old,
+            state.theme.clone(),
+            state.darken_website_content,
+        )
     };
     let mut target = target;
     for column in &mut target {
@@ -3528,7 +3593,7 @@ fn switch_workspace_views(
     }
     let mut created: Vec<(String, String, bool)> = Vec::new();
     for column in &target {
-        if let Err(error) = create_column_view(window, column, root) {
+        if let Err(error) = create_column_view(window, column, root, &theme, darken) {
             for (reader, article, has_article) in &created {
                 let _ = native_views::close(window, reader);
                 if *has_article {
@@ -3622,6 +3687,9 @@ fn set_theme(
             .collect::<Vec<_>>();
         (snapshot(&state), readers)
     };
+    if let Ok(current) = state.lock() {
+        apply_active_website_appearance(&window, &current, window.theme().ok());
+    }
     for (id, generation) in readers {
         if let Ok(payload) = rss_runtime.payload(&id, generation, false, &result.theme) {
             let label = {
@@ -3630,6 +3698,24 @@ fn set_theme(
             };
             let _ = native_views::deliver_rss_payload(&window, &label, &id, generation, &payload);
         }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn set_darken_website_content(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    enabled: bool,
+) -> Result<LayoutSnapshot, String> {
+    let result = {
+        let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+        state.darken_website_content = enabled;
+        persist_state(&mut state)?;
+        snapshot(&state)
+    };
+    if let Ok(current) = state.lock() {
+        apply_active_website_appearance(&window, &current, window.theme().ok());
     }
     Ok(result)
 }
@@ -4013,6 +4099,7 @@ fn main() {
     let mut workspaces = vec![default_workspace];
     let mut active_workspace_id = default_id.clone();
     let mut theme = "system".to_owned();
+    let mut darken_website_content = true;
     let mut toolbar_visible = true;
     let mut filtering = workspace::FilterPreferences::default();
     let mut theme_migration_pending = true;
@@ -4022,6 +4109,7 @@ fn main() {
     match workspace::load_with_column_limit(&config_path, column_limit_for_mode(review_mode)) {
         Ok(config) => {
             theme = config.theme;
+            darken_website_content = config.darken_website_content;
             toolbar_visible = config.toolbar_visible;
             filtering = config.filtering;
             theme_migration_pending = false;
@@ -4090,6 +4178,7 @@ fn main() {
         workspaces,
         active_workspace_id,
         theme,
+        darken_website_content,
         toolbar_visible,
         filtering,
         theme_migration_pending,
@@ -4183,6 +4272,7 @@ fn main() {
             create_app_dialog_profile,
             rename_app_dialog_profile,
             set_toolbar_visibility,
+            set_darken_website_content,
             set_filtering_preferences,
             get_filter_metrics,
             get_filter_list_status,
@@ -4348,19 +4438,19 @@ fn main() {
                 shell_started.elapsed(),
                 None,
             );
-            let columns = state
-                .lock()
-                .map_err(|_| std::io::Error::other("layout state unavailable"))?
-                .columns
-                .clone();
-            let theme = state
-                .lock()
-                .map_err(|_| std::io::Error::other("layout state unavailable"))?
-                .theme
-                .clone();
+            let (columns, theme, darken) = {
+                let state = state
+                    .lock()
+                    .map_err(|_| std::io::Error::other("layout state unavailable"))?;
+                (
+                    state.columns.clone(),
+                    state.theme.clone(),
+                    state.darken_website_content,
+                )
+            };
             for (index, column) in columns.iter().enumerate() {
                 let view_started = Instant::now();
-                create_column_view(&window, column, &root)?;
+                create_column_view(&window, column, &root, &theme, darken)?;
                 if column.kind == "website" {
                     startup_diagnostics::StartupDiagnostics::record_stage(
                         "website-webview-initialized",
@@ -4387,6 +4477,15 @@ fn main() {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                     shutdown_trace("window-close-requested");
                     rewind_for_window_events.cancel("application-shutdown");
+                }
+                if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                    if let Ok(layout_state) = resize_state.lock() {
+                        apply_active_website_appearance(
+                            &resize_window,
+                            &layout_state,
+                            Some(*theme),
+                        );
+                    }
                 }
                 if matches!(
                     event,
@@ -4637,6 +4736,7 @@ mod tests {
             }],
             active_workspace_id: "ws-1".into(),
             theme: "system".into(),
+            darken_website_content: true,
             toolbar_visible: true,
             filtering: workspace::FilterPreferences::default(),
             theme_migration_pending: false,

@@ -160,7 +160,12 @@ function showSettings() {
   const toolbar = el("label", { class: "check-row" });
   const checkbox = el("input", { type: "checkbox", id: "toolbar-visible" }); checkbox.checked = layout.toolbarVisible;
   toolbar.append(checkbox, el("span", {}, "Show workspace toolbar"));
-  form.append(themeLabel, theme, toolbar);
+  const darkenRow = el("label", { class: "check-row", for: "darken-website-content" });
+  const darken = el("input", { type: "checkbox", id: "darken-website-content" });
+  darken.checked = layout.darkenWebsiteContent !== false;
+  darkenRow.append(darken, el("span", {}, "Darken website content"));
+  const darkenHelp = el("p", {}, "Automatically darken websites without native dark themes when Dark mode is active.");
+  form.append(themeLabel, theme, darkenRow, darkenHelp, toolbar);
   const filteringHeading = el("h2", {}, "Optional network blocking");
   const filteringHelp = el("p", {}, "EasyList blocks advertising requests and hides supported promoted elements; EasyPrivacy blocks known tracking requests. Both are off by default. Changes apply immediately. Use a column menu to pause blocking for that column if a site stops working.");
   const filtering = layout.filtering || { blockAds: false, blockTrackers: false, autoUpdateFilterLists: false, siteExceptions: [] };
@@ -220,6 +225,7 @@ function showSettings() {
     event.preventDefault(); error.hidden = true; save.disabled = true;
     try {
       let result = await invoke("set_theme", { theme: theme.value });
+      result = await invoke("set_darken_website_content", { enabled: darken.checked });
       result = await invoke("set_toolbar_visibility", { visible: checkbox.checked });
       const siteExceptions = exceptions.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
       result = await invoke("set_filtering_preferences", { preferences: { blockAds: ads.checked, blockTrackers: trackers.checked, autoUpdateFilterLists: autoUpdate.checked, siteExceptions } });
