@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="PolydeckActivityThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:isLightTheme">true</item>
+        <item name="android:colorAccent">#2F6FDB</item>
+    </style>
+    <style name="PolydeckActivityThemeDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:isLightTheme">false</item>
+        <item name="android:colorAccent">#91BAFF</item>
+    </style>
     <style name="PolydeckAccentLight">
         <item name="android:colorAccent">#2F6FDB</item>
         <item name="android:colorControlActivated">#2F6FDB</item>

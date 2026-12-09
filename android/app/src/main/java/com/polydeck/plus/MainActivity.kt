@@ -29,6 +29,8 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -36,6 +38,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebSettingsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -90,6 +93,8 @@ class MainActivity : Activity() {
         get() = workspaces.first { it.id == activeWorkspaceId }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        themeChoice = preferences().getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+        setTheme(activityThemeResource(effectiveDarkMode()))
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         multiProfileAvailable = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
@@ -97,7 +102,6 @@ class MainActivity : Activity() {
         loadProfiles()
         loadWorkspaces()
         initializeFilterEngine()
-        themeChoice = preferences().getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
         buildShell()
         applyTheme()
         restoreActiveWorkspace(savedInstanceState)
@@ -461,6 +465,7 @@ class MainActivity : Activity() {
             if (multiProfileAvailable) WebViewCompat.setProfile(this, column.profileId)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            applyWebViewAppearance(this)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.url.scheme !in setOf("http", "https", "about")
@@ -511,10 +516,7 @@ class MainActivity : Activity() {
         popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 2, "Rename workspace")
         popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 3, "Delete workspace…").isEnabled = workspaces.size > 1
         popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 4, "Create browser profile")
-        val themes = popup.menu.addSubMenu("Theme")
-        themes.add(Menu.NONE, MENU_THEME_SYSTEM, 0, themeTitle(THEME_SYSTEM))
-        themes.add(Menu.NONE, MENU_THEME_LIGHT, 1, themeTitle(THEME_LIGHT))
-        themes.add(Menu.NONE, MENU_THEME_DARK, 2, themeTitle(THEME_DARK))
+        popup.menu.add(Menu.NONE, MENU_APPEARANCE, 5, "Appearance…")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_ADD_COLUMN -> addColumn()
@@ -523,9 +525,7 @@ class MainActivity : Activity() {
                 MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
                 MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
                 MENU_NEW_PROFILE -> promptCreateProfile()
-                MENU_THEME_SYSTEM -> setThemeChoice(THEME_SYSTEM)
-                MENU_THEME_LIGHT -> setThemeChoice(THEME_LIGHT)
-                MENU_THEME_DARK -> setThemeChoice(THEME_DARK)
+                MENU_APPEARANCE -> showAppearanceSettings()
             }
             true
         }
@@ -603,6 +603,57 @@ class MainActivity : Activity() {
                 }
                 show()
             }
+    }
+
+    private fun showAppearanceSettings() {
+        revealNavigationForInteraction()
+        val body = LinearLayout(themeContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(4))
+        }
+        val themeGroup = RadioGroup(themeContext()).apply { orientation = RadioGroup.VERTICAL }
+        val themeOptions = listOf(
+            THEME_SYSTEM to "System",
+            THEME_LIGHT to "Light",
+            THEME_DARK to "Dark",
+        )
+        themeOptions.forEach { (value, title) ->
+            themeGroup.addView(RadioButton(themeContext()).apply {
+                id = View.generateViewId()
+                text = title
+                tag = value
+                isChecked = themeChoice == value
+                minHeight = dp(48)
+            })
+        }
+        body.addView(themeGroup, LinearLayout.LayoutParams(-1, -2))
+        val darkenContent = CheckBox(themeContext()).apply {
+            text = "Darken website content"
+            isChecked = preferences().getBoolean(KEY_DARKEN_WEBSITE_CONTENT, true)
+            minHeight = dp(48)
+        }
+        body.addView(darkenContent, LinearLayout.LayoutParams(-1, -2))
+        val description = TextView(themeContext()).apply {
+            text = "Automatically darken websites without native dark themes when Dark mode is active." +
+                if (algorithmicDarkeningSupported()) "" else "\nThis WebView version does not support automatic darkening."
+            textSize = 13f
+            setTextColor(palette.muted)
+            setPadding(dp(4), 0, dp(4), dp(8))
+        }
+        body.addView(description)
+        dialogBuilder().setTitle("Appearance").setView(body)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val selectedTheme = themeGroup.findViewById<RadioButton>(themeGroup.checkedRadioButtonId)
+                    ?.tag as? String ?: themeChoice
+                preferences().edit()
+                    .putString(KEY_THEME, selectedTheme)
+                    .putBoolean(KEY_DARKEN_WEBSITE_CONTENT, darkenContent.isChecked)
+                    .apply()
+                themeChoice = selectedTheme
+                applyTheme()
+            }
+            .show()
     }
 
     private fun maybeAutoUpdateFilterLists() {
@@ -1480,11 +1531,9 @@ class MainActivity : Activity() {
 
     private fun applyTheme() {
         val wasDark = palette.dark
-        palette = when (themeChoice) {
-            THEME_LIGHT -> Palette.light()
-            THEME_DARK -> Palette.dark()
-            else -> if (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) Palette.dark() else Palette.light()
-        }
+        val dark = effectiveDarkMode()
+        setTheme(activityThemeResource(dark))
+        palette = if (dark) Palette.dark() else Palette.light()
         window.statusBarColor = palette.bar
         window.navigationBarColor = palette.bar
         window.decorView.systemUiVisibility = if (palette.dark) 0 else
@@ -1512,14 +1561,36 @@ class MainActivity : Activity() {
         horizontalScroll.setBackgroundColor(palette.canvas)
         columns.forEach {
             updateColumnHeader(it)
-            if (palette.dark != wasDark) it.webView?.postInvalidateOnAnimation()
+            it.webView?.let { webView ->
+                applyWebViewAppearance(webView)
+                if (palette.dark != wasDark) {
+                    webView.setBackgroundColor(palette.surface)
+                    webView.postInvalidateOnAnimation()
+                }
+            }
         }
     }
 
-    private fun setThemeChoice(choice: String) {
-        themeChoice = choice
-        preferences().edit().putString(KEY_THEME, choice).apply()
-        applyTheme()
+    private fun effectiveDarkMode(): Boolean = when (themeChoice) {
+        THEME_LIGHT -> false
+        THEME_DARK -> true
+        else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun activityThemeResource(dark: Boolean): Int =
+        if (dark) R.style.PolydeckActivityThemeDark else R.style.PolydeckActivityThemeLight
+
+    private fun algorithmicDarkeningSupported(): Boolean =
+        WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+
+    private fun applyWebViewAppearance(webView: WebView) {
+        if (!algorithmicDarkeningSupported()) return
+        runCatching {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(
+                webView.settings,
+                palette.dark && preferences().getBoolean(KEY_DARKEN_WEBSITE_CONTENT, true),
+            )
+        }
     }
 
     private fun newPopup(anchor: View): PopupMenu {
@@ -1567,8 +1638,6 @@ class MainActivity : Activity() {
     private fun isTabletWidth(): Boolean = lastWindowWidthDp >= TABLET_WIDTH_DP
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun showMessage(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-    private fun themeTitle(theme: String) = if (themeChoice == theme) "✓ ${theme.replaceFirstChar { it.uppercase() }}" else theme.replaceFirstChar { it.uppercase() }
-
     private fun destroyWebView(webView: WebView?) {
         if (webView == null) return
         webView.stopLoading()
@@ -1657,6 +1726,7 @@ class MainActivity : Activity() {
         private const val KEY_WORKSPACES = "workspaces_v1"
         private const val KEY_ACTIVE_WORKSPACE = "active_workspace"
         private const val KEY_THEME = "theme"
+        private const val KEY_DARKEN_WEBSITE_CONTENT = "darken_website_content"
         private const val KEY_BLOCK_ADS = "filter_block_ads"
         private const val KEY_BLOCK_TRACKERS = "filter_block_trackers"
         private const val KEY_AUTO_UPDATE_FILTERS = "filter_auto_update"
@@ -1694,9 +1764,7 @@ class MainActivity : Activity() {
         private const val MENU_NEW_WORKSPACE = 11
         private const val MENU_RENAME_WORKSPACE = 12
         private const val MENU_NEW_PROFILE = 13
-        private const val MENU_THEME_SYSTEM = 14
-        private const val MENU_THEME_LIGHT = 15
-        private const val MENU_THEME_DARK = 16
+        private const val MENU_APPEARANCE = 14
         private const val MENU_DELETE_WORKSPACE = 17
         private const val MENU_OPEN_URL = 20
         private const val MENU_BACK = 21

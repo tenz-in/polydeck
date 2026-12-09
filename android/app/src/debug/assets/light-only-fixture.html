@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Light-only darkening fixture</title>
+  <style>
+    body { margin: 0; padding: 24px; color: #17212b; background: #fff; font: 18px system-ui; }
+    article { padding: 22px; margin: 20px 0; border: 1px solid #cbd5df; background: #f5f7fa; }
+    .swatches { display: flex; gap: 12px; margin: 22px 0; }
+    .swatches i { width: 54px; height: 54px; border-radius: 8px; }
+    .swatches i:nth-child(1) { background: #d83c3c; }
+    .swatches i:nth-child(2) { background: #e2b92e; }
+    .swatches i:nth-child(3) { background: #278c62; }
+    .swatches i:nth-child(4) { background: #367bd0; }
+    .swatches i:nth-child(5) { background: #9253bd; }
+    .muted { color: #677484; }
+  </style>
+</head>
+<body>
+  <h1>Light-only content</h1>
+  <p>This fixture has no native dark theme and no dark color-scheme declaration.</p>
+  <article>Darken website content is enabled only in the app's effective Dark appearance.</article>
+  <div class="swatches"><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="muted">Check body, card, text, border and color swatches for readability.</p>
+</body>
+</html>

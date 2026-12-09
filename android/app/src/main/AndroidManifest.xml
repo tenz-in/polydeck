@@ -5,11 +5,11 @@
     <application
         android:allowBackup="false"
         android:label="Polydeck+"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/PolydeckActivityThemeLight"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|uiMode"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
