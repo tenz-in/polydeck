@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polydeck+ profile test</title>
+<style>body{font:16px system-ui,sans-serif;margin:2rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;background:#eee}</style>
+<h1>Controlled profile storage test</h1>
+<p>Debug-only first-party content for verifying cookie and localStorage sharing/isolation.</p>
+<pre id="state">Loading…</pre>
+<script>
+  const marker = new URLSearchParams(location.search).get("set");
+  if (marker) {
+    localStorage.setItem("polydeck-g4-marker", marker);
+    document.cookie = `polydeck-g4-marker=${encodeURIComponent(marker)}; Path=/; SameSite=Lax`;
+  }
+  document.getElementById("state").textContent = [
+    `origin=${location.origin}`,
+    `localStorage=${localStorage.getItem("polydeck-g4-marker") || "<empty>"}`,
+    `cookie=${document.cookie || "<empty>"}`,
+  ].join("\n");
+</script>
+</html>

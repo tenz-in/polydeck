@@ -20,6 +20,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -31,6 +32,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
@@ -55,6 +57,11 @@ class MainActivity : Activity() {
     private lateinit var columnContainer: LinearLayout
     private lateinit var appMenuButton: TextView
     private var profileStore: ProfileStore? = null
+    private val debugAssetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+    }
     private var multiProfileAvailable = false
     private var activeColumnIndex = 0
     private var activeWorkspaceId = ""
@@ -310,6 +317,7 @@ class MainActivity : Activity() {
                         url = record.optString("url"),
                         widthDp = record.optInt("width", DEFAULT_WIDTH_DP).coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP),
                         profileId = record.optString("profile", DEFAULT_PROFILE).ifBlank { DEFAULT_PROFILE },
+                        title = record.optString("title"),
                     ))
                 }
                 workspaces.add(Workspace(id, name, specs, entry.optInt("active", 0)))
@@ -332,8 +340,8 @@ class MainActivity : Activity() {
         if (workspaces.isEmpty() || activeWorkspaceId.isBlank()) return
         currentWorkspace.columns.clear()
         columns.forEach { column ->
-            val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }.orEmpty()
-            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId))
+            val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }.orEmpty().ifBlank { column.url }
+            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId, column.customTitle))
         }
         currentWorkspace.activeColumn = activeColumnIndex
         saveWorkspaces()
@@ -347,7 +355,8 @@ class MainActivity : Activity() {
                 savedColumns.put(JSONObject()
                     .put("url", column.url)
                     .put("width", column.widthDp)
-                    .put("profile", column.profileId))
+                    .put("profile", column.profileId)
+                    .put("title", column.title))
             }
             entries.put(JSONObject()
                 .put("id", workspace.id)
@@ -404,7 +413,7 @@ class MainActivity : Activity() {
         val frame = FrameLayout(this)
         card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         val width = spec.widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId)
+        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId, spec.title, spec.url)
         columns.add(column)
         menuButton.setOnClickListener { showColumnMenu(column) }
         label.setOnClickListener { activateColumn(column) }
@@ -434,8 +443,17 @@ class MainActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.url.scheme !in setOf("http", "https", "about")
 
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                    if (isDebuggable && request.url.host == DEBUG_ASSET_HOST) {
+                        return debugAssetLoader.shouldInterceptRequest(request.url)
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    url?.takeUnless { it == "about:blank" }?.let { column.url = it }
                     if (column.webView === view) saveWorkspace()
                 }
             }
@@ -463,7 +481,8 @@ class MainActivity : Activity() {
         popup.menu.add(Menu.NONE, MENU_ADD_COLUMN, 0, "Add column")
         popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 1, "New workspace")
         popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 2, "Rename workspace")
-        popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 3, "Create browser profile")
+        popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 3, "Delete workspace…").isEnabled = workspaces.size > 1
+        popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 4, "Create browser profile")
         val themes = popup.menu.addSubMenu("Theme")
         themes.add(Menu.NONE, MENU_THEME_SYSTEM, 0, themeTitle(THEME_SYSTEM))
         themes.add(Menu.NONE, MENU_THEME_LIGHT, 1, themeTitle(THEME_LIGHT))
@@ -473,6 +492,7 @@ class MainActivity : Activity() {
                 MENU_ADD_COLUMN -> addColumn()
                 MENU_NEW_WORKSPACE -> promptNewWorkspace()
                 MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
+                MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
                 MENU_NEW_PROFILE -> promptCreateProfile()
                 MENU_THEME_SYSTEM -> setThemeChoice(THEME_SYSTEM)
                 MENU_THEME_LIGHT -> setThemeChoice(THEME_LIGHT)
@@ -506,15 +526,24 @@ class MainActivity : Activity() {
     private fun showColumnMenu(column: BrowserColumn) {
         revealNavigationForInteraction()
         val popup = newPopup(column.menuButton)
-        popup.menu.add(Menu.NONE, MENU_OPEN_URL, 0, "Open website…")
-        popup.menu.add(Menu.NONE, MENU_BACK, 1, "Back").isEnabled = column.webView?.canGoBack() == true
-        popup.menu.add(Menu.NONE, MENU_FORWARD, 2, "Forward").isEnabled = column.webView?.canGoForward() == true
-        popup.menu.add(Menu.NONE, MENU_RELOAD, 3, "Reload")
-        popup.menu.add(Menu.NONE, MENU_PROFILE, 4, "Profile: ${profileName(column.profileId)}")
-        if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 5, "Column width…")
-        popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 6, "Close column").isEnabled = columns.size > 1
+        val index = columns.indexOf(column)
+        popup.menu.add(Menu.NONE, MENU_EDIT_COLUMN, 0, "Edit column…")
+        popup.menu.add(Menu.NONE, MENU_DUPLICATE_COLUMN, 1, "Duplicate column").isEnabled = columns.size < MAX_COLUMNS
+        popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_LEFT, 2, "Move left").isEnabled = index > 0
+        popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_RIGHT, 3, "Move right").isEnabled = index in 0 until columns.lastIndex
+        popup.menu.add(Menu.NONE, MENU_OPEN_URL, 4, "Open website…")
+        popup.menu.add(Menu.NONE, MENU_BACK, 5, "Back").isEnabled = column.webView?.canGoBack() == true
+        popup.menu.add(Menu.NONE, MENU_FORWARD, 6, "Forward").isEnabled = column.webView?.canGoForward() == true
+        popup.menu.add(Menu.NONE, MENU_RELOAD, 7, "Reload")
+        popup.menu.add(Menu.NONE, MENU_PROFILE, 8, "Profile: ${profileName(column.profileId)}")
+        if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 9, "Column width…")
+        popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 10, "Remove column").isEnabled = columns.size > 1
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                MENU_EDIT_COLUMN -> promptEditColumn(column)
+                MENU_DUPLICATE_COLUMN -> duplicateColumn(column)
+                MENU_MOVE_COLUMN_LEFT -> moveColumn(column, -1)
+                MENU_MOVE_COLUMN_RIGHT -> moveColumn(column, 1)
                 MENU_OPEN_URL -> promptNavigate(column)
                 MENU_BACK -> if (column.webView?.canGoBack() == true) column.webView?.goBack()
                 MENU_FORWARD -> if (column.webView?.canGoForward() == true) column.webView?.goForward()
@@ -528,11 +557,84 @@ class MainActivity : Activity() {
         popup.show()
     }
 
+    private fun promptEditColumn(column: BrowserColumn) {
+        if (columns.none { it === column }) return
+        val content = LinearLayout(themeContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val titleField = EditText(themeContext()).apply {
+            hint = "Column title (optional)"
+            setSingleLine(true)
+            setText(column.customTitle)
+            setSelection(text.length)
+        }
+        val urlField = EditText(themeContext()).apply {
+            hint = "https://example.com"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(column.webView?.url?.takeUnless { it == "about:blank" } ?: column.url)
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        content.addView(titleField, LinearLayout.LayoutParams(-1, dp(56)))
+        content.addView(urlField, LinearLayout.LayoutParams(-1, dp(56)))
+        dialogBuilder().setTitle("Edit column").setView(content)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val rawUrl = urlField.text.toString().trim()
+                val destination = if (rawUrl.isBlank()) "" else normalizeUrl(rawUrl)
+                if (destination == null) {
+                    showMessage("Enter a valid HTTP or HTTPS address.")
+                    return@setPositiveButton
+                }
+                column.customTitle = titleField.text.toString().trim()
+                column.url = destination
+                updateColumnHeader(column)
+                updateLabels()
+                if (destination.isBlank()) column.webView?.loadUrl("about:blank")
+                else if (column.webView?.url != destination) column.webView?.loadUrl(destination)
+                saveWorkspace()
+            }
+            .show()
+    }
+
+    private fun duplicateColumn(source: BrowserColumn) {
+        if (columns.size >= MAX_COLUMNS) {
+            showMessage("A workspace can have up to $MAX_COLUMNS columns.")
+            return
+        }
+        val index = columns.indexOf(source)
+        if (index < 0) return
+        val displayTitle = source.customTitle.ifBlank { "Column ${index + 1}" }
+        addColumn(ColumnSpec(
+            url = source.webView?.url?.takeUnless { it == "about:blank" } ?: source.url,
+            widthDp = source.preferredWidthDp,
+            profileId = source.profileId,
+            title = "$displayTitle copy",
+        ))
+    }
+
+    private fun moveColumn(column: BrowserColumn, offset: Int) {
+        val from = columns.indexOf(column)
+        val to = from + offset
+        if (from < 0 || to !in columns.indices) return
+        val active = columns.getOrNull(activeColumnIndex)
+        columns.removeAt(from)
+        columns.add(to, column)
+        columnContainer.removeView(column.card)
+        columnContainer.addView(column.card, to, column.card.layoutParams)
+        activeColumnIndex = columns.indexOf(active).coerceAtLeast(0)
+        columns.forEachIndexed { index, item -> updateColumnHeader(item, index) }
+        updateLabels()
+        saveWorkspace()
+        updateAdaptiveLayout(scrollToActive = true)
+    }
+
     private fun showColumnPicker() {
         revealNavigationForInteraction()
         val popup = newPopup(phoneColumnButton)
         columns.forEachIndexed { index, column ->
-            popup.menu.add(Menu.NONE, COLUMN_MENU_BASE + index, index, "Column ${index + 1}${profileSuffix(column.profileId)}")
+            popup.menu.add(Menu.NONE, COLUMN_MENU_BASE + index, index, "${columnDisplayTitle(column, index)}${profileSuffix(column.profileId)}")
         }
         popup.setOnMenuItemClickListener { item ->
             selectColumn(item.itemId - COLUMN_MENU_BASE)
@@ -622,7 +724,7 @@ class MainActivity : Activity() {
     private fun changeColumnProfile(column: BrowserColumn, profile: BrowserProfile) {
         if (!multiProfileAvailable || columns.none { it === column }) return
         val oldWebView = column.webView
-        val url = oldWebView?.url?.takeUnless { it == "about:blank" }.orEmpty()
+        val url = oldWebView?.url?.takeUnless { it == "about:blank" }.orEmpty().ifBlank { column.url }
         if (oldWebView != null) destroyWebView(oldWebView)
         column.profileId = profile.id
         val replacement = createWebView(column)
@@ -702,6 +804,29 @@ class MainActivity : Activity() {
                     updateLabels()
                     saveWorkspace()
                 }
+            }
+            .show()
+    }
+
+    private fun confirmDeleteWorkspace() {
+        if (workspaces.size <= 1) {
+            showMessage("Keep at least one workspace.")
+            return
+        }
+        val deletedId = activeWorkspaceId
+        val deletedName = currentWorkspace.name
+        dialogBuilder().setTitle("Delete workspace?")
+            .setMessage("Delete ‘$deletedName’ and its saved column layout? Browser profiles and their data will remain.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                if (workspaces.size <= 1 || workspaces.none { it.id == deletedId }) return@setPositiveButton
+                val deletedIndex = workspaces.indexOfFirst { it.id == deletedId }
+                val replacement = workspaces.getOrNull((deletedIndex + 1) % workspaces.size)
+                    ?: workspaces.first { it.id != deletedId }
+                switchWorkspace(replacement.id)
+                workspaces.removeAll { it.id == deletedId }
+                saveWorkspaces()
+                updateLabels()
             }
             .show()
     }
@@ -898,22 +1023,25 @@ class MainActivity : Activity() {
     private fun updateLabels() {
         if (workspaces.none { it.id == activeWorkspaceId }) return
         workspaceButton.text = "${currentWorkspace.name}  ⌄"
-        phoneColumnButton.text = "Column ${activeColumnIndex + 1}  ⌄"
+        phoneColumnButton.text = "${columnDisplayTitle(columns[activeColumnIndex], activeColumnIndex)}  ⌄"
         phoneColumnPosition.text = "${activeColumnIndex + 1}/${columns.size}"
         phoneColumnPosition.setTextColor(palette.muted)
-        phoneColumnButton.contentDescription = "Column ${activeColumnIndex + 1} of ${columns.size}, choose column"
+        phoneColumnButton.contentDescription = "${columnDisplayTitle(columns[activeColumnIndex], activeColumnIndex)}, column ${activeColumnIndex + 1} of ${columns.size}, choose column"
         columns.getOrNull(activeColumnIndex)?.webView?.scrollY?.let { columns[activeColumnIndex].lastScrollY = it }
         columns.forEachIndexed { index, column -> updateColumnHeader(column, index) }
     }
 
     private fun updateColumnHeader(column: BrowserColumn, index: Int = columns.indexOf(column)) {
-        column.title.text = "Column ${index + 1}"
+        column.title.text = columnDisplayTitle(column, index)
         column.card.setBackgroundColor(palette.surface)
         column.title.setTextColor(if (index == activeColumnIndex) palette.text else palette.muted)
         column.menuButton.setTextColor(palette.muted)
         column.menuButton.background = null
         columnContainer.invalidate()
     }
+
+    private fun columnDisplayTitle(column: BrowserColumn, index: Int): String =
+        column.customTitle.ifBlank { "Column ${index + 1}" }
 
     private fun scrollToColumn(column: BrowserColumn, smooth: Boolean = true) {
         horizontalScroll.post {
@@ -1057,7 +1185,12 @@ class MainActivity : Activity() {
     }
 
     private data class BrowserProfile(val id: String, val name: String)
-    private data class ColumnSpec(var url: String = "", var widthDp: Int = DEFAULT_WIDTH_DP, var profileId: String = DEFAULT_PROFILE)
+    private data class ColumnSpec(
+        var url: String = "",
+        var widthDp: Int = DEFAULT_WIDTH_DP,
+        var profileId: String = DEFAULT_PROFILE,
+        var title: String = "",
+    )
     private data class Workspace(val id: String, var name: String, val columns: MutableList<ColumnSpec>, var activeColumn: Int = 0)
     private enum class UiRole { NORMAL, SELECTED }
     private data class BrowserColumn(
@@ -1069,6 +1202,8 @@ class MainActivity : Activity() {
         val frame: FrameLayout,
         var preferredWidthDp: Int,
         var profileId: String,
+        var customTitle: String = "",
+        var url: String = "",
         var webView: WebView? = null,
         var lastScrollY: Int = 0,
     )
@@ -1084,6 +1219,7 @@ class MainActivity : Activity() {
         private const val STATE_ACTIVE_COLUMN = "active_column"
         private const val STATE_ACTIVE_WORKSPACE = "active_workspace_state"
         private const val DEFAULT_PROFILE = "polydeck-default"
+        private const val DEBUG_ASSET_HOST = "appassets.androidplatform.net"
         private const val PROFILE_PREFIX = "polydeck-"
         private const val DEFAULT_WORKSPACE_ID = "polydeck-personal"
         private const val DEFAULT_WIDTH_DP = 440
@@ -1112,6 +1248,7 @@ class MainActivity : Activity() {
         private const val MENU_THEME_SYSTEM = 14
         private const val MENU_THEME_LIGHT = 15
         private const val MENU_THEME_DARK = 16
+        private const val MENU_DELETE_WORKSPACE = 17
         private const val MENU_OPEN_URL = 20
         private const val MENU_BACK = 21
         private const val MENU_FORWARD = 22
@@ -1119,6 +1256,10 @@ class MainActivity : Activity() {
         private const val MENU_PROFILE = 24
         private const val MENU_COLUMN_WIDTH = 25
         private const val MENU_CLOSE_COLUMN = 26
+        private const val MENU_EDIT_COLUMN = 27
+        private const val MENU_DUPLICATE_COLUMN = 28
+        private const val MENU_MOVE_COLUMN_LEFT = 29
+        private const val MENU_MOVE_COLUMN_RIGHT = 30
     }
 
     private class ColumnScrollView(context: Context) : HorizontalScrollView(context) {
