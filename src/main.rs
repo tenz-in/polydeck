@@ -649,6 +649,21 @@ fn review_mode_enabled() -> bool {
         .any(|arg| arg == "--phase-f4-review-mode" || arg == "--phase-f4-eval-eight-columns")
 }
 
+fn review_initial_column_count(args: &[String]) -> Result<usize, String> {
+    let Some(value) = args
+        .windows(2)
+        .find(|pair| pair[0] == "--phase-f7-review-columns")
+        .map(|pair| pair[1].as_str())
+    else {
+        return Ok(2);
+    };
+    value
+        .parse::<usize>()
+        .ok()
+        .filter(|count| (1..=workspace::REVIEW_MAX_COLUMNS).contains(count))
+        .ok_or_else(|| "F7 review column count must be between 1 and 8.".to_owned())
+}
+
 fn is_external_profile_probe_binary() -> bool {
     std::env::current_exe()
         .ok()
@@ -3879,7 +3894,13 @@ fn main() {
         startup_diagnostics::StartupDiagnostics::record_marker("process-start");
     }
     let initial_count = if review_mode {
-        2
+        match review_initial_column_count(&args) {
+            Ok(count) => count,
+            Err(error) => {
+                eprintln!("{error}");
+                return;
+            }
+        }
     } else {
         args.windows(2)
             .find(|pair| pair[0] == "--phase-c-native-views")
@@ -4672,6 +4693,25 @@ mod tests {
             review_mode: true,
             ..full
         }));
+    }
+
+    #[test]
+    fn f7_review_initial_column_count_is_bounded_to_one_through_eight() {
+        assert_eq!(review_initial_column_count(&[]).unwrap(), 2);
+        assert_eq!(
+            review_initial_column_count(&["--phase-f7-review-columns".into(), "4".into()]).unwrap(),
+            4
+        );
+        assert_eq!(
+            review_initial_column_count(&["--phase-f7-review-columns".into(), "8".into()]).unwrap(),
+            8
+        );
+        for invalid in ["0", "9", "many"] {
+            assert!(
+                review_initial_column_count(&["--phase-f7-review-columns".into(), invalid.into()])
+                    .is_err()
+            );
+        }
     }
 
     #[test]

@@ -407,11 +407,16 @@ mod windows_metrics {
             .to_string()
     }
 
-    fn test_run_dir() -> PathBuf {
+    fn test_run_dir(view_count: usize) -> PathBuf {
         let base = env::var_os("PHASE_C_TEST_TEMP_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(env::temp_dir);
-        base.join(format!("PolydeckPlus-PhaseC-Rust-{}", timestamp_suffix()))
+        let prefix = if view_count > 4 {
+            "run-PolydeckPlus-F4-review"
+        } else {
+            "PolydeckPlus-PhaseC-Rust"
+        };
+        base.join(format!("{prefix}-{}", timestamp_suffix()))
     }
 
     struct TestRunRoots {
@@ -424,10 +429,10 @@ mod windows_metrics {
 
     impl TestRunRoots {
         fn create(view_count: usize, external_probe: bool) -> io::Result<Self> {
-            if !(1..=4).contains(&view_count) {
-                return Err(io::Error::other("fixture view count must be one to four"));
+            if !(1..=8).contains(&view_count) {
+                return Err(io::Error::other("fixture view count must be one to eight"));
             }
-            let root = test_run_dir();
+            let root = test_run_dir(view_count);
             let roots = Self {
                 profiles: root.join("profiles"),
                 config: root.join("config"),
@@ -443,37 +448,42 @@ mod windows_metrics {
             ] {
                 fs::create_dir_all(path)?;
             }
-            let columns: Vec<_> = (0..view_count)
-                .map(|index| {
-                    let profile_id = if index < 2 { "shared" } else { "isolated" };
-                    serde_json::json!({
-                        "id": format!("metric-column-{}", index + 1),
-                        "title": format!("Fixture {}", index + 1),
-                        "url": if external_probe { "https://example.com/" } else { "https://tauri.localhost/site-probe.html" },
-                        "width": 1.0 / view_count as f64,
-                        "profileId": profile_id,
-                        "kind": "website",
-                        "refreshMinutes": null
+            // The ordinary metrics modes seed their exact test configuration.
+            // Eight-view review uses the app's explicitly isolated F4 review mode,
+            // whose roots must be empty on first launch.
+            if view_count <= 4 {
+                let columns: Vec<_> = (0..view_count)
+                    .map(|index| {
+                        let profile_id = if index < 2 { "shared" } else { "isolated" };
+                        serde_json::json!({
+                            "id": format!("metric-column-{}", index + 1),
+                            "title": format!("Fixture {}", index + 1),
+                            "url": if external_probe { "https://example.com/" } else { "https://tauri.localhost/site-probe.html" },
+                            "width": 1.0 / view_count as f64,
+                            "profileId": profile_id,
+                            "kind": "website",
+                            "refreshMinutes": null
+                        })
                     })
-                })
-                .collect();
-            let config = serde_json::json!({
-                "formatVersion": 3,
-                "theme": "system",
-                "toolbarVisible": true,
-                "activeWorkspaceId": "d6-metrics",
-                "workspaces": [{
-                    "id": "d6-metrics",
-                    "name": "D6 Disposable Metrics",
-                    "selectedId": "metric-column-1",
-                    "columns": columns
-                }]
-            });
-            fs::write(
-                roots.config.join("workspaces.json"),
-                serde_json::to_vec_pretty(&config)
-                    .map_err(|error| io::Error::other(error.to_string()))?,
-            )?;
+                    .collect();
+                let config = serde_json::json!({
+                    "formatVersion": 3,
+                    "theme": "system",
+                    "toolbarVisible": true,
+                    "activeWorkspaceId": "d6-metrics",
+                    "workspaces": [{
+                        "id": "d6-metrics",
+                        "name": "D6 Disposable Metrics",
+                        "selectedId": "metric-column-1",
+                        "columns": columns
+                    }]
+                });
+                fs::write(
+                    roots.config.join("workspaces.json"),
+                    serde_json::to_vec_pretty(&config)
+                        .map_err(|error| io::Error::other(error.to_string()))?,
+                )?;
+            }
             Ok(roots)
         }
 
@@ -489,20 +499,35 @@ mod windows_metrics {
         external_probe: bool,
     ) -> io::Result<Child> {
         let mut command = Command::new(app);
-        command
-            .arg("--phase-c-native-views")
-            .arg(view_count.to_string())
-            .arg("--phase-c-visible-views")
-            .arg(view_count.to_string())
-            .arg("--phase-c-test-profile-root")
-            .arg(&roots.profiles)
-            .arg("--phase-d-test-config-root")
-            .arg(&roots.config)
-            .arg("--phase-d-test-rss-cache-root")
-            .arg(&roots.cache)
-            .arg("--phase-d-test-diagnostics-root")
-            .arg(&roots.diagnostics)
-            .current_dir(env::current_dir()?);
+        if view_count > 4 {
+            command
+                .arg("--phase-f4-review-mode")
+                .arg("--phase-f7-review-columns")
+                .arg(view_count.to_string())
+                .arg("--phase-d-test-config-root")
+                .arg(&roots.config)
+                .arg("--phase-d-test-profile-root")
+                .arg(&roots.profiles)
+                .arg("--phase-d-test-rss-cache-root")
+                .arg(&roots.cache)
+                .arg("--phase-d-test-diagnostics-root")
+                .arg(&roots.diagnostics);
+        } else {
+            command
+                .arg("--phase-c-native-views")
+                .arg(view_count.to_string())
+                .arg("--phase-c-visible-views")
+                .arg(view_count.to_string())
+                .arg("--phase-c-test-profile-root")
+                .arg(&roots.profiles)
+                .arg("--phase-d-test-config-root")
+                .arg(&roots.config)
+                .arg("--phase-d-test-rss-cache-root")
+                .arg(&roots.cache)
+                .arg("--phase-d-test-diagnostics-root")
+                .arg(&roots.diagnostics);
+        }
+        command.current_dir(env::current_dir()?);
         if external_probe {
             command.arg("--phase-c-external-profile-probe");
         }
@@ -1020,7 +1045,7 @@ mod windows_metrics {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        if let Err(error) = wait_ready(
+        let (ready_duration, _) = match wait_ready(
             &mut child,
             start,
             app,
@@ -1029,19 +1054,22 @@ mod windows_metrics {
             launched_at,
             Duration::from_secs(30),
         ) {
-            if root_window(child.id(), "Polydeck+").is_some() {
-                let shutdown_ms = wait_for_normal_close(
-                    &mut child,
-                    start,
-                    &roots.diagnostics,
-                    Duration::from_secs(30),
-                )?;
-                let _ = child.wait()?;
-                write_shutdown_summary(output, view_count, shutdown_ms)?;
-                roots.cleanup()?;
+            Ok(ready) => ready,
+            Err(error) => {
+                if root_window(child.id(), "Polydeck+").is_some() {
+                    let shutdown_ms = wait_for_normal_close(
+                        &mut child,
+                        start,
+                        &roots.diagnostics,
+                        Duration::from_secs(30),
+                    )?;
+                    let _ = child.wait()?;
+                    write_shutdown_summary(output, view_count, shutdown_ms)?;
+                    roots.cleanup()?;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
+        };
         if active {
             println!(
                 "Press Enter to start the 15-minute measurement interval, then run the controlled active browsing sequence (scroll, navigate, back) across {view_count} fixture columns throughout the interval. The CPU threshold is evaluated over the final five minutes."
@@ -1167,13 +1195,15 @@ mod windows_metrics {
         ));
         let body = if active {
             format!(
-                "{{\n  \"view_count\": {view_count},\n  \"duration_seconds\": {},\n  \"cpu_interval\": \"final 300 seconds\",\n  \"mean_cpu_percent_all_cores\": {mean_cpu:.3},\n  \"threshold_percent\": 35,\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"cpu_samples_in_final_interval\": {}\n}}\n",
+                "{{\n  \"view_count\": {view_count},\n  \"launch_to_native_views_ready_ms\": {:.1},\n  \"duration_seconds\": {},\n  \"cpu_interval\": \"final 300 seconds\",\n  \"mean_cpu_percent_all_cores\": {mean_cpu:.3},\n  \"threshold_percent\": 35,\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"cpu_samples_in_final_interval\": {}\n}}\n",
+                ready_duration.as_secs_f64() * 1000.0,
                 duration.as_secs(),
                 final_five_minutes.len()
             )
         } else {
             format!(
-                "{{\n  \"view_count\": {view_count},\n  \"duration_seconds\": {},\n  \"settling_seconds\": 300,\n  \"measurement_window_seconds\": 300,\n  \"private_working_set_peak_bytes_after_settling\": {peak},\n  \"threshold_bytes\": {},\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"measurement_samples\": {}\n}}\n",
+                "{{\n  \"view_count\": {view_count},\n  \"launch_to_native_views_ready_ms\": {:.1},\n  \"duration_seconds\": {},\n  \"settling_seconds\": 300,\n  \"measurement_window_seconds\": 300,\n  \"private_working_set_peak_bytes_after_settling\": {peak},\n  \"threshold_bytes\": {},\n  \"threshold_pass\": {threshold_pass},\n  \"samples\": {sample},\n  \"measurement_samples\": {}\n}}\n",
+                ready_duration.as_secs_f64() * 1000.0,
                 duration.as_secs(),
                 if threshold_applicable {
                     "1200000000"
@@ -1370,6 +1400,7 @@ mod windows_metrics {
             "idle1" => sample_view_count(&app, &output, Duration::from_secs(600), false, 1),
             "idle2" => sample_view_count(&app, &output, Duration::from_secs(600), false, 2),
             "idle4" => sample_view_count(&app, &output, Duration::from_secs(600), false, 4),
+            "idle8" => sample_view_count(&app, &output, Duration::from_secs(600), false, 8),
             "active4" => {
                 let seconds = args
                     .get(4)
@@ -1393,7 +1424,7 @@ mod windows_metrics {
 
     #[cfg(test)]
     mod tests {
-        use super::{ProcRow, tracked_rows};
+        use super::{ProcRow, TestRunRoots, tracked_rows};
         use std::collections::BTreeMap;
 
         #[test]
@@ -1414,6 +1445,22 @@ mod windows_metrics {
             let active = tracked_rows(&tracked, &one_remaining);
             assert_eq!(active.len(), 1);
             assert_eq!(active[0].pid, 101);
+        }
+
+        #[test]
+        fn eight_view_review_roots_are_empty_and_disposable() {
+            let roots = TestRunRoots::create(8, false).expect("eight-view roots");
+            assert!(
+                roots
+                    .root
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("run-"))
+            );
+            assert!(!roots.config.join("workspaces.json").exists());
+            assert!(roots.profiles.exists());
+            assert!(roots.cache.exists());
+            assert!(roots.diagnostics.exists());
+            roots.cleanup().expect("remove disposable roots");
         }
     }
 }

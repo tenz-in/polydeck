@@ -202,9 +202,24 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 
 **F6.3 practical stabilization (2026-12-08):** bounded waits now check cancellation/generation frequently; partial end movement receives one bounded dynamic-load wait and at most two zero-progress probes; root scrolling that never moves reports that nested scrollers are unsupported. The call ceiling is 64 for 60 requested viewport steps plus bounded boundary probes; the operation remains capped at 35 seconds. The GIF timer follows its 30 ms average frame interval. Release-mode synthetic Windows runs exercised Soft, Medium, Strong and Extreme, including dynamic content past the prior static boundary, end-of-content, native Cancel, and a nested-only fixture. The target-only overlay disappeared after each terminal result; normal application-window exit returned code 0. The agent's owned-dialog input limitation prevented loading any public test site, so Reddit, Bluesky, news, and generic live-site compatibility remain PENDING. Owner review of the combined build, isolated Cancel latency, focus/geometry transitions, Escape/navigation/workspace/shutdown races, mixed-DPI/monitor placement, 64-call/35-second exhaustion, missing-callback recovery and process-family cleanup also remain PENDING. Live screenshots were inspected but not exported; no owner acceptance, Full Technical GO, Product GO, or F7 start is claimed. See [F6.3 report](evidence/f6/F6_3_PRACTICAL_ACCEPTANCE.md) and [sanitized runtime trace](evidence/f6/F6_3_RUNTIME_TRACE.txt). F3 remains deferred; F7 criteria remain mandatory.
 
-## F7 — Windows distribution and release readiness
+## F7 — Windows final refinements and release readiness
 
-### Work
+### F7.1 — Final Windows refinements and modifier-wheel navigation
+
+**Status:** Ready for owner review; owner review pending.
+**Baseline:** `08464d7`.
+
+- Review the existing horizontal navigation path and retain the Rust-authoritative offset, scrollbar, and Previous/Next controls.
+- Reassess Alt+wheel against documented native WebView2 and pinned Tauri/Wry input APIs. Do not use global hooks, private Chromium HWND traversal, framework forks, or external-page scripts. If no supported route is available, record it as a desirable deferred enhancement.
+- Keep ordinary capacity at four unless all applicable eight-view geometry, persistence, DPI, lifecycle, CPU, resource and comparative-workload criteria pass.
+- Use isolated synthetic roots for capacity validation. Keep release thresholds and owner/product criteria unchanged.
+- Perform a bounded visual/interaction coherence review without redesigning the existing menus, dialogs, themes or controls.
+
+See the [F7.1 Windows refinements report](evidence/f7/F7_1_WINDOWS_REFINEMENTS.md) for the current decision and evidence. The exploratory eight-view idle sample and automated regression suites are complete. The four-view shutdown trace remains inconclusive; owner review is still required to close this package. F7.2 has not started.
+
+### F7.2 — Windows distribution and release readiness
+
+#### Work
 
 - Evaluate installer and portable distributions, including WebView2 Evergreen runtime prerequisite/bootstrap behavior and profile/config location.
 - Produce reproducible release packaging with correct Apache-2.0 notices, application metadata, icon/branding, versioning and clean upgrade/uninstall behavior.
@@ -212,7 +227,7 @@ The owner approved Feed Rewind as a future product package. This package is sepa
 - Run dependency/advisory review, security regression suite, release performance matrix, stability, profile migration and product acceptance.
 - Produce support notes that describe local profile/config backup without copying credentials or session data into the repository.
 
-### Exit criteria
+#### Exit criteria
 
 - Installer and portable option are compared and the owner selects the supported format(s).
 - New install, upgrade, rollback and uninstall are validated without deleting or overwriting browser profiles or user workspace data unexpectedly.
