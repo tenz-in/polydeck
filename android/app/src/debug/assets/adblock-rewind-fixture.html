@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polydeck+ G5 controlled fixture</title>
+<style>body{font:16px system-ui;margin:20px}section{height:55vh;padding:12px;border-bottom:1px solid #888}#status{position:sticky;top:0;background:#fff;padding:8px}</style>
+<h1>G5 controlled fixture</h1>
+<script>const messages=[];function report(value){messages.push(value);document.getElementById('status').textContent=messages.join(' · ')}</script>
+<div id="status">Loading controlled ad and tracker requests…</div>
+<img alt="controlled tracker" src="https://tracker.test/pixel.png" onload="report('tracker response received')" onerror="report('tracker request failed or blocked')">
+<script src="https://ads.test/ad.js" onload="report('ad response received')" onerror="report('ad request failed or blocked')"></script>
+<main id="feed"></main>
+<script>
+  const feed = document.getElementById('feed');
+  let section = 0;
+  function append() {
+    const item = document.createElement('section');
+    item.textContent = `Controlled feed item ${++section}`;
+    feed.appendChild(item);
+  }
+  for (let i = 0; i < 8; i++) append();
+  let more = 0;
+  const loader = setInterval(() => {
+    if (++more > 100) clearInterval(loader);
+    else append();
+  }, 650);
+</script>
+</html>

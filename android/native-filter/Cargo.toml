@@ -1,0 +1,13 @@
+[package]
+name = "polydeck-android-filter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "polydeck_filter"
+crate-type = ["cdylib"]
+
+[dependencies]
+adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+jni = "=0.21.1"

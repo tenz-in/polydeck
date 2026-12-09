@@ -24,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -37,7 +38,13 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : Activity() {
     private val columns = mutableListOf<BrowserColumn>()
@@ -73,6 +80,11 @@ class MainActivity : Activity() {
     private var scrollDirection = 0
     private var scrollDistancePx = 0
     private var suppressScrollUntil = 0L
+    private val rewindHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var activeRewind: RewindOperation? = null
+    private val filterUpdateRunning = AtomicBoolean(false)
+    private val filterEngineInitDone = AtomicBoolean(false)
+    private val blockedRequestCount = AtomicLong(0)
 
     private val currentWorkspace: Workspace
         get() = workspaces.first { it.id == activeWorkspaceId }
@@ -84,6 +96,7 @@ class MainActivity : Activity() {
         profileStore = if (multiProfileAvailable) ProfileStore.getInstance() else null
         loadProfiles()
         loadWorkspaces()
+        initializeFilterEngine()
         themeChoice = preferences().getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
         buildShell()
         applyTheme()
@@ -92,6 +105,10 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (activeRewind != null) {
+            cancelRewind("cancelled")
+            return
+        }
         val webView = columns.getOrNull(activeColumnIndex)?.webView
         if (webView?.canGoBack() == true) webView.goBack() else super.onBackPressed()
     }
@@ -99,9 +116,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         columns.forEach { it.webView?.onResume() }
+        maybeAutoUpdateFilterLists()
     }
 
     override fun onPause() {
+        cancelRewind("application paused")
         columns.forEach { it.webView?.onPause() }
         saveWorkspace()
         super.onPause()
@@ -133,6 +152,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        cancelRewind("application closed")
         columns.forEach { destroyWebView(it.webView) }
         columns.clear()
         super.onDestroy()
@@ -318,6 +338,7 @@ class MainActivity : Activity() {
                         widthDp = record.optInt("width", DEFAULT_WIDTH_DP).coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP),
                         profileId = record.optString("profile", DEFAULT_PROFILE).ifBlank { DEFAULT_PROFILE },
                         title = record.optString("title"),
+                        filterPolicy = record.optString("filterPolicy", FILTER_INHERIT),
                     ))
                 }
                 workspaces.add(Workspace(id, name, specs, entry.optInt("active", 0)))
@@ -341,7 +362,7 @@ class MainActivity : Activity() {
         currentWorkspace.columns.clear()
         columns.forEach { column ->
             val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }.orEmpty().ifBlank { column.url }
-            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId, column.customTitle))
+            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId, column.customTitle, column.filterPolicy))
         }
         currentWorkspace.activeColumn = activeColumnIndex
         saveWorkspaces()
@@ -356,7 +377,8 @@ class MainActivity : Activity() {
                     .put("url", column.url)
                     .put("width", column.widthDp)
                     .put("profile", column.profileId)
-                    .put("title", column.title))
+                    .put("title", column.title)
+                    .put("filterPolicy", column.filterPolicy))
             }
             entries.put(JSONObject()
                 .put("id", workspace.id)
@@ -413,7 +435,7 @@ class MainActivity : Activity() {
         val frame = FrameLayout(this)
         card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         val width = spec.widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId, spec.title, spec.url)
+        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId, spec.title, spec.url, spec.filterPolicy)
         columns.add(column)
         menuButton.setOnClickListener { showColumnMenu(column) }
         label.setOnClickListener { activateColumn(column) }
@@ -448,11 +470,16 @@ class MainActivity : Activity() {
                     if (isDebuggable && request.url.host == DEBUG_ASSET_HOST) {
                         return debugAssetLoader.shouldInterceptRequest(request.url)
                     }
+                    if (shouldBlockRequest(column, request)) {
+                        blockedRequestCount.incrementAndGet()
+                        return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
+                    }
                     return super.shouldInterceptRequest(view, request)
                 }
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    cancelRewindForColumn(column, "page navigation")
                     url?.takeUnless { it == "about:blank" }?.let { column.url = it }
                     if (column.webView === view) saveWorkspace()
                 }
@@ -479,6 +506,7 @@ class MainActivity : Activity() {
         revealNavigationForInteraction()
         val popup = newPopup(appMenuButton)
         popup.menu.add(Menu.NONE, MENU_ADD_COLUMN, 0, "Add column")
+        popup.menu.add(Menu.NONE, MENU_FILTER_SETTINGS, 1, "Ad & tracker blocking…")
         popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 1, "New workspace")
         popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 2, "Rename workspace")
         popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 3, "Delete workspace…").isEnabled = workspaces.size > 1
@@ -490,6 +518,7 @@ class MainActivity : Activity() {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_ADD_COLUMN -> addColumn()
+                MENU_FILTER_SETTINGS -> showFilterSettings()
                 MENU_NEW_WORKSPACE -> promptNewWorkspace()
                 MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
                 MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
@@ -501,6 +530,262 @@ class MainActivity : Activity() {
             true
         }
         popup.show()
+    }
+
+    private fun initializeFilterEngine() {
+        Thread {
+            val files = filterListFiles()
+            val loaded = if (files.first.isFile && files.second.isFile) {
+                runCatching {
+                    val ads = files.first.readText()
+                    val trackers = files.second.readText()
+                    validListPair(ads, trackers) && AndroidFilter.initialize(ads, trackers)
+                }.getOrDefault(false)
+            } else false
+            val debug = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val ready = if (debug) runCatching { AndroidFilter.initializeDebugFixture() }.getOrDefault(false)
+                else loaded || runCatching { AndroidFilter.initializeBundled() }.getOrDefault(false)
+            runOnUiThread {
+                filterEngineInitDone.set(true)
+                if (!ready && (filterAdsEnabled() || filterTrackersEnabled())) {
+                    showMessage("Ad and tracker filtering could not be initialized; requests are allowed.")
+                }
+                maybeAutoUpdateFilterLists()
+            }
+        }.apply { name = "polydeck-filter-init" }.start()
+    }
+
+    private fun filterListFiles(): Pair<java.io.File, java.io.File> {
+        val directory = java.io.File(filesDir, "filter-lists").apply { mkdirs() }
+        return java.io.File(directory, "easylist.txt") to java.io.File(directory, "easyprivacy.txt")
+    }
+
+    private fun showFilterSettings() {
+        revealNavigationForInteraction()
+        val body = LinearLayout(themeContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        fun option(label: String, key: String): CheckBox = CheckBox(themeContext()).apply {
+            text = label
+            isChecked = preferences().getBoolean(key, false)
+            minHeight = dp(48)
+        }.also { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        val ads = option("Block ads", KEY_BLOCK_ADS)
+        val trackers = option("Block trackers", KEY_BLOCK_TRACKERS)
+        val automatic = option("Update filter lists automatically", KEY_AUTO_UPDATE_FILTERS)
+        val details = TextView(themeContext()).apply {
+            val updateNote = preferences().getString(KEY_FILTER_UPDATE_NOTE, null)
+            text = "EasyList + EasyPrivacy · ${filterListVersion()}\n${blockedRequestCount.get()} requests blocked this session" +
+                (updateNote?.let { "\n$it" } ?: "")
+            textSize = 12f
+            setTextColor(palette.muted)
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        body.addView(details)
+        dialogBuilder().setTitle("Ad & tracker blocking")
+            .setView(body)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Update lists", null)
+            .setPositiveButton("Save") { _, _ ->
+                preferences().edit()
+                    .putBoolean(KEY_BLOCK_ADS, ads.isChecked)
+                    .putBoolean(KEY_BLOCK_TRACKERS, trackers.isChecked)
+                    .putBoolean(KEY_AUTO_UPDATE_FILTERS, automatic.isChecked)
+                    .apply()
+                if (automatic.isChecked) maybeAutoUpdateFilterLists()
+            }
+            .create().apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        updateFilterLists(manual = true)
+                    }
+                }
+                show()
+            }
+    }
+
+    private fun maybeAutoUpdateFilterLists() {
+        if (!filterEngineInitDone.get()) return
+        if (!preferences().getBoolean(KEY_AUTO_UPDATE_FILTERS, false)) return
+        val last = preferences().getLong(KEY_FILTER_UPDATED_AT, 0L)
+        if (System.currentTimeMillis() - last >= FILTER_UPDATE_INTERVAL_MS) updateFilterLists(manual = false)
+    }
+
+    private fun updateFilterLists(manual: Boolean) {
+        if (!filterUpdateRunning.compareAndSet(false, true)) {
+            if (manual) showMessage("A filter-list update is already running.")
+            return
+        }
+        if (manual) showMessage("Updating EasyList and EasyPrivacy…")
+        Thread {
+            var success = false
+            var failureNote: String? = null
+            try {
+                val ads = downloadFilterList(EASYLIST_URL, "EasyList")
+                val trackers = downloadFilterList(EASYPRIVACY_URL, "EasyPrivacy")
+                if (!validListPair(ads, trackers) || !AndroidFilter.initialize(ads, trackers)) {
+                    error("The downloaded filter lists could not be activated.")
+                }
+                val files = filterListFiles()
+                atomicWrite(files.first, ads)
+                atomicWrite(files.second, trackers)
+                preferences().edit()
+                    .putString(KEY_FILTER_VERSION, listMetadata(ads)["Version"])
+                    .putLong(KEY_FILTER_UPDATED_AT, System.currentTimeMillis())
+                    .putString(KEY_FILTER_UPDATE_NOTE, "Filter lists updated successfully.")
+                    .apply()
+                success = true
+            } catch (error: Exception) {
+                // Keep the last working engine and stored list generation.
+                failureNote = when (error) {
+                    is java.net.UnknownHostException -> "Update unavailable: network could not reach the list service."
+                    is javax.net.ssl.SSLException -> "Update unavailable: secure connection failed."
+                    is java.io.IOException -> "Update failed while downloading the lists."
+                    else -> "Update failed validation or activation; prior lists remain active."
+                }
+                preferences().edit().putString(KEY_FILTER_UPDATE_NOTE, failureNote).apply()
+            } finally {
+                filterUpdateRunning.set(false)
+            }
+            if (manual) runOnUiThread {
+                showMessage(if (success) "Filter lists updated." else failureNote ?: "Filter-list update failed; the previous lists remain active.")
+            }
+        }.apply { name = "polydeck-filter-updater" }.start()
+    }
+
+    private fun downloadFilterList(address: String, expectedTitle: String): String {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "PolydeckPlus-Android")
+        }
+        try {
+            connection.connect()
+            check(connection.url.protocol == "https" && connection.responseCode == HttpURLConnection.HTTP_OK)
+            check(connection.contentLengthLong in -1..MAX_FILTER_LIST_BYTES.toLong())
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    check(output.size() + count <= MAX_FILTER_LIST_BYTES)
+                    output.write(buffer, 0, count)
+                }
+            }
+            val text = output.toString(Charsets.UTF_8.name())
+            val metadata = listMetadata(text)
+            check(text.startsWith("[Adblock Plus ") && metadata["Title"] == expectedTitle)
+            check(metadata["Version"]?.matches(Regex("[0-9]{1,32}")) == true)
+            check(metadata["Commit"]?.matches(Regex("[0-9a-fA-F]{40}")) == true)
+            return text
+        } finally { connection.disconnect() }
+    }
+
+    private fun listMetadata(text: String): Map<String, String> = text.lineSequence().take(32)
+        .mapNotNull { line ->
+            val match = Regex("^! (Title|Version|Commit):\\s*(.*)$").matchEntire(line) ?: return@mapNotNull null
+            match.groupValues[1] to match.groupValues[2].trim()
+        }.toMap()
+
+    private fun validListPair(ads: String, trackers: String): Boolean {
+        if (ads.length > MAX_FILTER_LIST_BYTES || trackers.length > MAX_FILTER_LIST_BYTES) return false
+        val a = listMetadata(ads)
+        val t = listMetadata(trackers)
+        return ads.startsWith("[Adblock Plus ") && trackers.startsWith("[Adblock Plus ") &&
+            a["Title"] == "EasyList" && t["Title"] == "EasyPrivacy" &&
+            a["Version"]?.matches(Regex("[0-9]{1,32}")) == true && a["Version"] == t["Version"] &&
+            a["Commit"]?.matches(Regex("[0-9a-fA-F]{40}")) == true && a["Commit"]?.equals(t["Commit"], true) == true
+    }
+
+    private fun atomicWrite(destination: java.io.File, text: String) {
+        val temporary = java.io.File(destination.parentFile, destination.name + ".new")
+        temporary.writeText(text, Charsets.UTF_8)
+        if (!temporary.renameTo(destination)) {
+            destination.delete()
+            check(temporary.renameTo(destination))
+        }
+    }
+
+    private fun filterListVersion(): String = preferences().getString(KEY_FILTER_VERSION, null)?.let { "updated $it" } ?: "bundled snapshots"
+    private fun filterAdsEnabled() = preferences().getBoolean(KEY_BLOCK_ADS, false)
+    private fun filterTrackersEnabled() = preferences().getBoolean(KEY_BLOCK_TRACKERS, false)
+
+    private fun effectiveFilterSwitches(column: BrowserColumn): Pair<Boolean, Boolean> = when (column.filterPolicy) {
+        FILTER_FORCE_ENABLED -> true to true
+        FILTER_FORCE_DISABLED -> false to false
+        else -> filterAdsEnabled() to filterTrackersEnabled()
+    }
+
+    private fun shouldBlockRequest(column: BrowserColumn, request: WebResourceRequest): Boolean {
+        if (!AndroidFilter.isAvailable()) return false
+        val url = request.url.toString()
+        if (request.url.scheme !in setOf("http", "https")) return false
+        val (ads, trackers) = effectiveFilterSwitches(column)
+        if (!ads && !trackers) return false
+        val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+        val source = referer ?: column.url
+        val origin = canonicalOrigin(source) ?: return false
+        if (origin in filterExceptions()) return false
+        val accept = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty().lowercase()
+        val path = request.url.path.orEmpty().lowercase()
+        val type = when {
+            request.isForMainFrame -> "document"
+            accept.contains("image/") -> "image"
+            accept.contains("text/css") || path.endsWith(".css") -> "stylesheet"
+            accept.contains("font/") || listOf(".woff", ".ttf", ".otf").any(path::endsWith) -> "font"
+            accept.contains("audio/") || accept.contains("video/") || listOf(".mp4", ".webm", ".mp3").any(path::endsWith) -> "media"
+            path.endsWith(".js") || path.endsWith(".mjs") -> "script"
+            accept.contains("json") || accept.contains("xml") -> "xmlhttprequest"
+            else -> "other"
+        }
+        return AndroidFilter.nativeShouldBlock(url, source, type, request.method, ads, trackers)
+    }
+
+    private fun canonicalOrigin(value: String): String? = runCatching {
+        val uri = Uri.parse(value)
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (scheme !in setOf("http", "https") || host.isBlank() || uri.userInfo != null) return null
+        val port = uri.port
+        "$scheme://$host" + if (port != -1 && port != (if (scheme == "https") 443 else 80)) ":$port" else ""
+    }.getOrNull()
+
+    private fun filterExceptions(): Set<String> = runCatching {
+        val entries = JSONArray(preferences().getString(KEY_FILTER_EXCEPTIONS, "[]"))
+        (0 until entries.length()).mapNotNull { entries.optString(it).takeIf(String::isNotBlank) }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun siteExceptionMenuLabel(column: BrowserColumn): String {
+        val origin = canonicalOrigin(column.url) ?: return "Site exception unavailable"
+        return if (origin in filterExceptions()) "Remove site exception for ${Uri.parse(origin).host}" else "Add site exception for ${Uri.parse(origin).host}"
+    }
+
+    private fun toggleSiteException(column: BrowserColumn) {
+        val origin = canonicalOrigin(column.url) ?: return showMessage("Open an HTTP or HTTPS page first.")
+        val exceptions = filterExceptions().toMutableSet()
+        if (!exceptions.add(origin)) exceptions.remove(origin)
+        preferences().edit().putString(KEY_FILTER_EXCEPTIONS, JSONArray(exceptions.sorted()).toString()).apply()
+        showMessage(if (origin in exceptions) "Filtering paused for this site." else "Filtering restored for this site.")
+    }
+
+    private fun filterPolicyTitle(policy: String) = when (policy) {
+        FILTER_FORCE_ENABLED -> "On for this column"
+        FILTER_FORCE_DISABLED -> "Off for this column"
+        else -> "Follow global settings"
+    }
+
+    private fun chooseFilterPolicy(column: BrowserColumn) {
+        val choices = arrayOf("Follow global settings", "Always on", "Always off")
+        val selected = listOf(FILTER_INHERIT, FILTER_FORCE_ENABLED, FILTER_FORCE_DISABLED).indexOf(column.filterPolicy).coerceAtLeast(0)
+        dialogBuilder().setTitle("Column filtering")
+            .setSingleChoiceItems(choices, selected) { dialog, which ->
+                column.filterPolicy = listOf(FILTER_INHERIT, FILTER_FORCE_ENABLED, FILTER_FORCE_DISABLED)[which]
+                saveWorkspace()
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun showWorkspacePicker() {
@@ -537,7 +822,11 @@ class MainActivity : Activity() {
         popup.menu.add(Menu.NONE, MENU_RELOAD, 7, "Reload")
         popup.menu.add(Menu.NONE, MENU_PROFILE, 8, "Profile: ${profileName(column.profileId)}")
         if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 9, "Column width…")
-        popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 10, "Remove column").isEnabled = columns.size > 1
+        popup.menu.add(Menu.NONE, MENU_FILTER_POLICY, 10, "Filtering: ${filterPolicyTitle(column.filterPolicy)}")
+        popup.menu.add(Menu.NONE, MENU_SITE_EXCEPTION, 11, siteExceptionMenuLabel(column))
+        if (activeRewind?.column === column) popup.menu.add(Menu.NONE, MENU_REWIND_CANCEL, 12, "Cancel Rewind")
+        else popup.menu.add(Menu.NONE, MENU_REWIND, 12, "Feed Rewind…").isEnabled = column.webView != null && activeRewind == null
+        popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 13, "Remove column").isEnabled = columns.size > 1
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_EDIT_COLUMN -> promptEditColumn(column)
@@ -550,6 +839,10 @@ class MainActivity : Activity() {
                 MENU_RELOAD -> column.webView?.reload()
                 MENU_PROFILE -> chooseProfile(column)
                 MENU_COLUMN_WIDTH -> promptColumnWidth(column)
+                MENU_FILTER_POLICY -> chooseFilterPolicy(column)
+                MENU_SITE_EXCEPTION -> toggleSiteException(column)
+                MENU_REWIND -> chooseRewindIntensity(column)
+                MENU_REWIND_CANCEL -> cancelRewind("cancelled")
                 MENU_CLOSE_COLUMN -> closeColumn(column)
             }
             true
@@ -611,6 +904,7 @@ class MainActivity : Activity() {
             widthDp = source.preferredWidthDp,
             profileId = source.profileId,
             title = "$displayTitle copy",
+            filterPolicy = source.filterPolicy,
         ))
     }
 
@@ -723,6 +1017,7 @@ class MainActivity : Activity() {
 
     private fun changeColumnProfile(column: BrowserColumn, profile: BrowserProfile) {
         if (!multiProfileAvailable || columns.none { it === column }) return
+        cancelRewindForColumn(column, "profile changed")
         val oldWebView = column.webView
         val url = oldWebView?.url?.takeUnless { it == "about:blank" }.orEmpty().ifBlank { column.url }
         if (oldWebView != null) destroyWebView(oldWebView)
@@ -833,6 +1128,7 @@ class MainActivity : Activity() {
 
     private fun switchWorkspace(id: String) {
         if (id == activeWorkspaceId || workspaces.none { it.id == id }) return
+        cancelRewind("workspace changed")
         saveWorkspace()
         columns.forEach { destroyWebView(it.webView) }
         columns.clear()
@@ -850,6 +1146,7 @@ class MainActivity : Activity() {
         if (columns.size <= 1) return
         val index = columns.indexOf(column)
         if (index < 0) return
+        cancelRewindForColumn(column, "column removed")
         destroyWebView(column.webView)
         columnContainer.removeView(column.card)
         columns.removeAt(index)
@@ -910,6 +1207,10 @@ class MainActivity : Activity() {
     }
 
     private fun handleWebViewScroll(column: BrowserColumn, scrollY: Int) {
+        if (activeRewind?.column === column) {
+            column.lastScrollY = scrollY
+            return
+        }
         val index = columns.indexOf(column)
         if (index != activeColumnIndex || isTabletWidth()) {
             column.lastScrollY = scrollY
@@ -939,6 +1240,132 @@ class MainActivity : Activity() {
         } else if (direction < 0 && !phoneNavigationVisible && scrollDistancePx >= dp(PHONE_SHOW_THRESHOLD_DP)) {
             setPhoneNavigationVisible(true)
         }
+    }
+
+    private fun startRewind(column: BrowserColumn, screens: Int) {
+        val webView = column.webView ?: return
+        if (activeRewind != null || screens !in REWIND_SCREEN_LEVELS) return
+        revealNavigationForInteraction()
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(166, 0, 0, 0))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Feed Rewind progress"
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+        }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        val clock = TextView(this).apply {
+            text = "◴"
+            textSize = 34f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            contentDescription = "Rewind animation"
+        }
+        val intensity = REWIND_SCREEN_LEVELS.indexOf(screens).let { listOf("Soft", "Medium", "Strong", "Extreme")[it] }
+        val status = TextView(this).apply {
+            text = "Rewinding · $intensity"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), 0, 0, 0)
+        }
+        row.addView(clock, LinearLayout.LayoutParams(dp(44), dp(48)))
+        row.addView(status)
+        val cancel = TextView(this).apply {
+            text = "Cancel"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(Color.argb(65, 255, 255, 255), dp(8), Color.argb(130, 255, 255, 255))
+            minHeight = dp(48)
+            minWidth = dp(88)
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { cancelRewind("cancelled") }
+        }
+        panel.addView(row, LinearLayout.LayoutParams(-2, -2))
+        panel.addView(cancel, LinearLayout.LayoutParams(-2, dp(48)).apply { gravity = Gravity.CENTER; topMargin = dp(12) })
+        overlay.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = REWIND_CLOCK_ROTATION_MS
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { clock.rotation = -(it.animatedValue as Float) }
+        }
+        val operation = RewindOperation(column, overlay, clock, animator, screens)
+        activeRewind = operation
+        column.frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        animator.start()
+        operation.lastScrollY = webView.scrollY
+        operation.startedAt = SystemClock.uptimeMillis()
+        operation.runner = Runnable { continueRewind(operation) }
+        rewindHandler.postDelayed(operation.runner!!, REWIND_START_DELAY_MS)
+    }
+
+    private fun chooseRewindIntensity(column: BrowserColumn) {
+        if (column.webView == null || activeRewind != null) return
+        val levels = arrayOf("Soft — 5 screens", "Medium — 15 screens", "Strong — 30 screens", "Extreme — 60 screens")
+        dialogBuilder().setTitle("Feed Rewind")
+            .setItems(levels) { _, index -> startRewind(column, REWIND_SCREEN_LEVELS[index]) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun continueRewind(operation: RewindOperation) {
+        if (activeRewind !== operation) return
+        val webView = operation.column.webView
+        if (webView == null || columns.none { it === operation.column } || webView.parent !== operation.column.frame) {
+            cancelRewind("column unavailable")
+            return
+        }
+        if (SystemClock.uptimeMillis() - operation.startedAt >= REWIND_MAX_DURATION_MS || operation.steps >= operation.maxScreens) {
+            cancelRewind("complete", notify = true)
+            return
+        }
+        val distance = (webView.height * REWIND_STEP_RATIO).toInt().coerceAtLeast(dp(160))
+        operation.scrollAnimator?.cancel()
+        operation.scrollAnimator = ValueAnimator.ofInt(webView.scrollY, webView.scrollY + distance).apply {
+            duration = REWIND_STEP_DELAY_MS - 40
+            addUpdateListener { webView.scrollTo(0, it.animatedValue as Int) }
+            start()
+        }
+        operation.steps++
+        val runner = operation.runner ?: return
+        rewindHandler.postDelayed(runner, REWIND_STEP_DELAY_MS)
+        webView.postDelayed({
+            if (activeRewind !== operation) return@postDelayed
+            if (webView.scrollY <= operation.lastScrollY) operation.stalledChecks++ else operation.stalledChecks = 0
+            operation.lastScrollY = webView.scrollY
+            val atEnd = !webView.canScrollVertically(1)
+            if (atEnd && operation.stalledChecks >= REWIND_END_STALL_LIMIT) {
+                rewindHandler.removeCallbacks(runner)
+                rewindHandler.postDelayed({
+                    if (activeRewind !== operation) return@postDelayed
+                    if (webView.canScrollVertically(1)) {
+                        operation.stalledChecks = 0
+                        continueRewind(operation)
+                    } else {
+                        cancelRewind("complete", notify = true)
+                    }
+                }, REWIND_DYNAMIC_WAIT_MS)
+            }
+        }, REWIND_PROGRESS_CHECK_MS)
+    }
+
+    private fun cancelRewind(reason: String, notify: Boolean = false) {
+        val operation = activeRewind ?: return
+        activeRewind = null
+        operation.runner?.let(rewindHandler::removeCallbacks)
+        operation.animator.cancel()
+        operation.scrollAnimator?.cancel()
+        operation.column.frame.removeView(operation.overlay)
+        if (!isTabletWidth()) setPhoneNavigationVisible(true)
+        if (notify && reason == "complete") showMessage("Feed Rewind complete.")
+    }
+
+    private fun cancelRewindForColumn(column: BrowserColumn, reason: String) {
+        if (activeRewind?.column === column) cancelRewind(reason)
     }
 
     private fun revealNavigationForInteraction() {
@@ -1190,6 +1617,7 @@ class MainActivity : Activity() {
         var widthDp: Int = DEFAULT_WIDTH_DP,
         var profileId: String = DEFAULT_PROFILE,
         var title: String = "",
+        var filterPolicy: String = FILTER_INHERIT,
     )
     private data class Workspace(val id: String, var name: String, val columns: MutableList<ColumnSpec>, var activeColumn: Int = 0)
     private enum class UiRole { NORMAL, SELECTED }
@@ -1203,9 +1631,23 @@ class MainActivity : Activity() {
         var preferredWidthDp: Int,
         var profileId: String,
         var customTitle: String = "",
-        var url: String = "",
+        @Volatile var url: String = "",
+        @Volatile var filterPolicy: String = FILTER_INHERIT,
         var webView: WebView? = null,
         var lastScrollY: Int = 0,
+    )
+    private data class RewindOperation(
+        val column: BrowserColumn,
+        val overlay: View,
+        val clock: View,
+        val animator: ValueAnimator,
+        val maxScreens: Int,
+        var scrollAnimator: ValueAnimator? = null,
+        var steps: Int = 0,
+        var stalledChecks: Int = 0,
+        var lastScrollY: Int = 0,
+        var startedAt: Long = 0L,
+        var runner: Runnable? = null,
     )
 
     companion object {
@@ -1215,6 +1657,13 @@ class MainActivity : Activity() {
         private const val KEY_WORKSPACES = "workspaces_v1"
         private const val KEY_ACTIVE_WORKSPACE = "active_workspace"
         private const val KEY_THEME = "theme"
+        private const val KEY_BLOCK_ADS = "filter_block_ads"
+        private const val KEY_BLOCK_TRACKERS = "filter_block_trackers"
+        private const val KEY_AUTO_UPDATE_FILTERS = "filter_auto_update"
+        private const val KEY_FILTER_EXCEPTIONS = "filter_site_exceptions"
+        private const val KEY_FILTER_UPDATED_AT = "filter_updated_at"
+        private const val KEY_FILTER_VERSION = "filter_version"
+        private const val KEY_FILTER_UPDATE_NOTE = "filter_update_note"
         private const val STATE_WEBVIEWS = "webview_states"
         private const val STATE_ACTIVE_COLUMN = "active_column"
         private const val STATE_ACTIVE_WORKSPACE = "active_workspace_state"
@@ -1260,6 +1709,27 @@ class MainActivity : Activity() {
         private const val MENU_DUPLICATE_COLUMN = 28
         private const val MENU_MOVE_COLUMN_LEFT = 29
         private const val MENU_MOVE_COLUMN_RIGHT = 30
+        private const val MENU_FILTER_SETTINGS = 31
+        private const val MENU_FILTER_POLICY = 32
+        private const val MENU_SITE_EXCEPTION = 33
+        private const val MENU_REWIND = 34
+        private const val MENU_REWIND_CANCEL = 38
+        private const val FILTER_INHERIT = "inherit"
+        private const val FILTER_FORCE_ENABLED = "enabled"
+        private const val FILTER_FORCE_DISABLED = "disabled"
+        private const val FILTER_UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+        private const val MAX_FILTER_LIST_BYTES = 8 * 1024 * 1024
+        private const val EASYLIST_URL = "https://easylist.to/easylist/easylist.txt"
+        private const val EASYPRIVACY_URL = "https://easylist.to/easylist/easyprivacy.txt"
+        private const val REWIND_START_DELAY_MS = 240L
+        private const val REWIND_STEP_DELAY_MS = 240L
+        private const val REWIND_PROGRESS_CHECK_MS = 280L
+        private const val REWIND_DYNAMIC_WAIT_MS = 900L
+        private const val REWIND_MAX_DURATION_MS = 35_000L
+        private const val REWIND_CLOCK_ROTATION_MS = 900L
+        private const val REWIND_END_STALL_LIMIT = 2
+        private const val REWIND_STEP_RATIO = 0.72f
+        private val REWIND_SCREEN_LEVELS = intArrayOf(5, 15, 30, 60)
     }
 
     private class ColumnScrollView(context: Context) : HorizontalScrollView(context) {
