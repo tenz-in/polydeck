@@ -27,11 +27,13 @@ The release is local and ready for Product Owner distribution. GitHub release pu
 
 ## Screenshots
 
-These are sanitized controlled or public-page examples; they contain no personal browser data.
+| Windows Light | Windows Dark |
+| --- | --- |
+| ![Windows Light](docs/assets/screenshots/windows-light.png) | ![Windows Dark](docs/assets/screenshots/windows-dark.png) |
 
-| Windows multi-column layout | Android phone | Android tablet |
+| Android phone Light | Android phone Dark | Android tablet multi-column |
 | --- | --- | --- |
-| ![Windows multi-column layout with controlled test pages](docs/screenshots/windows-multicolumn.png) | ![Android phone layout with a controlled appearance page](docs/screenshots/android-phone-light.png) | ![Android tablet multi-column layout with controlled pages](docs/screenshots/android-tablet-columns.png) |
+| ![Android phone Light](docs/assets/screenshots/android-phone-light.jpg) | ![Android phone Dark](docs/assets/screenshots/android-phone-dark.jpg) | ![Android tablet multi-column](docs/assets/screenshots/android-tablet-multi-column.jpg) |
 
 ## Install and update
 
