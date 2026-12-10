@@ -12,11 +12,11 @@ use url::Url;
 
 pub const CONFIG_VERSION: u32 = 5;
 pub const MAX_WORKSPACES: usize = 32;
-pub const MAX_COLUMNS: usize = 8;
+pub const DEFAULT_COLUMNS_PER_VIEWPORT: usize = 8;
 /// Kept as a source-compatible name for review tools; the product and review cap share one limit.
 pub const DEFAULT_COLUMNS: usize = 4;
 pub const fn column_limit(_review_mode: bool) -> usize {
-    MAX_COLUMNS
+    usize::MAX
 }
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -120,7 +120,7 @@ fn default_darken_website_content() -> bool {
 
 impl Config {
     pub fn validate(&self) -> Result<(), String> {
-        self.validate_with_column_limit(MAX_COLUMNS)
+        self.validate_with_column_limit(usize::MAX)
     }
 
     /// Validate a configuration against an explicitly selected runtime cap.
@@ -285,7 +285,7 @@ pub fn config_path() -> Result<PathBuf, String> {
 }
 
 pub fn load(path: &Path) -> Result<Config, String> {
-    load_with_column_limit(path, MAX_COLUMNS)
+    load_with_column_limit(path, usize::MAX)
 }
 
 pub fn load_with_column_limit(path: &Path, column_limit: usize) -> Result<Config, String> {
@@ -376,7 +376,7 @@ pub fn preserve_corrupt(path: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
-    save_with_column_limit(path, config, MAX_COLUMNS)
+    save_with_column_limit(path, config, usize::MAX)
 }
 
 pub fn save_with_column_limit(
@@ -529,36 +529,53 @@ mod tests {
         assert!(config.validate().is_err());
     }
     #[test]
-    fn ordinary_configuration_validates_and_round_trips_eight_columns() {
+    fn ordinary_configuration_validates_and_round_trips_more_than_eight_columns() {
         let mut config = sample();
         let base = config.workspaces[0].columns[0].clone();
-        config.workspaces[0].columns = (0..8)
+        config.workspaces[0].columns = (0..10)
             .map(|index| SavedColumn {
                 id: format!("col-{}", index + 1),
                 title: format!("Synthetic fixture {}", index + 1),
-                width: 0.125,
+                width: 0.1,
                 ..base.clone()
             })
             .collect();
         config.workspaces[0].selected_id = "col-1".into();
         assert!(config.validate().is_ok());
-        assert!(config.validate_with_column_limit(MAX_COLUMNS).is_ok());
+        assert!(config.validate().is_ok());
 
         let path = std::env::temp_dir().join(format!(
-            "polydeck-eight-column-config-{}/workspaces.json",
+            "polydeck-unbounded-column-config-{}/workspaces.json",
             std::process::id()
         ));
         save(&path, &config).unwrap();
-        assert_eq!(load(&path).unwrap(), config);
+        assert_eq!(load(&path).unwrap().workspaces[0].columns.len(), 10);
 
-        let overflow_column = SavedColumn {
-            id: "col-9".into(),
-            title: "Over limit".into(),
+        let extra = SavedColumn {
+            id: "col-11".into(),
+            title: "Beyond eight".into(),
             width: 0.1,
             ..base
         };
-        config.workspaces[0].columns.push(overflow_column);
-        assert!(config.validate().is_err());
+        config.workspaces[0].columns.push(extra);
+        let width = 1.0 / config.workspaces[0].columns.len() as f64;
+        for column in &mut config.workspaces[0].columns {
+            column.width = width;
+        }
+        assert!(config.validate().is_ok());
+        save(&path, &config).unwrap();
+        let restored = load(&path).unwrap();
+        assert_eq!(restored.workspaces[0].columns.len(), 11);
+        assert!(
+            (restored.workspaces[0]
+                .columns
+                .iter()
+                .map(|column| column.width)
+                .sum::<f64>()
+                - 1.0)
+                .abs()
+                < 0.01
+        );
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
     #[test]

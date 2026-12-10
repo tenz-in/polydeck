@@ -8,8 +8,9 @@ use adblock::{
 use jni::{
     JNIEnv,
     objects::{JClass, JString},
-    sys::jboolean,
+    sys::{jboolean, jstring},
 };
+use url::Url;
 
 const EASYLIST: &str = include_str!("../../../resources/filter_lists/easylist.txt");
 const EASYPRIVACY: &str = include_str!("../../../resources/filter_lists/easyprivacy.txt");
@@ -17,6 +18,7 @@ const EASYPRIVACY: &str = include_str!("../../../resources/filter_lists/easypriv
 struct Engines {
     ads: Engine,
     trackers: Engine,
+    ads_cosmetic: Engine,
 }
 
 static ENGINES: OnceLock<RwLock<Option<Engines>>> = OnceLock::new();
@@ -37,6 +39,15 @@ fn engine(text: &str) -> Engine {
     Engine::new_with_filter_set(filters)
 }
 
+fn cosmetic_engine(text: &str) -> Engine {
+    let mut filters = FilterSet::new(false);
+    filters.add_filter_list(
+        text.to_owned(),
+        ParseOptions { rule_types: RuleTypes::CosmeticOnly, ..ParseOptions::default() },
+    );
+    Engine::new_with_filter_set(filters)
+}
+
 fn initialize(ads: &str, trackers: &str) -> bool {
     if ads.is_empty()
         || trackers.is_empty()
@@ -48,11 +59,43 @@ fn initialize(ads: &str, trackers: &str) -> bool {
     let next = Engines {
         ads: engine(ads),
         trackers: engine(trackers),
+        ads_cosmetic: cosmetic_engine(ads),
     };
     slot()
         .write()
         .map(|mut current| *current = Some(next))
         .is_ok()
+}
+
+fn cosmetic_stylesheet(engine: &Engine, value: &str) -> String {
+    let Ok(url) = Url::parse(value) else { return String::new() };
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() ||
+        url.port_or_known_default() != Some(443) {
+        return String::new();
+    }
+    let Some(host) = url.host_str() else { return String::new() };
+    let host = host.to_ascii_lowercase();
+    if !host.contains('.') || [".localhost", ".local", ".test", ".invalid", ".example"].iter()
+        .any(|suffix| host == suffix.trim_start_matches('.') || host.ends_with(suffix)) {
+        return String::new();
+    }
+
+    let mut selectors = engine.url_cosmetic_resources(value).hide_selectors.into_iter().collect::<Vec<_>>();
+    selectors.sort_unstable();
+    selectors.dedup();
+    if selectors.is_empty() || selectors.len() > 512 { return String::new(); }
+    let mut css = String::new();
+    for selector in selectors {
+        if selector.is_empty() || selector.len() > 2048 || selector.trim() != selector ||
+            selector.starts_with('@') || selector.contains("/*") || selector.contains("*/") ||
+            selector.chars().any(|ch| ch.is_control() || matches!(ch, '{' | '}' | ';' | '\\')) {
+            continue;
+        }
+        let rule = format!("{selector} {{ display: none !important; }}\n");
+        if css.len().saturating_add(rule.len()) > 64 * 1024 { return String::new(); }
+        css.push_str(&rule);
+    }
+    css
 }
 
 fn text(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Option<String> {
@@ -126,6 +169,44 @@ pub extern "system" fn Java_com_polydeck_plus_AndroidFilter_nativeShouldBlock(
                 .check_network_request(&request)
                 .should_block());
     u8::from(blocked)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_polydeck_plus_AndroidFilter_nativeCosmeticStylesheet(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    document_url: JString<'_>,
+) -> jstring {
+    let Some(document_url) = text(&mut env, &document_url) else { return std::ptr::null_mut() };
+    let stylesheet = slot().read().ok().and_then(|engines| {
+        engines.as_ref().map(|engines| cosmetic_stylesheet(&engines.ads_cosmetic, &document_url))
+    }).unwrap_or_default();
+    env.new_string(stylesheet).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cosmetic_output_is_bounded_and_only_emits_selector_hide_rules() {
+        let engine = cosmetic_engine("||ads.example^\nexample.com##.ad-card\nexample.com##.promo > .banner");
+        let css = cosmetic_stylesheet(&engine, "https://example.com/");
+        assert!(css.contains(".ad-card { display: none !important; }"));
+        assert!(css.contains(".promo > .banner { display: none !important; }"));
+        assert!(!css.contains("<script"));
+        assert!(cosmetic_stylesheet(&engine, "http://example.com/").is_empty());
+        assert!(cosmetic_stylesheet(&engine, "https://localhost/").is_empty());
+    }
+
+    #[test]
+    fn bundled_easylist_supplies_reddit_cosmetic_rules() {
+        let engine = cosmetic_engine(EASYLIST);
+        let css = cosmetic_stylesheet(&engine, "https://www.reddit.com/r/popular/");
+        assert!(!css.is_empty());
+        assert!(css.len() <= 64 * 1024);
+        assert!(!css.contains("<script"));
+    }
 }
 
 pub fn initialize_bundled() -> bool {

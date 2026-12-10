@@ -23,6 +23,7 @@ fn main() {
             "rename_app_dialog_profile",
             "set_toolbar_visibility",
             "set_filtering_preferences",
+            "set_darken_website_content",
             "get_filter_metrics",
             "get_filter_list_status",
             "update_filter_lists",

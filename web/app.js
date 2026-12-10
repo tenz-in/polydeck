@@ -189,14 +189,14 @@ function render(nextLayout) {
   }));
   picker.value = layout.focusedId || layout.selectedId || priorPicker;
   const restoreColumn = document.querySelector("#restore-column");
-  const atLimit = layout.columns.length >= layout.columnLimit;
+  const atLimit = Number.isFinite(layout.columnLimit) && layout.columns.length >= layout.columnLimit;
   restoreColumn.disabled = layout.closedColumns.length === 0 || atLimit;
   restoreColumn.title = atLimit ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})` : "Restore recently closed column";
   const addColumn = document.querySelector("#add-column");
   addColumn.disabled = false;
   addColumn.title = atLimit
     ? `Column limit reached (${layout.columns.length}/${layout.columnLimit})`
-    : `Add column (${layout.columns.length}/${layout.columnLimit})`;
+    : `Add column (${layout.columns.length} open)`;
   addColumn.setAttribute("aria-disabled", String(atLimit));
   const restoreFocus = document.querySelector("#restore-focus");
   restoreFocus.hidden = !layout.focusedId;
@@ -239,7 +239,7 @@ document.querySelector("#workspace-select").addEventListener("click", async even
 
 async function requestAddColumn() {
   if (!layout) return;
-  if (layout.columns.length >= layout.columnLimit) {
+  if (Number.isFinite(layout.columnLimit) && layout.columns.length >= layout.columnLimit) {
     announce(`This workspace has reached its ${layout.columnLimit}-column limit.`);
     return;
   }
@@ -250,6 +250,13 @@ document.querySelector("#equalize-columns").addEventListener("click", () => upda
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
 document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
+window.__TAURI__.event.listen("shift-wheel-column", async event => {
+  const direction = Number(event.payload);
+  const current = layout?.columns?.findIndex(column => column.id === (layout.focusedId || layout.selectedId)) ?? -1;
+  if (!Number.isInteger(direction) || ![-1, 1].includes(direction) || current < 0) return;
+  const next = Math.max(0, Math.min(layout.columns.length - 1, current + direction));
+  if (next !== current) await updateLayout("select_column", { id: layout.columns[next].id }, "Switched to selected column.");
+});
 
 async function drainWorkspaceViewport() {
   if (viewportWorkerRunning) return;

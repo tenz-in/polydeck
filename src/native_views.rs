@@ -15,6 +15,72 @@ use url::Url;
 static FILTER_TOKENS: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
 
 #[cfg(windows)]
+static WHEEL_EVENT_WINDOW: OnceLock<Window> = OnceLock::new();
+
+#[cfg(windows)]
+const SHIFT_WHEEL_SUBCLASS_ID: usize = 0x5044_504c;
+
+#[cfg(windows)]
+unsafe extern "system" fn shift_wheel_subclass(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+    subclass_id: usize,
+    _: usize,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_MOUSEWHEEL, WM_NCDESTROY};
+
+    if message == WM_MOUSEWHEEL && (wparam & 0xffff) & 0x0004 != 0 {
+        let delta = ((wparam >> 16) as u16) as i16;
+        if delta != 0 {
+            if let Some(window) = WHEEL_EVENT_WINDOW.get() {
+                let direction = if delta > 0 { -1i8 } else { 1i8 };
+                let _ = window.emit_to(
+                    tauri::EventTarget::webview("shell"),
+                    "shift-wheel-column",
+                    direction,
+                );
+            }
+            // Modified wheel is the explicit column-navigation gesture. Plain
+            // wheel events continue through WebView2 unchanged.
+            return 0;
+        }
+    }
+
+    let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+    if message == WM_NCDESTROY {
+        unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(shift_wheel_subclass), subclass_id);
+        }
+    }
+    result
+}
+
+#[cfg(windows)]
+fn install_shift_wheel_navigation(view: &Webview, window: Window) {
+    use windows::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+
+    let _ = WHEEL_EVENT_WINDOW.set(window);
+    let _ = view.with_webview(|platform| unsafe {
+        let mut parent = HWND::default();
+        if platform.controller().ParentWindow(&mut parent).is_ok() {
+            let _ = SetWindowSubclass(
+                parent.0,
+                Some(shift_wheel_subclass),
+                SHIFT_WHEEL_SUBCLASS_ID,
+                0,
+            );
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn install_shift_wheel_navigation(_: &Webview, _: Window) {}
+
+#[cfg(windows)]
 fn install_external_popup_policy(view: &Webview, window: Window) {
     use webview2_com::{
         AcceleratorKeyPressedEventHandler,
@@ -115,11 +181,12 @@ pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<(
         .use_https_scheme(true)
         .on_navigation(is_allowed_shell_navigation)
         .devtools(false);
-    window.add_child(
+    let view = window.add_child(
         builder,
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(width, height),
     )?;
+    install_shift_wheel_navigation(&view, window.clone());
     Ok(())
 }
 
@@ -293,6 +360,7 @@ pub fn create(
         LogicalPosition::new(0.0, 68.0),
         LogicalSize::new(1120.0, 686.0),
     )?;
+    install_shift_wheel_navigation(&view, window.clone());
     if let Err(error) =
         apply_website_appearance(&view, theme, darken_website_content, window.theme().ok())
     {

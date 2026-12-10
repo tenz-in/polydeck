@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.animation.ValueAnimator
 import android.view.Gravity
+import android.widget.ImageView
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
@@ -59,7 +60,7 @@ class MainActivity : Activity() {
     private lateinit var brandContainer: LinearLayout
     private lateinit var brandWordmark: TextView
     private lateinit var workspaceButton: TextView
-    private lateinit var brandMark: TextView
+    private lateinit var brandMark: ImageView
     private lateinit var phoneColumnButton: TextView
     private lateinit var phoneColumnPosition: TextView
     private lateinit var phoneColumnMenuButton: TextView
@@ -192,13 +193,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minimumWidth = 0
         }
-        brandMark = TextView(this).apply {
-            text = "P"
-            gravity = Gravity.CENTER
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            background = rounded(palette.accentStrong, dp(6))
+        brandMark = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher_foreground)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Polydeck+"
         }
         brandContainer.addView(brandMark, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(6) })
         brandWordmark = TextView(this).apply {
@@ -399,10 +397,6 @@ class MainActivity : Activity() {
     }
 
     private fun addColumn(spec: ColumnSpec = ColumnSpec(), restoreState: Bundle? = null, scrollTo: Boolean = true) {
-        if (columns.size >= MAX_COLUMNS) {
-            showMessage("A workspace can have up to $MAX_COLUMNS columns.")
-            return
-        }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = true
@@ -488,10 +482,41 @@ class MainActivity : Activity() {
                     url?.takeUnless { it == "about:blank" }?.let { column.url = it }
                     if (column.webView === view) saveWorkspace()
                 }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (!url.isNullOrBlank()) applyCosmeticFilters(column, view, url)
+                }
             }
             setBackgroundColor(palette.surface)
-            setOnTouchListener { _, event ->
-                if (event.action == android.view.MotionEvent.ACTION_DOWN) activateColumn(column)
+            var swipeStartX = 0f
+            var swipeStartY = 0f
+            var swipeCandidate = false
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        activateColumn(column)
+                        swipeStartX = event.x
+                        swipeStartY = event.y
+                        val edge = dp(32)
+                        swipeCandidate = lastWindowWidthDp < TABLET_WIDTH_DP &&
+                            event.x > edge && event.x < view.width - edge
+                    }
+                    android.view.MotionEvent.ACTION_POINTER_DOWN -> swipeCandidate = false
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val dx = event.x - swipeStartX
+                        val dy = event.y - swipeStartY
+                        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop * 2
+                        if (swipeCandidate && kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                            val direction = if (dx > 0) -1 else 1
+                            if (!view.canScrollHorizontally(direction)) {
+                                selectColumn(activeColumnIndex + if (dx > 0) -1 else 1)
+                            }
+                        }
+                        swipeCandidate = false
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> swipeCandidate = false
+                }
                 false
             }
             setOnScrollChangeListener { _, _, scrollY, _, _ -> handleWebViewScroll(column, scrollY) }
@@ -547,12 +572,31 @@ class MainActivity : Activity() {
                 else loaded || runCatching { AndroidFilter.initializeBundled() }.getOrDefault(false)
             runOnUiThread {
                 filterEngineInitDone.set(true)
+                if (ready) columns.forEach { column ->
+                    column.webView?.url?.let { url -> applyCosmeticFilters(column, column.webView!!, url) }
+                }
                 if (!ready && (filterAdsEnabled() || filterTrackersEnabled())) {
                     showMessage("Ad and tracker filtering could not be initialized; requests are allowed.")
                 }
                 maybeAutoUpdateFilterLists()
             }
         }.apply { name = "polydeck-filter-init" }.start()
+    }
+
+    private fun applyCosmeticFilters(column: BrowserColumn, view: WebView, pageUrl: String) {
+        val origin = canonicalOrigin(pageUrl) ?: return
+        val (adsEnabled, _) = effectiveFilterSwitches(column)
+        val css = if (adsEnabled && origin !in filterExceptions() && AndroidFilter.isAvailable()) {
+            runCatching { AndroidFilter.nativeCosmeticStylesheet(pageUrl) }.getOrDefault("")
+        } else ""
+        val payload = JSONObject().put("css", css).toString()
+        view.evaluateJavascript("(function(p){var s=document.getElementById('polydeck-filtered-elements');if(!p.css){if(s)s.remove();return}if(!s){s=document.createElement('style');s.id='polydeck-filtered-elements';(document.head||document.documentElement).appendChild(s)}s.textContent=p.css})($payload)", null)
+    }
+
+    private fun applyCosmeticFiltersToOpenColumns() {
+        columns.forEach { column ->
+            column.webView?.let { view -> view.url?.let { applyCosmeticFilters(column, view, it) } }
+        }
     }
 
     private fun filterListFiles(): Pair<java.io.File, java.io.File> {
@@ -593,6 +637,7 @@ class MainActivity : Activity() {
                     .putBoolean(KEY_BLOCK_TRACKERS, trackers.isChecked)
                     .putBoolean(KEY_AUTO_UPDATE_FILTERS, automatic.isChecked)
                     .apply()
+                applyCosmeticFiltersToOpenColumns()
                 if (automatic.isChecked) maybeAutoUpdateFilterLists()
             }
             .create().apply {
@@ -702,6 +747,7 @@ class MainActivity : Activity() {
             if (manual) runOnUiThread {
                 showMessage(if (success) "Filter lists updated." else failureNote ?: "Filter-list update failed; the previous lists remain active.")
             }
+            if (success) runOnUiThread { applyCosmeticFiltersToOpenColumns() }
         }.apply { name = "polydeck-filter-updater" }.start()
     }
 
@@ -835,6 +881,7 @@ class MainActivity : Activity() {
             .setSingleChoiceItems(choices, selected) { dialog, which ->
                 column.filterPolicy = listOf(FILTER_INHERIT, FILTER_FORCE_ENABLED, FILTER_FORCE_DISABLED)[which]
                 saveWorkspace()
+                column.webView?.let { view -> view.url?.let { applyCosmeticFilters(column, view, it) } }
                 dialog.dismiss()
             }.setNegativeButton("Cancel", null).show()
     }
@@ -864,7 +911,7 @@ class MainActivity : Activity() {
         val popup = newPopup(column.menuButton)
         val index = columns.indexOf(column)
         popup.menu.add(Menu.NONE, MENU_EDIT_COLUMN, 0, "Edit column…")
-        popup.menu.add(Menu.NONE, MENU_DUPLICATE_COLUMN, 1, "Duplicate column").isEnabled = columns.size < MAX_COLUMNS
+        popup.menu.add(Menu.NONE, MENU_DUPLICATE_COLUMN, 1, "Duplicate column")
         popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_LEFT, 2, "Move left").isEnabled = index > 0
         popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_RIGHT, 3, "Move right").isEnabled = index in 0 until columns.lastIndex
         popup.menu.add(Menu.NONE, MENU_OPEN_URL, 4, "Open website…")
@@ -943,10 +990,6 @@ class MainActivity : Activity() {
     }
 
     private fun duplicateColumn(source: BrowserColumn) {
-        if (columns.size >= MAX_COLUMNS) {
-            showMessage("A workspace can have up to $MAX_COLUMNS columns.")
-            return
-        }
         val index = columns.indexOf(source)
         if (index < 0) return
         val displayTitle = source.customTitle.ifBlank { "Column ${index + 1}" }
@@ -1544,7 +1587,6 @@ class MainActivity : Activity() {
         }
         if (!::root.isInitialized) return
         root.setBackgroundColor(palette.bar)
-        brandMark.background = rounded(palette.accentStrong, dp(6))
         brandWordmark.setTextColor(palette.text)
         topBar.setBackgroundColor(palette.bar)
         workspaceButton.setTextColor(palette.text)
@@ -1754,7 +1796,6 @@ class MainActivity : Activity() {
         private const val PHONE_NAV_ANIMATION_MS = 140L
         private const val PHONE_SCROLL_SETTLE_MS = 420L
         private const val MAX_PROFILE_NAME_LENGTH = 32
-        private const val MAX_COLUMNS = 8
         private const val THEME_SYSTEM = "system"
         private const val THEME_LIGHT = "light"
         private const val THEME_DARK = "dark"

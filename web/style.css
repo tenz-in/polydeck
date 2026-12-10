@@ -53,7 +53,8 @@ button:disabled { color: var(--muted); opacity: .45; cursor: not-allowed; }
 body.has-horizontal-overflow .shell { height: 82px; }
 .workspace-bar { height: var(--workspace-height); display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-bottom: 1px solid var(--line); background: var(--bar); }
 .brand { display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 108px; color: var(--text); }
-.brand-mark { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 6px; color: white; background: var(--accent-strong); font-size: 13px; font-weight: 700; }
+.brand-mark { display: grid; width: 24px; height: 24px; flex: none; place-items: center; overflow: hidden; border-radius: 6px; background: transparent; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand-name { font-size: 13px; font-weight: 650; letter-spacing: -.02em; }
 .brand-plus { color: var(--accent); }
 .workspace-control { position: relative; display: flex; flex: 0 1 150px; align-items: center; min-width: 72px; height: 28px; }

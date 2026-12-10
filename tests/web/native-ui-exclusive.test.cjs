@@ -70,12 +70,23 @@ test('horizontal commands are registered and permitted only for the local shell'
   assert.ok(shellCapability.permissions.includes('allow-record-review-horizontal-trace'));
 });
 
-test('eight-column capacity comes from the Rust snapshot in product and review modes', () => {
+test('Shift plus wheel column navigation is native and preserves ordinary wheel input', () => {
+  const nativeViews = fs.readFileSync(path.join(root, 'src/native_views.rs'), 'utf8');
+  assert.match(nativeViews, /message == WM_MOUSEWHEEL && \(wparam & 0xffff\) & 0x0004 != 0/);
+  assert.match(nativeViews, /"shift-wheel-column"/);
+  assert.match(nativeViews, /Modified wheel is the explicit column-navigation gesture/);
+  assert.match(nativeViews, /wheel events continue through WebView2 unchanged/);
+  assert.match(script, /event\.listen\("shift-wheel-column"/);
+  assert.match(script, /updateLayout\("select_column"/);
+  assert.doesNotMatch(nativeViews, /addDocumentStartJavaScript|WebMessageReceived|postMessage/);
+});
+
+test('column addition has no artificial product limit', () => {
   assert.match(script, /layout\.columnLimit/);
-  assert.match(script, /`Add column \(\$\{layout\.columns\.length\}\/\$\{layout\.columnLimit\}\)`/);
+  assert.match(script, /`Add column \(\$\{layout\.columns\.length\} open\)`/);
   assert.match(mainRs, /column_limit: column_limit\(state\)/);
-  assert.match(workspaceRs, /pub const MAX_COLUMNS: usize = 8;/);
-  assert.match(workspaceRs, /pub const fn column_limit\(_review_mode: bool\) -> usize\s*\{\s*MAX_COLUMNS\s*\}/);
+  assert.match(workspaceRs, /pub const DEFAULT_COLUMNS_PER_VIEWPORT: usize = 8;/);
+  assert.match(workspaceRs, /pub const fn column_limit\(_review_mode: bool\) -> usize\s*\{\s*usize::MAX\s*\}/);
   assert.doesNotMatch(script, /layout\.evaluationMode|fixed synthetic evaluation/);
   assert.match(dialogScript, /layout\.reviewMode[\s\S]*?https:\/\/tauri\.localhost\/site-probe\.html/);
   assert.doesNotMatch(script, /columns\.length\s*>=\s*[48]/);

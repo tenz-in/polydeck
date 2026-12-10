@@ -85,7 +85,7 @@ test('capabilities target only the intended local WebView and retain reviewed pe
     },
     'polydeck-dialog-settings': {
       webviews: ['app-dialog-settings'],
-      commands: ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics','get_filter_list_status','update_filter_lists'],
+      commands: ['app_dialog_ready','close_app_dialog','get_app_dialog_layout','set_theme','set_darken_website_content','set_toolbar_visibility','set_filtering_preferences','get_filter_metrics','get_filter_list_status','update_filter_lists'],
       core: ['core:event:allow-listen','core:event:allow-emit'],
     },
   };

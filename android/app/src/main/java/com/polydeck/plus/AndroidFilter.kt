@@ -16,6 +16,7 @@ internal object AndroidFilter {
         adsEnabled: Boolean,
         trackersEnabled: Boolean,
     ): Boolean
+    @JvmStatic external fun nativeCosmeticStylesheet(documentUrl: String): String
 
     fun initializeBundled(): Boolean = nativeInitializeBundled().also { available = it }
     fun initializeDebugFixture(): Boolean = nativeInitializeDebugFixture().also { available = it }

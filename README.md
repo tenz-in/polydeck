@@ -30,7 +30,7 @@ Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can b
 | Layout | Resizable, horizontally navigable columns | Adaptive phone and tablet layouts |
 | Profiles | Persistent WebView2 profiles | AndroidX WebKit profiles on supported providers |
 | Filtering | Rust adblock engine, limited cosmetic filtering | Rust adblock engine via native integration; network filtering |
-| Status | 0.1.2 local release build | Signed Android 0.1.0-rc.1 prepared; physical-device release acceptance pending |
+| Status | 0.1.3 local release build | Signed Android 0.1.0-rc.2 prepared; in-place device upgrade check pending |
 
 Both applications live in this repository and can be built independently. No public stable release or GitHub release has been issued as of this documentation update.
 
@@ -40,11 +40,11 @@ Both applications live in this repository and can be built independently. No pub
 
 Requires 64-bit Windows 11 and the [Microsoft Edge WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
-The local 0.1.2 portable build is produced under `target/windows_0_1_2/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
+The local 0.1.3 portable build is produced under `target/windows_0_1_3/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
 
 The package is unsigned. Windows may display a publisher/security warning; follow applicable security policies. An NSIS installer has not yet passed clean-host installation and upgrade validation.
 
-See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), and [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md).
+See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md), and [Phase H release baseline](docs/evidence/phase_h/PHASE_H_RELEASE_BASELINE.md).
 
 ### Android
 

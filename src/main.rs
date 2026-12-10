@@ -220,13 +220,17 @@ fn calculate_geometry(state: &LayoutState) -> (Vec<ColumnGeometry>, HorizontalVi
 
     let total: f64 = state.columns.iter().map(|column| column.width).sum();
     let virtual_base = viewport_width
-        * (state.columns.len().max(workspace::MAX_COLUMNS) as f64 / workspace::MAX_COLUMNS as f64);
+        * (state
+            .columns
+            .len()
+            .max(workspace::DEFAULT_COLUMNS_PER_VIEWPORT) as f64
+            / workspace::DEFAULT_COLUMNS_PER_VIEWPORT as f64);
     let desired = state
         .columns
         .iter()
         .map(|column| virtual_base * column.width / total.max(f64::EPSILON))
         .collect::<Vec<_>>();
-    let enforce_minimum = state.columns.len() > workspace::MAX_COLUMNS
+    let enforce_minimum = state.columns.len() > workspace::DEFAULT_COLUMNS_PER_VIEWPORT
         || desired.iter().any(|width| *width < MIN_COLUMN_WIDTH);
     let widths = desired
         .iter()
@@ -462,7 +466,7 @@ fn record_review_horizontal_trace(
         )
         || record.shell_headers.len() > 3
         || record.shell_headers.iter().any(|header| {
-            header.index >= workspace::MAX_COLUMNS
+            header.index >= 256
                 || !header.x.is_finite()
                 || !header.width.is_finite()
                 || header.x.abs() > 1_000_000.0
@@ -669,11 +673,11 @@ fn review_initial_column_count(args: &[String]) -> Result<usize, String> {
     value
         .parse::<usize>()
         .ok()
-        .filter(|count| (1..=workspace::MAX_COLUMNS).contains(count))
+        .filter(|count| (1..=workspace::DEFAULT_COLUMNS_PER_VIEWPORT).contains(count))
         .ok_or_else(|| {
             format!(
                 "F7 review column count must be between 1 and {}.",
-                workspace::MAX_COLUMNS
+                workspace::DEFAULT_COLUMNS_PER_VIEWPORT
             )
         })
 }
@@ -3992,7 +3996,7 @@ fn main() {
         args.windows(2)
             .find(|pair| pair[0] == "--phase-c-native-views")
             .and_then(|pair| pair[1].parse::<usize>().ok())
-            .filter(|count| (1..=workspace::MAX_COLUMNS).contains(count))
+            .filter(|count| (1..=workspace::DEFAULT_COLUMNS_PER_VIEWPORT).contains(count))
             .unwrap_or(workspace::DEFAULT_COLUMNS)
     };
     let window_width = args
@@ -4767,10 +4771,10 @@ mod tests {
     }
 
     #[test]
-    fn editable_review_mode_uses_eight_column_cap_and_scroll_does_not_select() {
+    fn editable_review_mode_remains_scrollable_without_a_product_column_cap() {
         let mut state = geometry_fixture(7, 1200.0, 1.5);
         state.review_mode = true;
-        assert_eq!(column_limit(&state), 8);
+        assert_eq!(column_limit(&state), usize::MAX);
         assert!(can_add_columns(&state));
         let (geometry, viewport) = calculate_geometry(&state);
         assert!(viewport.overflow);
@@ -4792,7 +4796,7 @@ mod tests {
         set_viewport_offset(&mut state, 0.0);
         assert_eq!(calculate_geometry(&state).1.offset, 0.0);
         let full = geometry_fixture(8, 1200.0, 1.5);
-        assert!(!can_add_columns(&LayoutState {
+        assert!(can_add_columns(&LayoutState {
             review_mode: true,
             ..full
         }));
@@ -4861,12 +4865,26 @@ mod tests {
     #[test]
     fn ordinary_column_capacity_is_eight_and_add_is_allowed_below_limit() {
         let state = geometry_fixture(7, 1200.0, 1.0);
-        assert_eq!(column_limit(&state), workspace::MAX_COLUMNS);
-        assert_eq!(column_limit_for_mode(false), 8);
-        assert_eq!(column_limit_for_mode(true), 8);
+        assert_eq!(column_limit(&state), usize::MAX);
+        assert_eq!(column_limit_for_mode(false), usize::MAX);
+        assert_eq!(column_limit_for_mode(true), usize::MAX);
         assert!(can_add_columns(&state));
-        let full = geometry_fixture(workspace::MAX_COLUMNS, 1200.0, 1.0);
-        assert!(!can_add_columns(&full));
+        let full = geometry_fixture(12, 1200.0, 1.0);
+        assert!(can_add_columns(&full));
+    }
+
+    #[test]
+    fn twelve_column_workspace_keeps_scroll_geometry_and_remains_addable() {
+        let state = geometry_fixture(12, 1200.0, 1.25);
+        assert_eq!(column_limit(&state), usize::MAX);
+        assert!(can_add_columns(&state));
+        let (geometry, viewport) = calculate_geometry(&state);
+        assert!(viewport.overflow);
+        assert_eq!(geometry.len(), 12);
+        assert!(geometry.iter().all(|item| item.width >= MIN_COLUMN_WIDTH));
+        for adjacent in geometry.windows(2) {
+            assert!((adjacent[0].x + adjacent[0].width - adjacent[1].x).abs() < 1.0);
+        }
     }
 
     #[test]
