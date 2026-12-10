@@ -30,7 +30,7 @@ Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can b
 | Layout | Resizable, horizontally navigable columns | Adaptive phone and tablet layouts |
 | Profiles | Persistent WebView2 profiles | AndroidX WebKit profiles on supported providers |
 | Filtering | Rust adblock engine, limited cosmetic filtering | Rust adblock engine via native integration; network filtering |
-| Status | 0.1.3 local release build | Signed Android 0.1.0-rc.2 prepared; in-place device upgrade check pending |
+| Status | 0.1.4 local review build | Signed Android 0.1.0-rc.3 prepared; in-place device update check pending |
 
 Both applications live in this repository and can be built independently. No public stable release or GitHub release has been issued as of this documentation update.
 
@@ -40,17 +40,17 @@ Both applications live in this repository and can be built independently. No pub
 
 Requires 64-bit Windows 11 and the [Microsoft Edge WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
-The local 0.1.3 portable build is produced under `target/windows_0_1_3/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
+The local 0.1.4 portable build is produced under `target/windows_0_1_4/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
 
 The package is unsigned. Windows may display a publisher/security warning; follow applicable security policies. An NSIS installer has not yet passed clean-host installation and upgrade validation.
 
-See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md), and [Phase H release baseline](docs/evidence/phase_h/PHASE_H_RELEASE_BASELINE.md).
+See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md), [Phase H release baseline](docs/evidence/phase_h/PHASE_H_RELEASE_BASELINE.md), and [Phase H.1 final polish](docs/evidence/phase_h_1/PHASE_H_1_FINAL_POLISH.md).
 
 ### Android
 
-The native Android project lives in `android/`. A signed `0.1.0-rc.1` ARM64-capable APK is prepared for sideloading and OnePlus 15 / OnePlus Pad 3 testing. Emulator evidence covers profile isolation, adaptive layouts, filtering, Feed Rewind and content darkening; fresh G6 regression and physical-device acceptance remain pending.
+The native Android project lives in `android/`. A signed `0.1.0-rc.3` ARM64-capable APK is prepared for sideloading and OnePlus 15 / OnePlus Pad 3 testing. It is signed with the existing release identity and is versioned for in-place update over RC.2.
 
-The release package, checksum, installation notes and owner checklist are under `target/android_0_1_0_rc1/`. The signing identity is stored locally outside the repository for future compatible updates. No Google Play Store distribution is required or currently planned.
+The RC.3 release APK and checksum are under `target/android_0_1_0_rc3/`; the signing identity is stored locally outside the repository for future compatible updates. No Google Play Store distribution is required or currently planned.
 
 ## Development
 

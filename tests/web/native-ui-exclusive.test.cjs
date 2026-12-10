@@ -73,12 +73,22 @@ test('horizontal commands are registered and permitted only for the local shell'
 test('Shift plus wheel column navigation is native and preserves ordinary wheel input', () => {
   const nativeViews = fs.readFileSync(path.join(root, 'src/native_views.rs'), 'utf8');
   assert.match(nativeViews, /message == WM_MOUSEWHEEL && \(wparam & 0xffff\) & 0x0004 != 0/);
+  assert.match(nativeViews, /EnumChildWindows/);
+  assert.match(nativeViews, /for child in children[\s\S]*?SetWindowSubclass\(\s*child/);
   assert.match(nativeViews, /"shift-wheel-column"/);
   assert.match(nativeViews, /Modified wheel is the explicit column-navigation gesture/);
   assert.match(nativeViews, /wheel events continue through WebView2 unchanged/);
   assert.match(script, /event\.listen\("shift-wheel-column"/);
   assert.match(script, /updateLayout\("select_column"/);
   assert.doesNotMatch(nativeViews, /addDocumentStartJavaScript|WebMessageReceived|postMessage/);
+});
+
+test('native title bars follow the saved light, dark, or system appearance', () => {
+  assert.match(mainRs, /fn native_window_theme\(theme: &str\) -> Option<tauri::Theme>/);
+  assert.match(mainRs, /"light" => Some\(tauri::Theme::Light\)/);
+  assert.match(mainRs, /"dark" => Some\(tauri::Theme::Dark\)/);
+  assert.match(mainRs, /for owned_window in app\.webview_windows\(\)\.into_values\(\)/);
+  assert.match(mainRs, /\.theme\(native_theme\)/);
 });
 
 test('column addition has no artificial product limit', () => {

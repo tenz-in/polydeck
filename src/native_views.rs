@@ -59,20 +59,53 @@ unsafe extern "system" fn shift_wheel_subclass(
 }
 
 #[cfg(windows)]
+unsafe extern "system" fn collect_child_window(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    data: windows_sys::Win32::Foundation::LPARAM,
+) -> windows_sys::core::BOOL {
+    if data != 0 {
+        let windows = unsafe { &mut *(data as *mut Vec<windows_sys::Win32::Foundation::HWND>) };
+        windows.push(hwnd);
+    }
+    1
+}
+
+#[cfg(windows)]
 fn install_shift_wheel_navigation(view: &Webview, window: Window) {
     use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    use windows_sys::Win32::UI::{Shell::SetWindowSubclass, WindowsAndMessaging::EnumChildWindows};
 
     let _ = WHEEL_EVENT_WINDOW.set(window);
     let _ = view.with_webview(|platform| unsafe {
         let mut parent = HWND::default();
         if platform.controller().ParentWindow(&mut parent).is_ok() {
-            let _ = SetWindowSubclass(
+            let mut children = Vec::new();
+            let _ = EnumChildWindows(
+                parent.0,
+                Some(collect_child_window),
+                &mut children as *mut _ as isize,
+            );
+            let mut installed = 0usize;
+            for child in children {
+                installed += (SetWindowSubclass(
+                    child,
+                    Some(shift_wheel_subclass),
+                    SHIFT_WHEEL_SUBCLASS_ID,
+                    0,
+                ) != 0) as usize;
+            }
+            // WebView2 routes wheel input to its child HWNDs. Retain a parent
+            // fallback for shell surfaces and runtime variants that route it
+            // through the host; a handled child message is consumed once.
+            installed += (SetWindowSubclass(
                 parent.0,
                 Some(shift_wheel_subclass),
                 SHIFT_WHEEL_SUBCLASS_ID,
                 0,
-            );
+            ) != 0) as usize;
+            if installed == 0 {
+                eprintln!("Could not attach the native Shift+wheel column handler.");
+            }
         }
     });
 }

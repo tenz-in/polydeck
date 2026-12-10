@@ -40,6 +40,14 @@ const EDIT_DIALOG_LABEL: &str = "app-dialog-edit-column";
 static APP_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 static APP_DIALOG_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+fn native_window_theme(theme: &str) -> Option<tauri::Theme> {
+    match theme {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
+
 fn new_navigation_generation() -> Arc<AtomicU64> {
     Arc::new(AtomicU64::new(0))
 }
@@ -2257,6 +2265,7 @@ fn build_owned_dialog(
     timeout_event: &'static str,
     timeout_message: &'static str,
     generation: u64,
+    native_theme: Option<tauri::Theme>,
 ) -> Result<(), String> {
     let scale = owner_window
         .scale_factor()
@@ -2287,6 +2296,7 @@ fn build_owned_dialog(
         .title(title)
         .owner_raw(owner)
         .use_https_scheme(true)
+        .theme(native_theme)
         .inner_size(width, height)
         .position(x, y)
         .resizable(false)
@@ -2386,6 +2396,7 @@ async fn open_edit_column_dialog(
             "edit-dialog-error",
             "Edit Column could not finish initializing. Close this window and try again.",
             dialog_generation,
+            native_window_theme(&theme),
         )
     })();
     if result.is_err() {
@@ -2585,6 +2596,7 @@ async fn open_app_dialog(
             "app-dialog-error",
             "This dialog could not finish loading. Close the window and try again.",
             dialog_generation,
+            native_window_theme(&theme),
         )
     })();
     if result.is_err() {
@@ -3691,6 +3703,18 @@ fn set_theme(
             .collect::<Vec<_>>();
         (snapshot(&state), readers)
     };
+    let native_theme = native_window_theme(&result.theme);
+    if let Err(error) = window.set_theme(native_theme) {
+        eprintln!("Could not apply the workspace native window theme: {error}");
+    }
+    for owned_window in app.webview_windows().into_values() {
+        if let Err(error) = owned_window.set_theme(native_theme) {
+            eprintln!(
+                "Could not apply the native {0:?} window theme: {error}",
+                result.theme
+            );
+        }
+    }
     if let Ok(current) = state.lock() {
         apply_active_website_appearance(&window, &current, window.theme().ok());
     }
@@ -4387,6 +4411,14 @@ fn main() {
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;
+            let initial_theme = state
+                .lock()
+                .map_err(|_| std::io::Error::other("workspace state unavailable"))?
+                .theme
+                .clone();
+            if let Err(error) = window.set_theme(native_window_theme(&initial_theme)) {
+                eprintln!("Could not apply the initial native window theme: {error}");
+            }
             let rewind_runtime = state
                 .lock()
                 .map_err(|_| std::io::Error::other("workspace state unavailable"))?

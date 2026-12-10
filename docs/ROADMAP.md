@@ -141,6 +141,10 @@ G6 prepared the locally signed Android `0.1.0-rc.1` ARM64-capable APK, checksum,
 
 The owner reports successful physical-device testing of the RC1 baseline apart from the listed H1–H7 refinements. Windows `0.1.3` and Android `0.1.0-rc.2` implement those bounded changes and adopt the owner-supplied mark. RC2 keeps application ID `com.polydeck.plus`, increments version code to `2`, and is signed with the same local certificate as RC1. Windows H1 permissions are restricted to the local settings dialog; the product column cap is removed on both platforms; Android adds a native phone swipe and safe Rust-derived CSS selectors; Windows adds a native Shift+wheel event. Reports, scripts and release hashes are in [Phase H evidence](evidence/phase_h/PHASE_H_RELEASE_BASELINE.md). Agent-side emulator upgrade and gesture testing remain pending because the existing ADB/AVD context is inaccessible; RC2 is ready for the owner's in-place device upgrade check. No public release or tag is created.
 
+### Phase H.1 — Final polish
+
+Windows `0.1.4` and Android `0.1.0-rc.3` prepare the accepted final refinements: Android's adaptive launcher receives a brand-navy full-bleed background; native Shift+wheel handling is attached to WebView2 child surfaces and the host; and the saved Light/Dark/System appearance is applied through Tauri's native theme API to the main window and owned dialogs. RC3 retains the same signing identity and app ID and increments version code to `3`. The release report records artifact hashes and checks. Actual modifier-wheel behavior on Product Owner hardware and visual launcher-mask rendering remain final owner checks; neither is claimed from synthetic tests. No public release or tag is created.
+
 ## Change control
 
 The release snapshot in [TECHNOLOGY_COMPARISON.md](TECHNOLOGY_COMPARISON.md) is dated 2026-12-05. Refresh stable versions and vendor policy pages before any dependency update, especially Tauri/Wry APIs, WebView2 runtime distribution, Electron supported releases, and OAuth/provider requirements.

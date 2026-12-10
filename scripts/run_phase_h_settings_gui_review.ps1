@@ -1,13 +1,21 @@
-param([string]$RunId, [switch]$Wait, [switch]$Debug)
+param(
+    [string]$RunId,
+    [switch]$Wait,
+    [switch]$Debug,
+    [ValidateSet('0.1.3', '0.1.4')][string]$WindowsVersion = '0.1.3',
+    [ValidateSet('light', 'dark', 'system')][string]$Theme = 'dark'
+)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$exe = if ($Debug) { Join-Path $repoRoot 'target\debug\polydeck-plus.exe' } else { Join-Path $repoRoot 'target\windows_0_1_3\release\polydeck-plus.exe' }
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Build Windows 0.1.3 first.' }
+$windowsTarget = 'windows_' + $WindowsVersion.Replace('.', '_')
+$targetRoot = Join-Path $repoRoot "target\$windowsTarget"
+$exe = if ($Debug) { Join-Path $repoRoot 'target\debug\polydeck-plus.exe' } else { Join-Path $targetRoot 'release\polydeck-plus.exe' }
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Build Windows $WindowsVersion first." }
 if ([string]::IsNullOrWhiteSpace($RunId)) { $RunId = [guid]::NewGuid().ToString('N') }
 if ($RunId -notmatch '^[0-9a-fA-F]{32}$') { throw 'RunId must be a 32-character hexadecimal value.' }
 
-$runRoot = Join-Path $repoRoot ("target\windows_0_1_3\gui-review\run-{0}" -f $RunId.ToLowerInvariant())
+$runRoot = Join-Path $targetRoot ("gui-review\run-{0}" -f $RunId.ToLowerInvariant())
 $roots = @{
     Config = Join-Path $runRoot 'config'
     Profiles = Join-Path $runRoot 'profiles'
@@ -22,7 +30,7 @@ foreach ($root in $roots.Values) {
 $fixtureUrl = 'https://tauri.localhost/site-probe.html'
 $config = [ordered]@{
     formatVersion = 5
-    theme = 'dark'
+    theme = $Theme
     darkenWebsiteContent = $true
     toolbarVisible = $true
     filtering = [ordered]@{ blockAds = $false; blockTrackers = $false; autoUpdateFilterLists = $false; siteExceptions = @() }
@@ -46,7 +54,7 @@ $config = [ordered]@{
 }
 $manifest = [ordered]@{
     mode = 'editable-eight-column-review'
-    reviewPurpose = 'phase-h-settings-checkbox-gui'
+    reviewPurpose = "phase-h-settings-checkbox-gui;native-titlebar-$Theme"
     effectiveRoots = [ordered]@{
         configuration = $roots.Config
         profiles = $roots.Profiles
@@ -73,13 +81,13 @@ if ($Wait) {
             --phase-d-test-profile-root $roots.Profiles `
             --phase-d-test-rss-cache-root $roots.RssCache `
             --phase-d-test-diagnostics-root $roots.Diagnostics
-        Write-Host "Windows 0.1.3 review exited with code $LASTEXITCODE."
+        Write-Host "Windows $WindowsVersion review exited with code $LASTEXITCODE."
     } finally { Pop-Location }
 } else {
     $process = Start-Process -FilePath $exe -ArgumentList $argumentLine -WorkingDirectory $repoRoot -PassThru `
         -RedirectStandardOutput (Join-Path $roots.Diagnostics 'startup.stdout.log') `
         -RedirectStandardError (Join-Path $roots.Diagnostics 'startup.stderr.log')
-    Write-Host "Windows 0.1.3 settings review started (PID $($process.Id))."
+Write-Host "Windows $WindowsVersion settings review started (PID $($process.Id))."
 }
 Write-Host "Disposable settings and WebView roots: $runRoot"
 Write-Host 'The controlled local fixture is unauthenticated. No existing application profile is opened.'
