@@ -1,41 +1,39 @@
 # Windows Installation, Updates, and Local Data
 
-## Supported starting point
+Polydeck+ Windows 0.1.4 is supplied as an unsigned 64-bit portable executable and ZIP. It requires Windows 11 and the Microsoft Edge WebView2 Evergreen Runtime. The application does not bundle WebView2, install a service, or update itself.
 
-The owner-approved initial feature set targets 64-bit Windows 11 and Microsoft Edge WebView2 Evergreen Runtime. Polydeck+ does not bundle WebView2. A portable executable can start only when a compatible runtime is already available. Windows may display a publisher warning because the application is unsigned; do not disable or bypass Windows protections.
+## Install and update
 
-The `0.1.0` executable and ZIP are locally prepared release artifacts. A public release/tag and a validated installer are not implied.
+1. Obtain the Windows 0.1.4 portable ZIP and its matching `SHA256SUMS.txt` from the Product Owner's distribution channel.
+2. Verify the ZIP's SHA-256 before extracting it to a user-writable directory outside the repository build tree.
+3. Launch `polydeck-plus.exe` normally. Windows may show a publisher warning because this build is unsigned; follow your normal security policy.
+4. To update, close Polydeck+ normally and replace the portable application files. Keep `%LOCALAPPDATA%\PolydeckPlus` unchanged.
 
-## Portable use
-
-1. Obtain the ZIP from the project owner’s trusted distribution channel and verify its SHA-256 against the separately provided checksum for that exact package. The local F7.5 package has not been published as a GitHub release.
-2. Extract the archive to a user-writable folder outside the repository build tree.
-3. Launch `polydeck-plus.exe` normally. Do not pass test or fixture arguments.
-4. To update manually, close Polydeck+ normally, keep the current local-data folders intact, then replace the executable/package with the next verified version.
-
-The archive contains the application executable and licensing/attribution notices. There is no automatic application updater. No rollback or in-place update behavior has yet been validated by an installer test.
+No validated installer, automatic updater, rollback flow or uninstall behavior is provided in this release. The portable package is the supported distribution format.
 
 ## Local data and privacy
 
-Normal application data is stored under `%LOCALAPPDATA%\PolydeckPlus`:
+Normal app data is stored under `%LOCALAPPDATA%\PolydeckPlus`:
 
-- `config\workspaces.json` — workspaces, column URLs/titles/order/widths, selected state, theme and preferences. URLs and names can reveal personal interests.
-- `config\browser-profiles.json` — profile labels and IDs.
-- `phase-c\webview-data\` — WebView2 browser profiles, including login/session data, site storage and other sensitive browsing state.
+- `config\workspaces.json` — workspaces, columns, selected state, theme and preferences. URLs and names may reveal personal interests.
+- `config\browser-profiles.json` — profile names and IDs.
+- `phase-c\webview-data\` — WebView2 browser profiles, including sensitive login/session data and site storage.
 - `config\filter-lists\` — filter-list metadata, validated generations and update status.
 
-Polydeck+ does not require a Microsoft account and does not export website credentials, cookies or tokens. Do not include any of these directories in a public issue or repository.
+Websites handle their own authentication. Polydeck+ provides no account, cloud sync, supported browser-profile export or cross-device migration.
 
-## Backup and recovery
+## Back up and recover
 
-For a layout-only backup, close Polydeck+ normally and copy `config\workspaces.json` and `config\browser-profiles.json` to a private location. Keep the copy local and review workspace URLs before sharing it with anyone. Restore only while Polydeck+ is closed; retain a copy of the current files before replacing them.
+For a layout-only backup, close Polydeck+ and copy `config\workspaces.json` and `config\browser-profiles.json` to a private location. Review URLs before sharing those files. Restore only while the app is closed, keeping a private copy of the current files.
 
-The WebView2 profile directory is highly sensitive and is not a supported portable backup/export format. Polydeck+ provides no profile export or cross-device migration workflow. Do not copy, upload, inspect or place it in source control. If the application is removed or Windows is reinstalled, sites may require a new sign-in; verify access with each site’s normal interface.
+The WebView2 profile directory is sensitive and is not a supported backup/export format. Do not upload it, inspect its contents, or place it in source control. Removing the app or reinstalling Windows can require signing in to websites again.
 
-## Installer status
+## Known limitations
 
-The Tauri configuration targets a per-user NSIS installer and Microsoft’s WebView2 bootstrapper when the runtime is missing. Installation, upgrade, rollback and uninstall have not been validated in an isolated Windows installation environment. Until those checks pass, use the directly runnable ZIP if desired and preserve local data before replacing files. Do not assume uninstall will preserve or delete local data in a particular way.
+- Compatibility and authentication flows vary by website and WebView2 version.
+- The Windows release executable is unsigned; do not bypass Windows protections.
+- Installer, upgrade, rollback and uninstall behavior is not provided as an accepted workflow.
+- Ad blocking and algorithmic content darkening can affect individual websites.
+- Feed Rewind and scrolling controls may not observe nested website scroll containers.
 
-## Release checksums
-
-The final acceptance report records the exact executable and archive paths and SHA-256 values. Compare against that record only when the file is from the same commit/build; a mismatch means the artifact is not the documented build.
+For the final package checksums and owner acceptance record, see [Phase I final release](evidence/phase_i/FINAL_RELEASE.md).

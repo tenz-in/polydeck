@@ -2,63 +2,59 @@
 
 **Your web. In parallel.**
 
-Polydeck+ is an open-source, local-first workspace browser for Windows and Android. Open your favorite websites in independent, configurable columns, organize them into workspaces, and read with minimal distractions.
+Polydeck+ is an open-source, local-first workspace browser for Windows and Android. Organize websites into independent, resizable columns and workspaces while the original websites remain the main content.
 
-Originally inspired by deck.blue, Polydeck+ has evolved into a general-purpose web dashboard. It displays the original websites rather than rebuilding them as dedicated social media clients.
+## Final accepted release
 
-**Content is king.** The interface stays compact so the web content gets the space.
+The Product Owner granted final functional acceptance on **December 10, 2026**.
+
+| Platform | Stable version | Package |
+| --- | --- | --- |
+| Windows | 0.1.4 | 64-bit executable and portable ZIP |
+| Android | 0.1.0 (version code 4) | Signed sideload APK, application ID `com.polydeck.plus` |
+
+The release is local and ready for Product Owner distribution. GitHub release publication remains subject to separate explicit approval. Current release checksums and acceptance evidence are recorded in [Phase I final release](docs/evidence/phase_i/FINAL_RELEASE.md); prepared release descriptions are in [GitHub release notes](docs/evidence/phase_i/GITHUB_RELEASE_NOTES.md).
 
 ## Features
 
-- **Workspaces:** organize websites into separate, persistent layouts.
-- **Independent columns:** custom titles, URLs, order and widths; up to eight columns per workspace.
-- **Browser profiles:** share a persistent browser context across columns or use separate profiles for isolated cookies and sessions.
-- **Adaptive layouts:** parallel columns on Windows and wide Android screens; a focused single-column view on narrow phone screens.
-- **Minimal navigation:** compact menus and controls, with automatic navigation collapse and reveal while scrolling on Android phones.
-- **Ad & tracker blocking:** optional independent controls, per-column overrides, origin exceptions and EasyList/EasyPrivacy updates.
-- **Feed Rewind:** four levels of bounded, cancellable downward scrolling to help return to older content. It does not track read posts or restore a semantic reading position.
-- **Appearance:** Light, Dark and System themes. Android and Windows use native website color schemes and optional Chromium algorithmic content darkening.
-- **Local-first:** no Polydeck+ account, dedicated backend or mandatory cloud service.
+- Persistent workspaces with independent columns, custom URLs, ordering and widths.
+- Persistent, isolated browser profiles shared by columns assigned to the same profile.
+- Adaptive Android phone and tablet layouts; multi-column Windows layout.
+- Light, Dark and System appearance, with native website color schemes and optional Chromium darkening.
+- Optional ad and tracker blocking with EasyList/EasyPrivacy updates.
+- User-initiated, bounded Feed Rewind.
+- Website navigation in native WebView2 on Windows and Android WebView on Android.
 
-Bluesky, Reddit, Wikipedia, news sites and other ordinary HTTP(S) websites can be opened directly. Website compatibility and authentication depend on each provider.
+## Screenshots
 
-## Platforms
+These are sanitized controlled or public-page examples; they contain no personal browser data.
 
-| | Windows | Android |
+| Windows multi-column layout | Android phone | Android tablet |
 | --- | --- | --- |
-| Interface | Rust, Tauri, native WebView2 | Native Kotlin, single Activity, Android WebView |
-| Layout | Resizable, horizontally navigable columns | Adaptive phone and tablet layouts |
-| Profiles | Persistent WebView2 profiles | AndroidX WebKit profiles on supported providers |
-| Filtering | Rust adblock engine, limited cosmetic filtering | Rust adblock engine via native integration; network filtering |
-| Status | 0.1.4 local review build | Signed Android 0.1.0-rc.3 prepared; in-place device update check pending |
+| ![Windows multi-column layout with controlled test pages](docs/screenshots/windows-multicolumn.png) | ![Android phone layout with a controlled appearance page](docs/screenshots/android-phone-light.png) | ![Android tablet multi-column layout with controlled pages](docs/screenshots/android-tablet-columns.png) |
 
-Both applications live in this repository and can be built independently. No public stable release or GitHub release has been issued as of this documentation update.
+## Install and update
 
-## Getting started
+- **Windows:** extract the portable ZIP supplied by the Product Owner and verify it against the accompanying checksum. Close Polydeck+ before replacing the package. Keep `%LOCALAPPDATA%\PolydeckPlus` intact to retain workspaces and WebView2 sessions. See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md).
+- **Android:** install the signed APK through Android's package installer. For updates, choose **Update** over the existing `com.polydeck.plus` app; do not uninstall first. Stable 0.1.0 is version code 4 and keeps the established RC signing identity so app-private workspaces, settings, browser profiles and sessions remain in place. See [Android installation and update instructions](docs/ANDROID_INSTALLATION_AND_UPDATE.md).
 
-### Windows
+Release files and checksums are prepared in ignored local `target/` directories. The repository contains no signing keys, credentials, local settings or browser profiles. GitHub release publication has not been performed.
 
-Requires 64-bit Windows 11 and the [Microsoft Edge WebView2 Evergreen Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
+## Known limitations
 
-The local 0.1.4 portable build is produced under `target/windows_0_1_4/`. Launch `release/polydeck-plus.exe` directly, or extract the portable ZIP. Release builds open without a console window.
+- Website behavior, authentication and layout depend on each site's WebView compatibility.
+- Android profile capabilities depend on the installed WebView provider. Android request interception has less context than a full browser; cosmetic filtering is disabled there.
+- Feed Rewind and phone scroll-responsive navigation may not recognize nested website scroll containers.
+- Windows requires the Microsoft Edge WebView2 Evergreen Runtime and its release package is unsigned. The portable build is the supported package; installer validation is not part of this accepted release.
+- The project has no automatic updater, account, synchronization or supported browser-profile export/migration.
 
-The package is unsigned. Windows may display a publisher/security warning; follow applicable security policies. An NSIS installer has not yet passed clean-host installation and upgrade validation.
-
-See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md), [0.1.1 console hotfix report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md), [0.1.2 content dark mode report](docs/evidence/win_0_1_2/WINDOWS_0.1.2_CONTENT_DARK_MODE.md), [Phase H release baseline](docs/evidence/phase_h/PHASE_H_RELEASE_BASELINE.md), and [Phase H.1 final polish](docs/evidence/phase_h_1/PHASE_H_1_FINAL_POLISH.md).
-
-### Android
-
-The native Android project lives in `android/`. A signed `0.1.0-rc.3` ARM64-capable APK is prepared for sideloading and OnePlus 15 / OnePlus Pad 3 testing. It is signed with the existing release identity and is versioned for in-place update over RC.2.
-
-The RC.3 release APK and checksum are under `target/android_0_1_0_rc3/`; the signing identity is stored locally outside the repository for future compatible updates. No Google Play Store distribution is required or currently planned.
+Historical technical criteria that were not run or passed in the development environment remain identified in the phase acceptance ledgers. They are not presented as agent-verified passes and did not prevent the Product Owner's final functional acceptance of the personal-use release. See [the acceptance record](docs/evidence/phase_i/FINAL_RELEASE.md).
 
 ## Development
 
-### Windows
+Windows uses Rust, Tauri and WebView2. Android uses a standalone native Kotlin Activity and Android WebViews, with the shared filtering component built in Rust.
 
-Install the stable Rust MSVC toolchain, Visual Studio C++ build tools, Windows SDK and Node.js for frontend tests.
-
-From the repository root:
+Run Rust and frontend checks from the repository root:
 
 ```powershell
 cargo fmt --all -- --check
@@ -66,66 +62,10 @@ cargo test --locked --offline
 node --test tests/web/*.test.cjs
 ```
 
-See the [Windows build report](docs/evidence/f7/WINDOWS_0.1.1_CONSOLE_HOTFIX.md) for release packaging.
+Android development uses the Gradle Wrapper, Android SDK/NDK, JDK 17 and Rust Android targets. See [Android development setup](docs/ANDROID_DEVELOPMENT_SETUP.md).
 
-### Android
+## Project status and license
 
-Install Android Studio, the Android SDK/NDK, a compatible JDK and Rust Android targets. Use the project's Gradle Wrapper and follow the [Android development setup](docs/ANDROID_DEVELOPMENT_SETUP.md).
+Feature development is complete. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner. Possible future features such as RSS/Atom, browser extensions, semantic reading-position restoration and synchronization are optional enhancements, not incomplete requirements of this release.
 
-From the repository root in a configured PowerShell session:
-
-```powershell
-. .\scripts\android\enter-android-dev.ps1
-Push-Location .\android
-.\gradlew.bat :app:assembleDebug
-Pop-Location
-adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk
-adb shell am start -n com.polydeck.plus/.MainActivity
-```
-
-The setup guide also documents the phone and tablet emulator scripts.
-
-## Local data and privacy
-
-Workspaces, preferences and browser profiles are stored locally. Websites manage their own authentication.
-
-On Windows, normal application data lives under `%LOCALAPPDATA%\PolydeckPlus`:
-
-- `config\workspaces.json` — workspace configuration.
-- `config\browser-profiles.json` — profile names and assignments.
-- `phase-c\webview-data\` — sensitive WebView2 profile and session data.
-- `config\filter-lists\` — filter-list data and update state.
-
-Android uses app-private storage. Treat browser profile data as sensitive; do not upload it or include it in bug reports. No supported cross-device profile migration or synchronization is provided. Keep application binaries separate from user data. For Windows layout-only backups and updates, follow the [data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md).
-
-Filter lists are obtained from official EasyList sources over HTTPS; publisher signatures are not independently verified.
-
-## Known limitations
-
-- Website compatibility is not guaranteed; some authentication flows and narrow layouts may behave differently from a conventional browser.
-- Android profile isolation and automatic content darkening depend on the installed WebView provider. Eight configured columns are supported, but sustained eight-WebView operation has not yet been validated on Android.
-- Android network interception has limited request context and redirect/scheme coverage. Cosmetic filtering is currently disabled on Android.
-- Blocking and automatic darkening can affect website appearance or behavior.
-- Feed Rewind and automatic navigation visibility may not work with nested website scroll containers.
-- Safe browser-profile deletion, semantic reading-position restoration, RSS/Atom, extensions and cloud synchronization are deferred.
-- Windows formal release acceptance, installer validation and some performance/lifecycle checks remain outstanding. Android physical-device acceptance is pending; intermittent tablet redraw behavior has been documented.
-
-## Documentation
-
-- [Development roadmap](docs/ROADMAP.md)
-- [Product backlog](docs/PRODUCT_BACKLOG.md)
-- [Windows acceptance record](docs/evidence/f7/F7_5_WINDOWS_FINAL_ACCEPTANCE.md)
-- [Android architecture and feasibility](docs/G1_ANDROID_ARCHITECTURE_FEASIBILITY.md)
-- [Android development setup](docs/ANDROID_DEVELOPMENT_SETUP.md)
-- [Android adaptive UI](docs/evidence/g3/G3_ANDROID_ADAPTIVE_UI.md)
-- [Android workspaces and profiles](docs/evidence/g4/G4_ANDROID_WORKSPACES_PROFILES.md)
-- [Android filtering and Feed Rewind](docs/evidence/g5/G5_ANDROID_ADBLOCK_FEED_REWIND.md)
-- [Android content dark mode](docs/evidence/g5_4/G5_4_ANDROID_CONTENT_DARK_MODE.md)
-- [Android release candidate and G6 verification](docs/evidence/g6/G6_ANDROID_RELEASE_CANDIDATE.md)
-- [Android device test checklist](docs/evidence/g6/PRODUCT_OWNER_DEVICE_TEST_CHECKLIST.md)
-
-## Project and license
-
-Polydeck+ is a personal, non-commercial open-source project. Others are welcome to use or fork it under its license, without a guarantee of support or compatibility. It is not affiliated with any website provider.
-
-Licensed under the [Apache License 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency and filter-list licensing.
+Polydeck+ is a personal-use open-source project and makes no third-party compatibility or support guarantees. It is not affiliated with website providers. Licensed under the [Apache License 2.0](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -1,18 +1,30 @@
 # Polydeck+ Roadmap
 
-## Long-term product direction
+## Current project status — complete
+
+The Product Owner granted final functional acceptance of Windows 0.1.4 and Android 0.1.0 on 2026-12-10 after physical-device testing. The accepted feature set is frozen and no feature phase remains open. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner.
+
+Original technical checklists and evidence remain in the historical ledgers. Any criteria recorded there as pending or unverified remain so; final functional owner acceptance does not retroactively change those technical records. These historical items are not open release requirements for the accepted personal-use build.
+
+RSS/Atom, browser extensions, safe profile deletion, semantic reading-position restoration and synchronization are optional future enhancements only.
+
+## Optional future direction (not committed scope)
 
 - Keep Windows as the primary desktop application. Phase C remains strictly Windows-only.
-- Android phone/tablet development is approved through G5.4. G6 has prepared a signed sideloadable RC; OnePlus physical-device testing remains pending. Reuse platform-independent Rust logic where practical.
+- Android phone/tablet development through G6 is complete and the signed 0.1.0 release is accepted. Reuse platform-independent Rust logic for future maintenance where practical.
 - Treat a Chrome/Edge/Chromium extension as optional exploration without current priority. No standalone webapp is planned.
 - Keep the product reading-first and local-first, with minimal dependencies and native website rendering wherever practical.
 - **Primary workflows:** Bluesky main feed, user lists and custom feeds; Reddit personalised home feed and individual subreddits. Support multiple independent columns for each platform while sharing that platform's persistent authentication session.
 - Preserve generic URL-based native WebView rendering and ordinary website authentication; do not add platform APIs, scraping, or dedicated publishing features.
-- **Secondary:** RSS/Atom reading after the core WebView work, with a minimal dependency choice.
+- **Optional:** RSS/Atom reading, if explicitly requested later.
 - **Optional future exploration:** LinkedIn. It is not part of required compatibility tests or acceptance gates.
 - Continue to prioritise workspace organisation, layout options, performance, stability, and security.
-- Defer dedicated posting, commenting, reactions, and cross-posting until core product maturity and separate scope approval. Website-provided interactions remain available in WebViews. Dedicated posting is optional long-term work.
+- Website-provided interactions remain available in WebViews. Dedicated posting, commenting, reactions and cross-posting would require explicit future scope approval.
 - Do not introduce Android dependencies, extension infrastructure, synchronisation, or speculative cross-platform abstractions in Phase C.
+
+## Historical phase and acceptance evidence
+
+The phase entries below preserve the original engineering history and the recorded status of each technical check. Their dates and pending rows are historical; current project completion is defined by the Product Owner's final functional acceptance above.
 
 ## Phase A: Technical Feasibility Study
 
@@ -144,6 +156,10 @@ The owner reports successful physical-device testing of the RC1 baseline apart f
 ### Phase H.1 — Final polish
 
 Windows `0.1.4` and Android `0.1.0-rc.3` prepare the accepted final refinements: Android's adaptive launcher receives a brand-navy full-bleed background; native Shift+wheel handling is attached to WebView2 child surfaces and the host; and the saved Light/Dark/System appearance is applied through Tauri's native theme API to the main window and owned dialogs. RC3 retains the same signing identity and app ID and increments version code to `3`. The release report records artifact hashes and checks. Actual modifier-wheel behavior on Product Owner hardware and visual launcher-mask rendering remain final owner checks; neither is claimed from synthetic tests. No public release or tag is created.
+
+### Phase I — Final release and project closeout
+
+Windows 0.1.4 remains the accepted Windows version; Android RC.3 is promoted to stable 0.1.0, version code 4, retaining application ID and signing identity. The Product Owner's final functional acceptance is recorded as 2026-12-10. Stable packages, checksums, platform tags and prepared GitHub release notes are recorded in [Phase I closeout](evidence/phase_i/FINAL_RELEASE.md). Historical technical acceptance ledgers remain intact. Public GitHub release publication requires separate explicit approval.
 
 ## Change control
 
