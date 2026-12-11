@@ -16,6 +16,7 @@
     "allow-add-filter-site-exception",
     "allow-get-layout",
     "allow-record-ui-failure",
+    "allow-record-column-location",
     "allow-record-review-horizontal-trace",
     "allow-select-column",
     "allow-get-column-defaults",

@@ -15,8 +15,8 @@ android {
         applicationId = "com.polydeck.plus"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.0"
+        versionCode = 6
+        versionName = "0.1.2"
     }
 
     signingConfigs {

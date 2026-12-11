@@ -4,6 +4,7 @@ fn main() {
             "shell_probe",
             "get_layout",
             "record_ui_failure",
+            "record_column_location",
             "record_review_horizontal_trace",
             "open_column_menu",
             "start_feed_rewind",

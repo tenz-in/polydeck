@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.animation.ValueAnimator
 import android.view.Gravity
 import android.widget.ImageView
@@ -89,6 +91,7 @@ class MainActivity : Activity() {
     private val filterUpdateRunning = AtomicBoolean(false)
     private val filterEngineInitDone = AtomicBoolean(false)
     private val blockedRequestCount = AtomicLong(0)
+    private val systemBackCallback = OnBackInvokedCallback { navigateBackOrFinish() }
 
     private val currentWorkspace: Workspace
         get() = workspaces.first { it.id == activeWorkspaceId }
@@ -106,16 +109,25 @@ class MainActivity : Activity() {
         buildShell()
         applyTheme()
         restoreActiveWorkspace(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBackCallback,
+            )
+        }
     }
 
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
+    private fun navigateBackOrFinish() {
         if (activeRewind != null) {
             cancelRewind("cancelled")
             return
         }
         val webView = columns.getOrNull(activeColumnIndex)?.webView
-        if (webView?.canGoBack() == true) webView.goBack() else super.onBackPressed()
+        if (webView?.canGoBack() == true) webView.goBack() else finish()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        navigateBackOrFinish()
     }
 
     override fun onResume() {
@@ -157,6 +169,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(systemBackCallback)
+        }
         cancelRewind("application closed")
         columns.forEach { destroyWebView(it.webView) }
         columns.clear()
@@ -479,6 +494,12 @@ class MainActivity : Activity() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     cancelRewindForColumn(column, "page navigation")
+                    url?.takeUnless { it == "about:blank" }?.let { column.url = it }
+                    if (column.webView === view) saveWorkspace()
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
                     url?.takeUnless { it == "about:blank" }?.let { column.url = it }
                     if (column.webView === view) saveWorkspace()
                 }
@@ -887,7 +908,7 @@ class MainActivity : Activity() {
     }
 
     private fun showWorkspacePicker() {
-        val popup = newPopup(workspaceButton)
+        val popup = newPopup(if (isTabletWidth()) workspaceButton else phoneColumnMenuButton)
         workspaces.forEachIndexed { index, workspace ->
             val item = popup.menu.add(Menu.NONE, WORKSPACE_MENU_BASE + index, index, workspace.name)
             item.isCheckable = true
@@ -908,15 +929,23 @@ class MainActivity : Activity() {
 
     private fun showColumnMenu(column: BrowserColumn) {
         revealNavigationForInteraction()
-        val popup = newPopup(column.menuButton)
+        val phone = !isTabletWidth()
+        val popup = newPopup(if (phone) phoneColumnMenuButton else column.menuButton)
         val index = columns.indexOf(column)
+        popup.menu.setGroupDividerEnabled(true)
+        if (phone) {
+            popup.menu.add(Menu.NONE, MENU_BACK, 0, "Back").isEnabled = column.webView?.canGoBack() == true
+            popup.menu.add(Menu.NONE, MENU_FORWARD, 1, "Forward").isEnabled = column.webView?.canGoForward() == true
+        }
         popup.menu.add(Menu.NONE, MENU_EDIT_COLUMN, 0, "Edit column…")
         popup.menu.add(Menu.NONE, MENU_DUPLICATE_COLUMN, 1, "Duplicate column")
         popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_LEFT, 2, "Move left").isEnabled = index > 0
         popup.menu.add(Menu.NONE, MENU_MOVE_COLUMN_RIGHT, 3, "Move right").isEnabled = index in 0 until columns.lastIndex
         popup.menu.add(Menu.NONE, MENU_OPEN_URL, 4, "Open website…")
-        popup.menu.add(Menu.NONE, MENU_BACK, 5, "Back").isEnabled = column.webView?.canGoBack() == true
-        popup.menu.add(Menu.NONE, MENU_FORWARD, 6, "Forward").isEnabled = column.webView?.canGoForward() == true
+        if (!phone) {
+            popup.menu.add(Menu.NONE, MENU_BACK, 5, "Back").isEnabled = column.webView?.canGoBack() == true
+            popup.menu.add(Menu.NONE, MENU_FORWARD, 6, "Forward").isEnabled = column.webView?.canGoForward() == true
+        }
         popup.menu.add(Menu.NONE, MENU_RELOAD, 7, "Reload")
         popup.menu.add(Menu.NONE, MENU_PROFILE, 8, "Profile: ${profileName(column.profileId)}")
         if (isTabletWidth()) popup.menu.add(Menu.NONE, MENU_COLUMN_WIDTH, 9, "Column width…")
@@ -925,6 +954,17 @@ class MainActivity : Activity() {
         if (activeRewind?.column === column) popup.menu.add(Menu.NONE, MENU_REWIND_CANCEL, 12, "Cancel Rewind")
         else popup.menu.add(Menu.NONE, MENU_REWIND, 12, "Feed Rewind…").isEnabled = column.webView != null && activeRewind == null
         popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 13, "Remove column").isEnabled = columns.size > 1
+        if (phone) {
+            popup.menu.add(Menu.NONE, 0, 14, "────────  Workspace  ────────").isEnabled = false
+            popup.menu.add(Menu.NONE, MENU_PHONE_WORKSPACE_PICKER, 15, "Switch workspace…")
+            popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 16, "New workspace…")
+            popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 17, "Rename workspace…")
+            popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 18, "Delete workspace…").isEnabled = workspaces.size > 1
+            popup.menu.add(Menu.NONE, 0, 19, "────────  Application  ────────").isEnabled = false
+            popup.menu.add(Menu.NONE, MENU_FILTER_SETTINGS, 20, "Ad & tracker blocking…")
+            popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 21, "Create browser profile")
+            popup.menu.add(Menu.NONE, MENU_APPEARANCE, 22, "Appearance…")
+        }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_EDIT_COLUMN -> promptEditColumn(column)
@@ -942,6 +982,13 @@ class MainActivity : Activity() {
                 MENU_REWIND -> chooseRewindIntensity(column)
                 MENU_REWIND_CANCEL -> cancelRewind("cancelled")
                 MENU_CLOSE_COLUMN -> closeColumn(column)
+                MENU_PHONE_WORKSPACE_PICKER -> showWorkspacePicker()
+                MENU_NEW_WORKSPACE -> promptNewWorkspace()
+                MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
+                MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
+                MENU_FILTER_SETTINGS -> showFilterSettings()
+                MENU_NEW_PROFILE -> promptCreateProfile()
+                MENU_APPEARANCE -> showAppearanceSettings()
             }
             true
         }
@@ -1279,6 +1326,7 @@ class MainActivity : Activity() {
         brandContainer.layoutParams = (brandContainer.layoutParams as LinearLayout.LayoutParams).apply {
             width = if (phoneWidth) dp(30) else ViewGroup.LayoutParams.WRAP_CONTENT
         }
+        topBar.visibility = if (!phoneWidth) View.VISIBLE else View.GONE
         phoneColumnBar.visibility = if (phoneWidth && phoneNavigationVisible) View.VISIBLE else View.GONE
         if (topBar.width > 0) {
             val params = workspaceButton.layoutParams as LinearLayout.LayoutParams
@@ -1474,7 +1522,7 @@ class MainActivity : Activity() {
         val fullColumnHeight = dp(PHONE_COLUMN_BAR_HEIGHT)
         val currentHeight = (topBar.layoutParams.height.coerceAtLeast(0) +
             phoneColumnBar.layoutParams.height.coerceAtLeast(0))
-        val targetHeight = if (visible) fullTopHeight + fullColumnHeight else 0
+        val targetHeight = if (visible) fullColumnHeight else 0
 
         if (!immediate && visible == phoneNavigationVisible && currentHeight == targetHeight) return
         phoneNavigationVisible = visible
@@ -1483,18 +1531,18 @@ class MainActivity : Activity() {
         suppressScrollUntil = SystemClock.uptimeMillis() + PHONE_SCROLL_SETTLE_MS
 
         if (visible) {
-            topBar.visibility = View.VISIBLE
+            topBar.visibility = View.GONE
             phoneColumnBar.visibility = View.VISIBLE
         }
         if (immediate) {
-            setBarHeights(if (visible) fullTopHeight else 0, if (visible) fullColumnHeight else 0)
+            setBarHeights(0, if (visible) fullColumnHeight else 0)
             finishNavigationAnimation(visible)
             return
         }
 
-        val startTop = if (currentHeight == 0 && visible) 0 else topBar.layoutParams.height.coerceAtLeast(0)
+        val startTop = 0
         val startColumn = if (currentHeight == 0 && visible) 0 else phoneColumnBar.layoutParams.height.coerceAtLeast(0)
-        val endTop = if (visible) fullTopHeight else 0
+        val endTop = 0
         val endColumn = if (visible) fullColumnHeight else 0
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = PHONE_NAV_ANIMATION_MS
@@ -1521,8 +1569,8 @@ class MainActivity : Activity() {
     }
 
     private fun finishNavigationAnimation(visible: Boolean) {
-        setBarHeights(if (visible) dp(APP_BAR_HEIGHT) else 0, if (visible) dp(PHONE_COLUMN_BAR_HEIGHT) else 0)
-        topBar.visibility = if (visible) View.VISIBLE else View.GONE
+        setBarHeights(0, if (visible) dp(PHONE_COLUMN_BAR_HEIGHT) else 0)
+        topBar.visibility = View.GONE
         phoneColumnBar.visibility = if (visible) View.VISIBLE else View.GONE
         phoneNavigationAnimator = null
         columns.getOrNull(activeColumnIndex)?.webView?.let { active ->
@@ -1810,6 +1858,7 @@ class MainActivity : Activity() {
         private const val MENU_OPEN_URL = 20
         private const val MENU_BACK = 21
         private const val MENU_FORWARD = 22
+        private const val MENU_PHONE_WORKSPACE_PICKER = 39
         private const val MENU_RELOAD = 23
         private const val MENU_PROFILE = 24
         private const val MENU_COLUMN_WIDTH = 25

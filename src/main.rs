@@ -1793,6 +1793,37 @@ fn record_ui_failure(_state: tauri::State<'_, Arc<Mutex<LayoutState>>>, surface:
     append_ui_failure(&surface);
 }
 
+#[tauri::command]
+fn record_column_location(
+    window: Window,
+    state: tauri::State<'_, Arc<Mutex<LayoutState>>>,
+    view_label: String,
+    url: String,
+) -> Result<(), String> {
+    let parsed = Url::parse(&url).map_err(|_| "Invalid visited URL.")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.host_str() == Some("tauri.localhost")
+    {
+        return Err("Visited URL is not allowed.".into());
+    }
+    let mut state = state.lock().map_err(|_| "Layout state unavailable.")?;
+    let column = state
+        .columns
+        .iter_mut()
+        .find(|column| column.view_label == view_label)
+        .ok_or("Column view is no longer active.")?;
+    if column.kind != "website" {
+        return Ok(());
+    }
+    column.url = parsed.to_string();
+    persist_state(&mut state)?;
+    let _ = window;
+    Ok(())
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ColumnMenuAction {
@@ -4282,6 +4313,7 @@ fn main() {
             shell_probe,
             get_layout,
             record_ui_failure,
+            record_column_location,
             record_review_horizontal_trace,
             open_column_menu,
             start_feed_rewind,

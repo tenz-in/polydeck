@@ -30,9 +30,14 @@ unsafe extern "system" fn shift_wheel_subclass(
     _: usize,
 ) -> windows_sys::Win32::Foundation::LRESULT {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_MOUSEWHEEL, WM_NCDESTROY};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_NCDESTROY,
+    };
 
-    if message == WM_MOUSEWHEEL && (wparam & 0xffff) & 0x0004 != 0 {
+    // Windows commonly translates Shift+vertical-wheel into a horizontal
+    // wheel message before it reaches WebView2. Also accept MK_SHIFT on
+    // WM_MOUSEWHEEL for devices/runtimes that preserve the original message.
+    if message == WM_MOUSEHWHEEL || (message == WM_MOUSEWHEEL && (wparam & 0xffff) & 0x0004 != 0) {
         let delta = ((wparam >> 16) as u16) as i16;
         if delta != 0 {
             if let Some(window) = WHEEL_EVENT_WINDOW.get() {
@@ -109,6 +114,36 @@ fn install_shift_wheel_navigation(view: &Webview, window: Window) {
         }
     });
 }
+
+#[cfg(windows)]
+fn install_navigation_tracking(view: &Webview, window: Window, label: String) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::ICoreWebView2, SourceChangedEventHandler};
+
+    let _ = view.with_webview(move |platform| unsafe {
+        let Ok(core): Result<ICoreWebView2, _> = platform.controller().CoreWebView2() else {
+            return;
+        };
+        let handler = SourceChangedEventHandler::create(Box::new(move |sender, _args| {
+            if let Some(sender) = sender {
+                let mut raw = std::mem::zeroed();
+                if sender.Source(&mut raw).is_ok() {
+                    let url = webview2_com::take_pwstr(raw);
+                    let _ = window.emit_to(
+                        tauri::EventTarget::webview("shell"),
+                        "column-location-changed",
+                        serde_json::json!({ "viewLabel": label, "url": url }),
+                    );
+                }
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_SourceChanged(&handler, &mut token);
+    });
+}
+
+#[cfg(not(windows))]
+fn install_navigation_tracking(_: &Webview, _: Window, _: String) {}
 
 #[cfg(not(windows))]
 fn install_shift_wheel_navigation(_: &Webview, _: Window) {}
@@ -394,6 +429,7 @@ pub fn create(
         LogicalSize::new(1120.0, 686.0),
     )?;
     install_shift_wheel_navigation(&view, window.clone());
+    install_navigation_tracking(&view, window.clone(), label.to_owned());
     if let Err(error) =
         apply_website_appearance(&view, theme, darken_website_content, window.theme().ok())
     {

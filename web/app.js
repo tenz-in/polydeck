@@ -257,6 +257,12 @@ window.__TAURI__.event.listen("shift-wheel-column", async event => {
   const next = Math.max(0, Math.min(layout.columns.length - 1, current + direction));
   if (next !== current) await updateLayout("select_column", { id: layout.columns[next].id }, "Switched to selected column.");
 });
+window.__TAURI__.event.listen("column-location-changed", event => {
+  const { viewLabel, url } = event.payload || {};
+  if (typeof viewLabel === "string" && typeof url === "string") {
+    invoke("record_column_location", { viewLabel, url }).catch(() => {});
+  }
+});
 
 async function drainWorkspaceViewport() {
   if (viewportWorkerRunning) return;
