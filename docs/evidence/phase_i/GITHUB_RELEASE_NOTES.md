@@ -1,4 +1,6 @@
-# Prepared GitHub Release Notes
+# Prepared GitHub Release Notes — Historical
+
+These were prepared before publication approval and are retained as historical Phase I evidence. They are superseded by the public Windows 0.1.6 and Android 0.1.4 releases recorded in [Phase K](../phase_k/PUBLIC_RELEASES.md).
 
 These descriptions are ready to paste into separate platform-specific GitHub releases. No GitHub Release has been created or published; publication requires separate Product Owner approval.
 
