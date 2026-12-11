@@ -513,30 +513,45 @@ class MainActivity : Activity() {
             var swipeStartX = 0f
             var swipeStartY = 0f
             var swipeCandidate = false
+            var swipeDirection = 0 // 0 undecided, 1 horizontal, 2 vertical
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
                         activateColumn(column)
                         swipeStartX = event.x
                         swipeStartY = event.y
+                        swipeDirection = 0
                         val edge = dp(32)
                         swipeCandidate = lastWindowWidthDp < TABLET_WIDTH_DP &&
                             event.x > edge && event.x < view.width - edge
                     }
-                    android.view.MotionEvent.ACTION_POINTER_DOWN -> swipeCandidate = false
+                    android.view.MotionEvent.ACTION_MOVE -> if (swipeCandidate && swipeDirection == 0) {
+                        val dx = kotlin.math.abs(event.x - swipeStartX)
+                        val dy = kotlin.math.abs(event.y - swipeStartY)
+                        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
+                        if (dy > slop && dy >= dx * 1.2f) swipeDirection = 2
+                        else if (dx > slop && dx >= dy * 1.5f) swipeDirection = 1
+                    }
+                    android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                        swipeCandidate = false
+                        swipeDirection = 0
+                    }
                     android.view.MotionEvent.ACTION_UP -> {
                         val dx = event.x - swipeStartX
-                        val dy = event.y - swipeStartY
                         val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop * 2
-                        if (swipeCandidate && kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                        if (swipeCandidate && swipeDirection == 1 && kotlin.math.abs(dx) > slop) {
                             val direction = if (dx > 0) -1 else 1
                             if (!view.canScrollHorizontally(direction)) {
                                 selectColumn(activeColumnIndex + if (dx > 0) -1 else 1)
                             }
                         }
                         swipeCandidate = false
+                        swipeDirection = 0
                     }
-                    android.view.MotionEvent.ACTION_CANCEL -> swipeCandidate = false
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        swipeCandidate = false
+                        swipeDirection = 0
+                    }
                 }
                 false
             }
