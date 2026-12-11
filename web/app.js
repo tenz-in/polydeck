@@ -250,13 +250,6 @@ document.querySelector("#equalize-columns").addEventListener("click", () => upda
 document.querySelector("#restore-column").addEventListener("click", () => updateLayout("restore_last_column", {}, "Restored the last closed column."));
 document.querySelector("#restore-focus").addEventListener("click", () => updateLayout("set_focus_mode", { id: null }, "Restored all columns."));
 document.querySelector("#column-switcher").addEventListener("change", event => updateLayout("select_column", { id: event.target.value }, "Switched to selected column."));
-window.__TAURI__.event.listen("shift-wheel-column", async event => {
-  const direction = Number(event.payload);
-  const current = layout?.columns?.findIndex(column => column.id === (layout.focusedId || layout.selectedId)) ?? -1;
-  if (!Number.isInteger(direction) || ![-1, 1].includes(direction) || current < 0) return;
-  const next = Math.max(0, Math.min(layout.columns.length - 1, current + direction));
-  if (next !== current) await updateLayout("select_column", { id: layout.columns[next].id }, "Switched to selected column.");
-});
 window.__TAURI__.event.listen("column-location-changed", event => {
   const { viewLabel, url } = event.payload || {};
   if (typeof viewLabel === "string" && typeof url === "string") {

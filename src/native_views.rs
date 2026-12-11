@@ -15,214 +15,6 @@ use url::Url;
 static FILTER_TOKENS: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
 
 #[cfg(windows)]
-static WHEEL_EVENT_WINDOW: OnceLock<Window> = OnceLock::new();
-
-#[cfg(windows)]
-const SHIFT_WHEEL_SUBCLASS_ID: usize = 0x5044_504c;
-
-// Opt-in J5 trace: wheel routing only, written to a fixed per-user temp file.
-#[cfg(windows)]
-static WHEEL_DIAGNOSTICS: OnceLock<bool> = OnceLock::new();
-#[cfg(windows)]
-static WHEEL_DIAGNOSTIC_LOCK: Mutex<()> = Mutex::new(());
-
-#[cfg(windows)]
-fn wheel_diagnostics_enabled() -> bool {
-    *WHEEL_DIAGNOSTICS.get_or_init(|| {
-        std::env::var_os("POLYDECK_WHEEL_DIAGNOSTICS").as_deref() == Some(std::ffi::OsStr::new("1"))
-    })
-}
-
-#[cfg(windows)]
-fn wheel_diagnostic(message: &str) {
-    if !wheel_diagnostics_enabled() {
-        return;
-    }
-    use std::io::Write;
-    let _guard = WHEEL_DIAGNOSTIC_LOCK.lock().ok();
-    let path = std::env::temp_dir().join("PolydeckPlus-wheel-input.log");
-    if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() >= 1024 * 1024) {
-        return;
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let millis = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or_default();
-        let _ = writeln!(file, "{millis} {message}");
-    }
-}
-
-#[cfg(windows)]
-unsafe fn wheel_window_class(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
-    let mut name = [0u16; 128];
-    let length = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
-    String::from_utf16_lossy(&name[..length.max(0) as usize])
-}
-
-#[cfg(windows)]
-unsafe extern "system" fn shift_wheel_subclass(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    message: u32,
-    wparam: windows_sys::Win32::Foundation::WPARAM,
-    lparam: windows_sys::Win32::Foundation::LPARAM,
-    subclass_id: usize,
-    _: usize,
-) -> windows_sys::Win32::Foundation::LRESULT {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_MENU, VK_SHIFT};
-    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetParent, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_NCDESTROY,
-    };
-
-    if wheel_diagnostics_enabled() && (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL) {
-        let delta = ((wparam >> 16) as u16) as i16;
-        let shift_flag = (wparam & 0xffff) & 0x0004 != 0;
-        let shift_down = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
-        let alt_down = unsafe { GetKeyState(VK_MENU as i32) } < 0;
-        let class = unsafe { wheel_window_class(hwnd) };
-        let parent = unsafe { GetParent(hwnd) };
-        wheel_diagnostic(&format!(
-            "event={} hwnd={:#x} parent={:#x} class={:?} delta={} wparam={:#x} shift_flag={} shift_down={} alt_down={} current_handler={}",
-            if message == WM_MOUSEWHEEL {
-                "WM_MOUSEWHEEL"
-            } else {
-                "WM_MOUSEHWHEEL"
-            },
-            hwnd as usize,
-            parent as usize,
-            class,
-            delta,
-            wparam,
-            shift_flag,
-            shift_down,
-            alt_down,
-            if message == WM_MOUSEHWHEEL || shift_flag {
-                "consume"
-            } else {
-                "forward"
-            }
-        ));
-    }
-
-    // Windows commonly translates Shift+vertical-wheel into a horizontal
-    // wheel message before it reaches WebView2. Also accept MK_SHIFT on
-    // WM_MOUSEWHEEL for devices/runtimes that preserve the original message.
-    if message == WM_MOUSEHWHEEL || (message == WM_MOUSEWHEEL && (wparam & 0xffff) & 0x0004 != 0) {
-        let delta = ((wparam >> 16) as u16) as i16;
-        if delta != 0 {
-            if let Some(window) = WHEEL_EVENT_WINDOW.get() {
-                let direction = if delta > 0 { -1i8 } else { 1i8 };
-                let _ = window.emit_to(
-                    tauri::EventTarget::webview("shell"),
-                    "shift-wheel-column",
-                    direction,
-                );
-            }
-            // Modified wheel is the explicit column-navigation gesture. Plain
-            // wheel events continue through WebView2 unchanged.
-            return 0;
-        }
-    }
-
-    let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
-    if message == WM_NCDESTROY {
-        unsafe {
-            let _ = RemoveWindowSubclass(hwnd, Some(shift_wheel_subclass), subclass_id);
-        }
-    }
-    result
-}
-
-#[cfg(windows)]
-unsafe extern "system" fn collect_child_window(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    data: windows_sys::Win32::Foundation::LPARAM,
-) -> windows_sys::core::BOOL {
-    if data != 0 {
-        let windows = unsafe { &mut *(data as *mut Vec<windows_sys::Win32::Foundation::HWND>) };
-        windows.push(hwnd);
-    }
-    1
-}
-
-#[cfg(windows)]
-fn install_shift_wheel_navigation(view: &Webview, window: Window) {
-    use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::{Shell::SetWindowSubclass, WindowsAndMessaging::EnumChildWindows};
-
-    let _ = WHEEL_EVENT_WINDOW.set(window);
-    let view_label = view.label().to_owned();
-    let _ = view.with_webview(move |platform| unsafe {
-        let mut parent = HWND::default();
-        if platform.controller().ParentWindow(&mut parent).is_ok() {
-            let mut children = Vec::new();
-            let _ = EnumChildWindows(
-                parent.0,
-                Some(collect_child_window),
-                &mut children as *mut _ as isize,
-            );
-            let mut installed = 0usize;
-            if wheel_diagnostics_enabled() {
-                wheel_diagnostic(&format!(
-                    "install view={} parent={:#x} enumerated_descendants={}",
-                    view_label,
-                    parent.0 as usize,
-                    children.len()
-                ));
-            }
-            for child in children {
-                if wheel_diagnostics_enabled() {
-                    let class = wheel_window_class(child);
-                    let child_parent =
-                        windows_sys::Win32::UI::WindowsAndMessaging::GetParent(child);
-                    wheel_diagnostic(&format!(
-                        "subclass_candidate view={} hwnd={:#x} parent={:#x} class={:?}",
-                        view_label, child as usize, child_parent as usize, class
-                    ));
-                }
-                let child_installed = SetWindowSubclass(
-                    child,
-                    Some(shift_wheel_subclass),
-                    SHIFT_WHEEL_SUBCLASS_ID,
-                    0,
-                ) != 0;
-                installed += child_installed as usize;
-                if wheel_diagnostics_enabled() {
-                    wheel_diagnostic(&format!(
-                        "subclass_result hwnd={:#x} success={child_installed}",
-                        child as usize
-                    ));
-                }
-            }
-            // WebView2 routes wheel input to its child HWNDs. Retain a parent
-            // fallback for shell surfaces and runtime variants that route it
-            // through the host; a handled child message is consumed once.
-            installed += (SetWindowSubclass(
-                parent.0,
-                Some(shift_wheel_subclass),
-                SHIFT_WHEEL_SUBCLASS_ID,
-                0,
-            ) != 0) as usize;
-            if installed == 0 {
-                eprintln!("Could not attach the native Shift+wheel column handler.");
-            }
-            if wheel_diagnostics_enabled() {
-                wheel_diagnostic(&format!(
-                    "install_complete view={} subclass_count={installed}",
-                    view_label
-                ));
-            }
-        }
-    });
-}
-
-#[cfg(windows)]
 fn install_navigation_tracking(view: &Webview, window: Window, label: String) {
     use webview2_com::{Microsoft::Web::WebView2::Win32::ICoreWebView2, SourceChangedEventHandler};
 
@@ -251,9 +43,6 @@ fn install_navigation_tracking(view: &Webview, window: Window, label: String) {
 
 #[cfg(not(windows))]
 fn install_navigation_tracking(_: &Webview, _: Window, _: String) {}
-
-#[cfg(not(windows))]
-fn install_shift_wheel_navigation(_: &Webview, _: Window) {}
 
 #[cfg(windows)]
 fn install_external_popup_policy(view: &Webview, window: Window) {
@@ -356,12 +145,11 @@ pub fn create_shell(window: &Window, width: f64, height: f64) -> tauri::Result<(
         .use_https_scheme(true)
         .on_navigation(is_allowed_shell_navigation)
         .devtools(false);
-    let view = window.add_child(
+    window.add_child(
         builder,
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(width, height),
     )?;
-    install_shift_wheel_navigation(&view, window.clone());
     Ok(())
 }
 
@@ -535,7 +323,6 @@ pub fn create(
         LogicalPosition::new(0.0, 68.0),
         LogicalSize::new(1120.0, 686.0),
     )?;
-    install_shift_wheel_navigation(&view, window.clone());
     install_navigation_tracking(&view, window.clone(), label.to_owned());
     if let Err(error) =
         apply_website_appearance(&view, theme, darken_website_content, window.theme().ok())

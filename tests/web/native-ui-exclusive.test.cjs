@@ -70,17 +70,12 @@ test('horizontal commands are registered and permitted only for the local shell'
   assert.ok(shellCapability.permissions.includes('allow-record-review-horizontal-trace'));
 });
 
-test('Shift plus wheel column navigation is native and preserves ordinary wheel input', () => {
+test('deferred modifier-wheel navigation has no production interception; horizontal workspace navigation remains', () => {
   const nativeViews = fs.readFileSync(path.join(root, 'src/native_views.rs'), 'utf8');
-  assert.match(nativeViews, /message == WM_MOUSEWHEEL && \(wparam & 0xffff\) & 0x0004 != 0/);
-  assert.match(nativeViews, /EnumChildWindows/);
-  assert.match(nativeViews, /for child in children[\s\S]*?SetWindowSubclass\(\s*child/);
-  assert.match(nativeViews, /"shift-wheel-column"/);
-  assert.match(nativeViews, /Modified wheel is the explicit column-navigation gesture/);
-  assert.match(nativeViews, /wheel events continue through WebView2 unchanged/);
-  assert.match(script, /event\.listen\("shift-wheel-column"/);
+  assert.doesNotMatch(nativeViews, /WM_MOUSEWHEEL|WM_MOUSEHWHEEL|SetWindowSubclass|EnumChildWindows|SetWindowsHookExW/);
+  assert.doesNotMatch(script, /shift-wheel-column/);
+  assert.match(script, /invoke\("set_horizontal_viewport"/);
   assert.match(script, /updateLayout\("select_column"/);
-  assert.doesNotMatch(nativeViews, /addDocumentStartJavaScript|WebMessageReceived|postMessage/);
 });
 
 test('native title bars follow the saved light, dark, or system appearance', () => {

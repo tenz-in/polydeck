@@ -8,6 +8,8 @@ Original technical checklists and evidence remain in the historical ledgers. Any
 
 RSS/Atom, browser extensions, safe profile deletion, semantic reading-position restoration and synchronization are optional future enhancements only.
 
+Windows modifier-wheel column navigation is also an optional future enhancement. The experimental wheel interception was removed in maintenance release 0.1.6 after the J5 investigation could not verify reliable native input routing; ordinary website scrolling and existing horizontal workspace navigation remain supported.
+
 ## Optional future direction (not committed scope)
 
 - Keep Windows as the primary desktop application. Phase C remains strictly Windows-only.

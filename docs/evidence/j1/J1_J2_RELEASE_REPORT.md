@@ -20,3 +20,7 @@
 - Android release build, package ID/version, APK alignment and signature verification succeeded. ADB server startup failed in the execution environment; emulator and physical-device verification remain pending owner testing.
 - Windows SPA location persistence is wired to WebView2 `SourceChanged` and existing persisted workspace state. Runtime workspace restart validation remains pending.
 - Windows shortcut handles the Win32 horizontal-wheel message and the existing frontend column-navigation command. Real wheel input in the packaged application could not be verified here; Product Owner verification remains pending. No global hook was added.
+
+## Subsequent Windows 0.1.6 maintenance disposition
+
+The J5 investigation later found that the one-time subclass attached to the outer WebView2 window but not nested renderer HWNDs; the owner-provided trace contained no wheel events, so physical modifier input remained unverified. At the Product Owner's direction, Windows 0.1.6 removes the ineffective wheel interception and diagnostic runtime code. Modifier-wheel navigation is deferred as an optional future enhancement. Ordinary wheel input and the existing horizontal workspace navigation remain. See [J5 findings](../j5/INITIAL_FINDINGS.md).
