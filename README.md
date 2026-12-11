@@ -33,7 +33,7 @@ The release is local and ready for Product Owner distribution. GitHub release pu
 
 | Android phone Light | Android phone Dark | Android tablet multi-column |
 | --- | --- | --- |
-| ![Android phone Light](docs/assets/screenshots/android-phone-light.jpg) | ![Android phone Dark](docs/assets/screenshots/android-phone-dark.jpg) | ![Android tablet multi-column](docs/assets/screenshots/android-tablet-multi-column.jpg) |
+| ![Android phone Light](docs/assets/screenshots/android-phone-light.webp) | ![Android phone Dark](docs/assets/screenshots/android-phone-dark.webp) | ![Android tablet multi-column](docs/assets/screenshots/android-tablet-multi-column.jpg) |
 
 ## Install and update
 
