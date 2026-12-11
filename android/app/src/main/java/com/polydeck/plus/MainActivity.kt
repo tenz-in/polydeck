@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     }
     private var multiProfileAvailable = false
     private var activeColumnIndex = 0
+    private var activeColumnId: String? = null
     private var activeWorkspaceId = ""
     private var themeChoice = THEME_SYSTEM
     private var palette = Palette.light()
@@ -319,6 +320,7 @@ class MainActivity : Activity() {
         val viewStates = savedInstanceState?.getBundle(STATE_WEBVIEWS)
         initial.forEachIndexed { index, spec -> addColumn(spec, viewStates?.getBundle(index.toString()), scrollTo = false) }
         activeColumnIndex = (savedInstanceState?.getInt(STATE_ACTIVE_COLUMN, current.activeColumn) ?: current.activeColumn).coerceIn(0, columns.lastIndex)
+        activeColumnId = columns[activeColumnIndex].id
         updateLabels()
         root.post { updateAdaptiveLayout(scrollToActive = true) }
     }
@@ -356,6 +358,7 @@ class MainActivity : Activity() {
                         profileId = record.optString("profile", DEFAULT_PROFILE).ifBlank { DEFAULT_PROFILE },
                         title = record.optString("title"),
                         filterPolicy = record.optString("filterPolicy", FILTER_INHERIT),
+                        id = record.optString("id").ifBlank { UUID.randomUUID().toString() },
                     ))
                 }
                 workspaces.add(Workspace(id, name, specs, entry.optInt("active", 0)))
@@ -379,7 +382,7 @@ class MainActivity : Activity() {
         currentWorkspace.columns.clear()
         columns.forEach { column ->
             val currentUrl = column.webView?.url?.takeUnless { it == "about:blank" }.orEmpty().ifBlank { column.url }
-            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId, column.customTitle, column.filterPolicy))
+            currentWorkspace.columns.add(ColumnSpec(currentUrl, column.preferredWidthDp, column.profileId, column.customTitle, column.filterPolicy, column.id))
         }
         currentWorkspace.activeColumn = activeColumnIndex
         saveWorkspaces()
@@ -391,6 +394,7 @@ class MainActivity : Activity() {
             val savedColumns = JSONArray()
             workspace.columns.forEach { column ->
                 savedColumns.put(JSONObject()
+                    .put("id", column.id)
                     .put("url", column.url)
                     .put("width", column.widthDp)
                     .put("profile", column.profileId)
@@ -448,7 +452,7 @@ class MainActivity : Activity() {
         val frame = FrameLayout(this)
         card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         val width = spec.widthDp.coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId, spec.title, spec.url, spec.filterPolicy)
+        val column = BrowserColumn(card, header, label, profileBadge, menuButton, frame, width, spec.profileId, spec.title, spec.url, spec.filterPolicy, id = spec.id)
         columns.add(column)
         menuButton.setOnClickListener { showColumnMenu(column) }
         label.setOnClickListener { activateColumn(column) }
@@ -531,6 +535,9 @@ class MainActivity : Activity() {
                         val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
                         if (dy > slop && dy >= dx * 1.2f) swipeDirection = 2
                         else if (dx > slop && dx >= dy * 1.5f) swipeDirection = 1
+                        if (isDebugBuild() && swipeDirection != 0) {
+                            android.util.Log.d("PolydeckGesture", "gesture=${if (swipeDirection == 1) "horizontal" else "vertical"}; column=${column.id}; dx=$dx; dy=$dy; viewport=${horizontalScroll.scrollX}; source=user")
+                        }
                     }
                     android.view.MotionEvent.ACTION_POINTER_DOWN -> {
                         swipeCandidate = false
@@ -969,17 +976,16 @@ class MainActivity : Activity() {
         if (activeRewind?.column === column) popup.menu.add(Menu.NONE, MENU_REWIND_CANCEL, 12, "Cancel Rewind")
         else popup.menu.add(Menu.NONE, MENU_REWIND, 12, "Feed Rewind…").isEnabled = column.webView != null && activeRewind == null
         popup.menu.add(Menu.NONE, MENU_CLOSE_COLUMN, 13, "Remove column").isEnabled = columns.size > 1
-        if (phone) {
-            popup.menu.add(Menu.NONE, 0, 14, "────────  Workspace  ────────").isEnabled = false
-            popup.menu.add(Menu.NONE, MENU_PHONE_WORKSPACE_PICKER, 15, "Switch workspace…")
-            popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 16, "New workspace…")
-            popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 17, "Rename workspace…")
-            popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 18, "Delete workspace…").isEnabled = workspaces.size > 1
-            popup.menu.add(Menu.NONE, 0, 19, "────────  Application  ────────").isEnabled = false
-            popup.menu.add(Menu.NONE, MENU_FILTER_SETTINGS, 20, "Ad & tracker blocking…")
-            popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 21, "Create browser profile")
-            popup.menu.add(Menu.NONE, MENU_APPEARANCE, 22, "Appearance…")
-        }
+        popup.menu.add(Menu.NONE, 0, 14, "────────  Workspace  ────────").isEnabled = false
+        popup.menu.add(Menu.NONE, MENU_PHONE_WORKSPACE_PICKER, 15, "Switch workspace…")
+        popup.menu.add(Menu.NONE, MENU_NEW_WORKSPACE, 16, "New workspace…")
+        popup.menu.add(Menu.NONE, MENU_RENAME_WORKSPACE, 17, "Rename workspace…")
+        popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 18, "Delete workspace…").isEnabled = workspaces.size > 1
+        popup.menu.add(Menu.NONE, 0, 19, "────────  Application  ────────").isEnabled = false
+        popup.menu.add(Menu.NONE, MENU_ADD_COLUMN, 20, "Add column")
+        popup.menu.add(Menu.NONE, MENU_FILTER_SETTINGS, 21, "Ad & tracker blocking…")
+        popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 22, "Create browser profile")
+        popup.menu.add(Menu.NONE, MENU_APPEARANCE, 23, "Appearance…")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_EDIT_COLUMN -> promptEditColumn(column)
@@ -998,6 +1004,7 @@ class MainActivity : Activity() {
                 MENU_REWIND_CANCEL -> cancelRewind("cancelled")
                 MENU_CLOSE_COLUMN -> closeColumn(column)
                 MENU_PHONE_WORKSPACE_PICKER -> showWorkspacePicker()
+                MENU_ADD_COLUMN -> addColumn()
                 MENU_NEW_WORKSPACE -> promptNewWorkspace()
                 MENU_RENAME_WORKSPACE -> promptRenameWorkspace()
                 MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
@@ -1074,6 +1081,7 @@ class MainActivity : Activity() {
         columnContainer.removeView(column.card)
         columnContainer.addView(column.card, to, column.card.layoutParams)
         activeColumnIndex = columns.indexOf(active).coerceAtLeast(0)
+        activeColumnId = columns.getOrNull(activeColumnIndex)?.id
         columns.forEachIndexed { index, item -> updateColumnHeader(item, index) }
         updateLabels()
         saveWorkspace()
@@ -1293,6 +1301,7 @@ class MainActivity : Activity() {
         activeColumnIndex = currentWorkspace.activeColumn.coerceAtLeast(0)
         currentWorkspace.columns.ifEmpty { mutableListOf(ColumnSpec()) }.forEach { addColumn(it, scrollTo = false) }
         activeColumnIndex = activeColumnIndex.coerceIn(0, columns.lastIndex)
+        activeColumnId = columns[activeColumnIndex].id
         updateLabels()
         saveWorkspaces()
         root.post { updateAdaptiveLayout(scrollToActive = true) }
@@ -1308,6 +1317,7 @@ class MainActivity : Activity() {
         columns.removeAt(index)
         if (activeColumnIndex >= columns.size) activeColumnIndex = columns.lastIndex
         else if (index < activeColumnIndex) activeColumnIndex--
+        activeColumnId = columns.getOrNull(activeColumnIndex)?.id
         columns.forEachIndexed { newIndex, item -> updateColumnHeader(item, newIndex) }
         saveWorkspace()
         updateLabels()
@@ -1316,7 +1326,7 @@ class MainActivity : Activity() {
 
     private fun selectColumn(index: Int) {
         if (columns.isEmpty()) return
-        activeColumnIndex = index.coerceIn(0, columns.lastIndex)
+        setActiveColumn(columns[index.coerceIn(0, columns.lastIndex)], "explicit navigation")
         updateLabels()
         scrollToColumn(columns[activeColumnIndex])
         saveWorkspace()
@@ -1325,15 +1335,32 @@ class MainActivity : Activity() {
     private fun activateColumn(column: BrowserColumn) {
         val index = columns.indexOf(column)
         if (index < 0) return
-        activeColumnIndex = index
+        setActiveColumn(column, "webview touch down")
         column.webView?.scrollY?.let { column.lastScrollY = it }
         scrollDistancePx = 0
         scrollDirection = 0
         updateLabels()
     }
 
+    private fun setActiveColumn(column: BrowserColumn, reason: String) {
+        val index = columns.indexOf(column)
+        if (index < 0) return
+        val previous = activeColumnId
+        activeColumnIndex = index
+        activeColumnId = column.id
+        if (previous != column.id && isDebugBuild()) {
+            android.util.Log.d("PolydeckGesture", "selection $previous -> ${column.id}; reason=$reason; source=user")
+        }
+    }
+
+    private fun isDebugBuild() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     private fun updateAdaptiveLayout(scrollToActive: Boolean = false) {
         if (!::root.isInitialized || columns.isEmpty()) return
+        activeColumnId?.let { id ->
+            val stableIndex = columns.indexOfFirst { it.id == id }
+            if (stableIndex >= 0) activeColumnIndex = stableIndex
+        }
         val availableWidthDp = ((root.width - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val phoneWidth = availableWidthDp < TABLET_WIDTH_DP
         if (!phoneWidth) setPhoneNavigationVisible(true, immediate = true)
@@ -1540,6 +1567,7 @@ class MainActivity : Activity() {
         val targetHeight = if (visible) fullColumnHeight else 0
 
         if (!immediate && visible == phoneNavigationVisible && currentHeight == targetHeight) return
+        val previousVisibility = phoneNavigationVisible
         phoneNavigationVisible = visible
         scrollDistancePx = 0
         scrollDirection = 0
@@ -1548,6 +1576,9 @@ class MainActivity : Activity() {
         if (visible) {
             topBar.visibility = View.GONE
             phoneColumnBar.visibility = View.VISIBLE
+        }
+        if (isDebugBuild() && previousVisibility != visible) {
+            android.util.Log.d("PolydeckGesture", "toolbar visible=$visible; selected=${activeColumnId}; viewport=${horizontalScroll.scrollX}; source=programmatic")
         }
         if (immediate) {
             setBarHeights(0, if (visible) fullColumnHeight else 0)
@@ -1630,6 +1661,7 @@ class MainActivity : Activity() {
     private fun scrollToColumn(column: BrowserColumn, smooth: Boolean = true) {
         horizontalScroll.post {
             if (columns.none { it === column }) return@post
+            if (isDebugBuild()) android.util.Log.d("PolydeckGesture", "viewport target=${column.id}; current=${horizontalScroll.scrollX}; source=programmatic")
             if (smooth) horizontalScroll.smoothScrollTo(column.card.left, 0)
             else horizontalScroll.scrollTo(column.card.left, 0)
         }
@@ -1792,6 +1824,7 @@ class MainActivity : Activity() {
         var profileId: String = DEFAULT_PROFILE,
         var title: String = "",
         var filterPolicy: String = FILTER_INHERIT,
+        var id: String = UUID.randomUUID().toString(),
     )
     private data class Workspace(val id: String, var name: String, val columns: MutableList<ColumnSpec>, var activeColumn: Int = 0)
     private enum class UiRole { NORMAL, SELECTED }
@@ -1809,6 +1842,7 @@ class MainActivity : Activity() {
         @Volatile var filterPolicy: String = FILTER_INHERIT,
         var webView: WebView? = null,
         var lastScrollY: Int = 0,
+        val id: String = UUID.randomUUID().toString(),
     )
     private data class RewindOperation(
         val column: BrowserColumn,
