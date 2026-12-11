@@ -1,10 +1,10 @@
 # Windows Installation, Updates, and Local Data
 
-Polydeck+ Windows 0.1.4 is supplied as an unsigned 64-bit portable executable and ZIP. It requires Windows 11 and the Microsoft Edge WebView2 Evergreen Runtime. The application does not bundle WebView2, install a service, or update itself.
+Polydeck+ Windows 0.1.6 is supplied as an unsigned 64-bit portable executable and ZIP. It requires Windows 11 and the Microsoft Edge WebView2 Evergreen Runtime. The application does not bundle WebView2, install a service, or update itself. Download the current package from the [Windows 0.1.6 GitHub release](https://github.com/tenz-in/polydeck/releases/tag/windows-v0.1.6).
 
 ## Install and update
 
-1. Obtain the Windows 0.1.4 portable ZIP and its matching `SHA256SUMS.txt` from the Product Owner's distribution channel.
+1. Obtain the Windows 0.1.6 portable ZIP and its matching `SHA256SUMS.txt` from the GitHub release page.
 2. Verify the ZIP's SHA-256 before extracting it to a user-writable directory outside the repository build tree.
 3. Launch `polydeck-plus.exe` normally. Windows may show a publisher warning because this build is unsigned; follow your normal security policy.
 4. To update, close Polydeck+ normally and replace the portable application files. Keep `%LOCALAPPDATA%\PolydeckPlus` unchanged.
@@ -36,4 +36,4 @@ The WebView2 profile directory is sensitive and is not a supported backup/export
 - Ad blocking and algorithmic content darkening can affect individual websites.
 - Feed Rewind and scrolling controls may not observe nested website scroll containers.
 
-For the final package checksums and owner acceptance record, see [Phase I final release](evidence/phase_i/FINAL_RELEASE.md).
+For the Android and Windows release links, see the [README download section](../README.md#download). Windows 0.1.6 release notes describe this maintenance build and its deferred modifier-wheel shortcut.

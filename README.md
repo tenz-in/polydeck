@@ -6,14 +6,22 @@ Polydeck+ is an open-source, local-first workspace browser for Windows and Andro
 
 ## Final accepted release
 
-The Product Owner granted final functional acceptance on **December 10, 2026**.
+The Product Owner granted final functional acceptance on **December 10, 2026**. Windows 0.1.6 is the current maintenance release. Android 0.1.4 (version code 8) is the latest accepted Android release.
 
 | Platform | Stable version | Package |
 | --- | --- | --- |
-| Windows | 0.1.4 | 64-bit executable and portable ZIP |
-| Android | 0.1.0 (version code 4) | Signed sideload APK, application ID `com.polydeck.plus` |
+| Windows | 0.1.6 | 64-bit executable and portable ZIP |
+| Android | 0.1.4 (version code 8) | Signed sideload APK, application ID `com.polydeck.plus` |
 
-The release is local and ready for Product Owner distribution. GitHub release publication remains subject to separate explicit approval. Current release checksums and acceptance evidence are recorded in [Phase I final release](docs/evidence/phase_i/FINAL_RELEASE.md); prepared release descriptions are in [GitHub release notes](docs/evidence/phase_i/GITHUB_RELEASE_NOTES.md).
+## Download
+
+| Platform | Release |
+| --- | --- |
+| **Windows** | [Download for Windows](https://github.com/tenz-in/polydeck/releases/tag/windows-v0.1.6) — portable, unsigned x64 executable or ZIP; not an installer. Requires Windows 11 and Microsoft Edge WebView2 Evergreen Runtime. |
+| **Android** | [Download for Android](https://github.com/tenz-in/polydeck/releases/tag/android-v0.1.4) — signed ARM64 APK for sideloading. Requires Android 7.0 (API 24) or later and a compatible Android System WebView. Update over the existing app to retain data. |
+| All versions | [All GitHub Releases](https://github.com/tenz-in/polydeck/releases) |
+
+Windows updates are installed by closing Polydeck+ and replacing the portable files; keep `%LOCALAPPDATA%\PolydeckPlus` intact. Android updates are installed by opening the newer APK and choosing **Update**; do not uninstall first. Windows binaries are unsigned, and Android installation may require allowing the chosen file manager to install apps. See the platform installation guides below.
 
 ## Features
 
@@ -37,10 +45,10 @@ The release is local and ready for Product Owner distribution. GitHub release pu
 
 ## Install and update
 
-- **Windows:** extract the portable ZIP supplied by the Product Owner and verify it against the accompanying checksum. Close Polydeck+ before replacing the package. Keep `%LOCALAPPDATA%\PolydeckPlus` intact to retain workspaces and WebView2 sessions. See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md).
-- **Android:** install the signed APK through Android's package installer. For updates, choose **Update** over the existing `com.polydeck.plus` app; do not uninstall first. Stable 0.1.0 is version code 4 and keeps the established RC signing identity so app-private workspaces, settings, browser profiles and sessions remain in place. See [Android installation and update instructions](docs/ANDROID_INSTALLATION_AND_UPDATE.md).
+- **Windows:** download the [Windows 0.1.6 release](https://github.com/tenz-in/polydeck/releases/tag/windows-v0.1.6), extract the portable ZIP, and verify it against `SHA256SUMS.txt`. Close Polydeck+ before replacing the package. Keep `%LOCALAPPDATA%\PolydeckPlus` intact to retain workspaces and WebView2 sessions. See the [Windows installation and data guide](docs/WINDOWS_INSTALLATION_AND_DATA.md).
+- **Android:** download the [Android 0.1.4 release](https://github.com/tenz-in/polydeck/releases/tag/android-v0.1.4) and install the signed APK through Android's package installer. For updates, choose **Update** over the existing `com.polydeck.plus` app; do not uninstall first. Version code 8 retains the established release signing identity so app-private workspaces, settings, browser profiles and sessions remain in place. See [Android installation and update instructions](docs/ANDROID_INSTALLATION_AND_UPDATE.md).
 
-Release files and checksums are prepared in ignored local `target/` directories. The repository contains no signing keys, credentials, local settings or browser profiles. GitHub release publication has not been performed.
+Release files and checksums are published on the platform release pages above. The repository contains no signing keys, credentials, local settings or browser profiles.
 
 ## Known limitations
 

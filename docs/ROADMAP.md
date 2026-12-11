@@ -2,13 +2,17 @@
 
 ## Current project status — complete
 
-The Product Owner granted final functional acceptance of Windows 0.1.4 and Android 0.1.0 on 2026-12-10 after physical-device testing. The accepted feature set is frozen and no feature phase remains open. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner.
+The Product Owner granted final functional acceptance of Windows 0.1.4 and Android 0.1.0 on 2026-12-10 after physical-device testing, then accepted Android 0.1.4 for public release on 2026-12-11. Windows 0.1.6 is a maintenance build. The accepted feature set is frozen and no feature phase remains open. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner.
 
 Original technical checklists and evidence remain in the historical ledgers. Any criteria recorded there as pending or unverified remain so; final functional owner acceptance does not retroactively change those technical records. These historical items are not open release requirements for the accepted personal-use build.
 
 RSS/Atom, browser extensions, safe profile deletion, semantic reading-position restoration and synchronization are optional future enhancements only.
 
 Windows modifier-wheel column navigation is also an optional future enhancement. The experimental wheel interception was removed in maintenance release 0.1.6 after the J5 investigation could not verify reliable native input routing; ordinary website scrolling and existing horizontal workspace navigation remain supported.
+
+### Phase K — Public GitHub releases
+
+Windows 0.1.6 and Android 0.1.4 (version code 8) are the public platform releases. The Product Owner accepted Android 0.1.4 for publication on 2026-12-11. Windows is distributed as an unsigned portable application, not an installer. Android remains a signed sideload APK with the established application ID and signing identity. Release assets, checksums, publication URLs and verification are recorded in [Phase K release report](evidence/phase_k/PUBLIC_RELEASES.md). Historical J4 physical-device gesture checks remain pending in the engineering report; they are distinct from the Product Owner's functional release acceptance.
 
 ## Optional future direction (not committed scope)
 
