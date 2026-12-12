@@ -3,8 +3,11 @@ package com.polydeck.plus
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -49,6 +52,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -93,6 +97,8 @@ class MainActivity : Activity() {
     private val filterEngineInitDone = AtomicBoolean(false)
     private val blockedRequestCount = AtomicLong(0)
     private val systemBackCallback = OnBackInvokedCallback { navigateBackOrFinish() }
+    private var viewportDiagnosticsEnabled = false
+    private val viewportDiagnostics = ArrayDeque<String>()
 
     private val currentWorkspace: Workspace
         get() = workspaces.first { it.id == activeWorkspaceId }
@@ -285,12 +291,34 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = true
             isSmoothScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
+            onViewportDiagnostic = { detail ->
+                if (isDebugBuild()) android.util.Log.d("PolydeckViewport", detail)
+                recordViewportDiagnostic(detail)
+            }
+            onViewportChanged = { x, oldX, expected ->
+                val selectedId = activeColumnId
+                val selected = columns.firstOrNull { it.id == selectedId }
+                val targetX = selected?.card?.left
+                val aligned = targetX == null || kotlin.math.abs(x - targetX) <= dp(2)
+                onViewportDiagnostic?.invoke(
+                    "viewport x=$oldX->$x selected=$selectedId target=$targetX " +
+                        "source=${if (expected || aligned) "explicit-or-aligned" else "unrequested"}"
+                )
+                if (!isTabletWidth() && !expected && !aligned && selected != null) {
+                    post {
+                        if (!isTabletWidth() && activeColumnId == selected.id && columns.any { it === selected }) {
+                            scrollToColumn(selected, smooth = false)
+                        }
+                    }
+                }
+            }
             setOnTouchListener { _, event ->
-                // Keep horizontal page gestures in the site WebView. Tablet column scrolling is
-                // available from the column-header strip and accessibility controls.
                 if (event.action == android.view.MotionEvent.ACTION_DOWN) {
-                    val onColumnHeader = event.y <= dp(COLUMN_HEADER_HEIGHT)
-                    if (!onColumnHeader) requestDisallowInterceptTouchEvent(true)
+                    // Phone paging is handled by the WebView's direction-locked swipe recognizer.
+                    // The parent must not steal a touch from the top of a phone webpage merely
+                    // because the tablet-only column header is hidden.
+                    val onTabletHeader = isTabletWidth() && event.y <= dp(COLUMN_HEADER_HEIGHT)
+                    if (!onTabletHeader) requestDisallowInterceptTouchEvent(true)
                 }
                 false
             }
@@ -538,6 +566,9 @@ class MainActivity : Activity() {
                         if (isDebugBuild() && swipeDirection != 0) {
                             android.util.Log.d("PolydeckGesture", "gesture=${if (swipeDirection == 1) "horizontal" else "vertical"}; column=${column.id}; dx=$dx; dy=$dy; viewport=${horizontalScroll.scrollX}; source=user")
                         }
+                        if (swipeDirection != 0) {
+                            recordViewportDiagnostic("gesture=${if (swipeDirection == 1) "horizontal" else "vertical"}; column=${column.id}; dx=$dx; dy=$dy; viewport=${horizontalScroll.scrollX}; source=user")
+                        }
                     }
                     android.view.MotionEvent.ACTION_POINTER_DOWN -> {
                         swipeCandidate = false
@@ -585,6 +616,14 @@ class MainActivity : Activity() {
         popup.menu.add(Menu.NONE, MENU_DELETE_WORKSPACE, 3, "Delete workspace…").isEnabled = workspaces.size > 1
         popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 4, "Create browser profile")
         popup.menu.add(Menu.NONE, MENU_APPEARANCE, 5, "Appearance…")
+        popup.menu.add(
+            Menu.NONE,
+            MENU_VIEWPORT_DIAGNOSTICS,
+            6,
+            if (viewportDiagnosticsEnabled) "Stop viewport diagnostics" else "Start viewport diagnostics",
+        )
+        popup.menu.add(Menu.NONE, MENU_COPY_VIEWPORT_DIAGNOSTICS, 7, "Copy viewport diagnostic report")
+            .isEnabled = viewportDiagnostics.isNotEmpty()
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_ADD_COLUMN -> addColumn()
@@ -594,10 +633,41 @@ class MainActivity : Activity() {
                 MENU_DELETE_WORKSPACE -> confirmDeleteWorkspace()
                 MENU_NEW_PROFILE -> promptCreateProfile()
                 MENU_APPEARANCE -> showAppearanceSettings()
+                MENU_VIEWPORT_DIAGNOSTICS -> setViewportDiagnosticsEnabled(!viewportDiagnosticsEnabled)
+                MENU_COPY_VIEWPORT_DIAGNOSTICS -> copyViewportDiagnosticReport()
             }
             true
         }
         popup.show()
+    }
+
+    private fun recordViewportDiagnostic(detail: String) {
+        if (!viewportDiagnosticsEnabled) return
+        if (viewportDiagnostics.size >= MAX_VIEWPORT_DIAGNOSTICS) viewportDiagnostics.removeFirst()
+        viewportDiagnostics.addLast("${SystemClock.uptimeMillis()} $detail")
+    }
+
+    private fun setViewportDiagnosticsEnabled(enabled: Boolean) {
+        viewportDiagnosticsEnabled = enabled
+        if (enabled) {
+            viewportDiagnostics.clear()
+            recordViewportDiagnostic("recording started selected=$activeColumnId viewport=${horizontalScroll.scrollX}")
+        } else {
+            recordViewportDiagnostic("recording stopped selected=$activeColumnId viewport=${horizontalScroll.scrollX}")
+        }
+        showMessage(if (enabled) "Viewport diagnostics started. Reproduce the issue, then copy the report from the app menu." else "Viewport diagnostics stopped.")
+    }
+
+    private fun copyViewportDiagnosticReport() {
+        if (viewportDiagnostics.isEmpty()) {
+            showMessage("No viewport diagnostic events have been recorded.")
+            return
+        }
+        val report = viewportDiagnostics.joinToString("\n")
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
+            ClipData.newPlainText("Polydeck+ viewport diagnostics", report)
+        )
+        showMessage("Viewport report copied. It contains no website URLs or page content.")
     }
 
     private fun initializeFilterEngine() {
@@ -986,6 +1056,12 @@ class MainActivity : Activity() {
         popup.menu.add(Menu.NONE, MENU_FILTER_SETTINGS, 21, "Ad & tracker blocking…")
         popup.menu.add(Menu.NONE, MENU_NEW_PROFILE, 22, "Create browser profile")
         popup.menu.add(Menu.NONE, MENU_APPEARANCE, 23, "Appearance…")
+        if (phone) {
+            popup.menu.add(Menu.NONE, MENU_VIEWPORT_DIAGNOSTICS, 24,
+                if (viewportDiagnosticsEnabled) "Stop viewport diagnostics" else "Start viewport diagnostics")
+            popup.menu.add(Menu.NONE, MENU_COPY_VIEWPORT_DIAGNOSTICS, 25, "Copy viewport diagnostic report")
+                .isEnabled = viewportDiagnostics.isNotEmpty()
+        }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_EDIT_COLUMN -> promptEditColumn(column)
@@ -1011,6 +1087,8 @@ class MainActivity : Activity() {
                 MENU_FILTER_SETTINGS -> showFilterSettings()
                 MENU_NEW_PROFILE -> promptCreateProfile()
                 MENU_APPEARANCE -> showAppearanceSettings()
+                MENU_VIEWPORT_DIAGNOSTICS -> setViewportDiagnosticsEnabled(!viewportDiagnosticsEnabled)
+                MENU_COPY_VIEWPORT_DIAGNOSTICS -> copyViewportDiagnosticReport()
             }
             true
         }
@@ -1348,12 +1426,17 @@ class MainActivity : Activity() {
         val previous = activeColumnId
         activeColumnIndex = index
         activeColumnId = column.id
+        if (previous != column.id) {
+            recordViewportDiagnostic("selection $previous -> ${column.id}; reason=$reason; viewport=${horizontalScroll.scrollX}; source=user")
+        }
         if (previous != column.id && isDebugBuild()) {
             android.util.Log.d("PolydeckGesture", "selection $previous -> ${column.id}; reason=$reason; source=user")
         }
     }
 
     private fun isDebugBuild() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    private fun isTabletWidth(): Boolean = lastWindowWidthDp >= TABLET_WIDTH_DP
 
     private fun updateAdaptiveLayout(scrollToActive: Boolean = false) {
         if (!::root.isInitialized || columns.isEmpty()) return
@@ -1363,6 +1446,15 @@ class MainActivity : Activity() {
         }
         val availableWidthDp = ((root.width - root.paddingLeft - root.paddingRight) / resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val phoneWidth = availableWidthDp < TABLET_WIDTH_DP
+        horizontalScroll.phonePageMode = phoneWidth
+        if (isDebugBuild()) {
+            android.util.Log.d(
+                "PolydeckViewport",
+                "layout widthDp=$availableWidthDp phone=$phoneWidth selected=$activeColumnId " +
+                    "viewport=${horizontalScroll.scrollX} scrollToActive=$scrollToActive",
+            )
+        }
+        recordViewportDiagnostic("layout widthDp=$availableWidthDp phone=$phoneWidth selected=$activeColumnId viewport=${horizontalScroll.scrollX} scrollToActive=$scrollToActive")
         if (!phoneWidth) setPhoneNavigationVisible(true, immediate = true)
         brandWordmark.visibility = if (phoneWidth) View.GONE else View.VISIBLE
         brandContainer.layoutParams = (brandContainer.layoutParams as LinearLayout.LayoutParams).apply {
@@ -1580,6 +1672,9 @@ class MainActivity : Activity() {
         if (isDebugBuild() && previousVisibility != visible) {
             android.util.Log.d("PolydeckGesture", "toolbar visible=$visible; selected=${activeColumnId}; viewport=${horizontalScroll.scrollX}; source=programmatic")
         }
+        if (previousVisibility != visible) {
+            recordViewportDiagnostic("toolbar visible=$visible selected=$activeColumnId viewport=${horizontalScroll.scrollX} source=programmatic")
+        }
         if (immediate) {
             setBarHeights(0, if (visible) fullColumnHeight else 0)
             finishNavigationAnimation(visible)
@@ -1662,8 +1757,7 @@ class MainActivity : Activity() {
         horizontalScroll.post {
             if (columns.none { it === column }) return@post
             if (isDebugBuild()) android.util.Log.d("PolydeckGesture", "viewport target=${column.id}; current=${horizontalScroll.scrollX}; source=programmatic")
-            if (smooth) horizontalScroll.smoothScrollTo(column.card.left, 0)
-            else horizontalScroll.scrollTo(column.card.left, 0)
+            horizontalScroll.scrollToPage(column.card.left, column.id, smooth)
         }
     }
 
@@ -1772,7 +1866,6 @@ class MainActivity : Activity() {
     private fun profileName(id: String): String = profiles.firstOrNull { it.id == id }?.name ?: "Default"
     private fun profileSuffix(id: String): String = " · ${profileName(id)}"
     private fun preferences() = getSharedPreferences(PREFS, MODE_PRIVATE)
-    private fun isTabletWidth(): Boolean = lastWindowWidthDp >= TABLET_WIDTH_DP
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun showMessage(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     private fun destroyWebView(webView: WebView?) {
@@ -1921,6 +2014,9 @@ class MainActivity : Activity() {
         private const val MENU_SITE_EXCEPTION = 33
         private const val MENU_REWIND = 34
         private const val MENU_REWIND_CANCEL = 38
+        private const val MENU_VIEWPORT_DIAGNOSTICS = 39
+        private const val MENU_COPY_VIEWPORT_DIAGNOSTICS = 40
+        private const val MAX_VIEWPORT_DIAGNOSTICS = 400
         private const val FILTER_INHERIT = "inherit"
         private const val FILTER_FORCE_ENABLED = "enabled"
         private const val FILTER_FORCE_DISABLED = "disabled"
@@ -1940,13 +2036,70 @@ class MainActivity : Activity() {
     }
 
     private class ColumnScrollView(context: Context) : HorizontalScrollView(context) {
+        var phonePageMode = false
+        var onViewportDiagnostic: ((String) -> Unit)? = null
+        var onViewportChanged: ((x: Int, oldX: Int, expected: Boolean) -> Unit)? = null
+        private var expectedPageX: Int? = null
+        private var expectedPageId: String? = null
+
+        fun scrollToPage(x: Int, columnId: String, smooth: Boolean) {
+            expectedPageX = x
+            expectedPageId = columnId
+            onViewportDiagnostic?.invoke("explicit viewport request target=$columnId x=$x current=$scrollX smooth=$smooth")
+            if (smooth) super.smoothScrollTo(x, 0) else super.scrollTo(x, 0)
+            if (scrollX == x) clearExpectedPage()
+        }
+
+        override fun scrollTo(x: Int, y: Int) {
+            if (phonePageMode && expectedPageX == null && x != scrollX) {
+                onViewportDiagnostic?.invoke("blocked non-explicit scroll x=$scrollX->$x target=$expectedPageId")
+                return
+            }
+            super.scrollTo(x, y)
+        }
+
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            val expected = expectedPageX
+            val isExpected = expected != null
+            super.onScrollChanged(l, t, oldl, oldt)
+            onViewportChanged?.invoke(l, oldl, isExpected)
+            if (expected != null && l == expected) clearExpectedPage()
+        }
+
+        override fun requestChildFocus(child: View, focused: View) {
+            if (phonePageMode) onViewportDiagnostic?.invoke("native child-focus request viewport=$scrollX")
+            super.requestChildFocus(child, focused)
+        }
+
+        override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean {
+            if (phonePageMode) {
+                onViewportDiagnostic?.invoke("blocked native child-rectangle reveal viewport=$scrollX")
+                return false
+            }
+            return super.requestChildRectangleOnScreen(child, rectangle, immediate)
+        }
+
+        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+            if (phonePageMode) {
+                onViewportDiagnostic?.invoke("blocked focus visibility scroll viewport=$scrollX")
+                return 0
+            }
+            return super.computeScrollDeltaToGetChildRectOnScreen(rect)
+        }
+
         override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (phonePageMode) return false
             if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
                 val child = getChildAt(0) ?: return false
                 val localY = ev.y
                 if (localY > child.context.resources.displayMetrics.density * COLUMN_HEADER_HEIGHT) return false
             }
             return super.onInterceptTouchEvent(ev)
+        }
+
+        private fun clearExpectedPage() {
+            expectedPageX = null
+            expectedPageId = null
         }
 
         companion object { private const val COLUMN_HEADER_HEIGHT = 38 }
