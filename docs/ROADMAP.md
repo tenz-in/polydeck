@@ -2,7 +2,7 @@
 
 ## Current project status — complete
 
-The Product Owner granted final functional acceptance of Windows 0.1.4 and Android 0.1.0 on 2026-12-10 after physical-device testing, then accepted Android 0.1.4 for public release on 2026-12-11. Windows 0.1.6 is a maintenance build. The accepted feature set is frozen and no feature phase remains open. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner.
+The accepted feature set is frozen and no feature phase remains open. The current public maintenance releases are Windows 0.1.7 and Android 0.1.6 (version code 10). Future work is limited to maintenance, compatibility updates, security fixes and explicitly requested enhancements.
 
 Original technical checklists and evidence remain in the historical ledgers. Any criteria recorded there as pending or unverified remain so; final functional owner acceptance does not retroactively change those technical records. These historical items are not open release requirements for the accepted personal-use build.
 
@@ -12,15 +12,19 @@ Windows modifier-wheel column navigation is also an optional future enhancement.
 
 ### Phase K — Public GitHub releases
 
-Windows 0.1.6 and Android 0.1.4 (version code 8) are the public platform releases. The Product Owner accepted Android 0.1.4 for publication on 2026-12-11. Windows is distributed as an unsigned portable application, not an installer. Android remains a signed sideload APK with the established application ID and signing identity. Release assets, checksums, publication URLs and verification are recorded in [Phase K release report](evidence/phase_k/PUBLIC_RELEASES.md). Historical J4 physical-device gesture checks remain pending in the engineering report; they are distinct from the Product Owner's functional release acceptance.
+Windows is distributed as an unsigned portable application, not an installer. Android remains a signed sideload APK with application ID `com.polydeck.plus` and the established signing identity. Release assets, checksums, publication URLs and verification for both the initial and maintenance releases are recorded in [Phase K release report](evidence/phase_k/PUBLIC_RELEASES.md) and the [J9 maintenance report](evidence/j9/J9_PUBLIC_MAINTENANCE_RELEASES.md).
 
 ### J7 — Reddit app-promotion overlay maintenance
 
-The shared, narrowly scoped Reddit app-promotion CSS is implemented for Windows and Android under the existing Block Ads cosmetic-filter policy. Native policy tests and Android ARM64/x86_64/Kotlin compile checks pass. Live app-overlay rendering and physical-device scrolling/dialog checks remain pending; J8/J9 own final release packaging and owner verification.
+The shared, narrowly scoped Reddit app-promotion CSS is implemented for Windows and Android under the existing Block Ads cosmetic-filter policy. Native policy tests and Android ARM64/x86_64/Kotlin compile checks pass. Live-site and physical-device overlay checks remain unverified; see the J7 and J9 evidence notes.
 
 ### J8 — Windows window state persistence
 
-Windows now saves and restores normal window size, position and maximized state in a config file separate from workspace data. Invalid or off-screen geometry is recentered within the current primary monitor work area. Focused geometry tests and a locked Windows build pass; interactive resize/move/maximize/restart verification remains pending Product Owner runtime testing because the agent UI bridge did not expose the isolated test window. The J8 implementation is documented in [J8 window state persistence](evidence/j8/J8_WINDOWS_WINDOW_STATE.md). Include the change in J9 Windows release packaging; Android is unchanged.
+Windows now saves and restores normal window size, position and maximized state in a config file separate from workspace data. Invalid or off-screen geometry is recentered within the current primary monitor work area. Focused geometry tests and a locked Windows build pass; interactive resize/move/maximize/restart verification remains unverified. The J8 implementation is documented in [J8 window state persistence](evidence/j8/J8_WINDOWS_WINDOW_STATE.md) and included in Windows 0.1.7. Android is unchanged.
+
+### J9 — Public maintenance releases
+
+Windows 0.1.7 and Android 0.1.6/code 10 have separate platform release pages, signed/portable assets as appropriate, and SHA-256 manifests. The README links directly to each platform release. Build and package checks passed; remaining runtime verification limits are listed in the [J9 release report](evidence/j9/J9_PUBLIC_MAINTENANCE_RELEASES.md).
 
 ## Optional future direction (not committed scope)
 
