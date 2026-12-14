@@ -9,6 +9,8 @@ mod native_views;
 mod profile_catalog;
 mod rss;
 mod startup_diagnostics;
+#[cfg(windows)]
+mod window_state;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +47,52 @@ fn native_window_theme(theme: &str) -> Option<tauri::Theme> {
         "light" => Some(tauri::Theme::Light),
         "dark" => Some(tauri::Theme::Dark),
         _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn capture_initial_window_state(window: &Window) -> window_state::SavedWindowState {
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
+    let position = window.outer_position().unwrap_or_default();
+    let size = window.inner_size().ok();
+    window_state::SavedWindowState {
+        x: position.x,
+        y: position.y,
+        width: size.map(|size| size.width as f64 / scale).unwrap_or(1200.0),
+        height: size.map(|size| size.height as f64 / scale).unwrap_or(740.0),
+        maximized: false,
+    }
+}
+
+#[cfg(windows)]
+fn persist_window_geometry(
+    window: &Window,
+    saved: &Arc<Mutex<window_state::SavedWindowState>>,
+    config_dir: &std::path::Path,
+) {
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    if let Ok(mut state) = saved.lock() {
+        state.maximized = maximized;
+        if !maximized {
+            if let (Ok(position), Ok(size), Ok(scale)) = (
+                window.outer_position(),
+                window.inner_size(),
+                window.scale_factor(),
+            ) {
+                if scale.is_finite() && scale > 0.0 {
+                    state.x = position.x;
+                    state.y = position.y;
+                    state.width = size.width as f64 / scale;
+                    state.height = size.height as f64 / scale;
+                }
+            }
+        }
+        if let Err(error) = window_state::save(config_dir, &state) {
+            eprintln!("Could not save the window geometry: {error}");
+        }
     }
 }
 
@@ -4061,6 +4109,11 @@ fn main() {
         .filter(|width| (600.0..=1200.0).contains(width))
         .unwrap_or(1200.0);
     let config_path = workspace::config_path().expect("workspace configuration path");
+    #[cfg(windows)]
+    let window_state_dir = config_path
+        .parent()
+        .expect("workspace config directory")
+        .to_path_buf();
     let profile_root_started = Instant::now();
     let profile_root = profile_root().expect("browser profile root");
     startup_diagnostics::StartupDiagnostics::record_stage(
@@ -4429,6 +4482,8 @@ fn main() {
         .setup(move |app| {
             let root = profile_root.clone();
             let window_started = Instant::now();
+            #[cfg(windows)]
+            let saved_window_state = window_state::load_if_present(&window_state_dir);
             let window = WindowBuilder::new(app, "workspace")
                 .title(if review_mode {
                     "Polydeck+ — F4.2D Review"
@@ -4443,6 +4498,18 @@ fn main() {
                 .inner_size(window_width, 740.0)
                 .center()
                 .build()?;
+            #[cfg(windows)]
+            let initial_window_state = if let Some(saved) = saved_window_state {
+                match window_state::restore(&window, saved) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        eprintln!("Could not restore the saved window geometry: {error}");
+                        capture_initial_window_state(&window)
+                    }
+                }
+            } else {
+                capture_initial_window_state(&window)
+            };
             let initial_theme = state
                 .lock()
                 .map_err(|_| std::io::Error::other("workspace state unavailable"))?
@@ -4541,10 +4608,29 @@ fn main() {
             let resize_state = Arc::clone(&state);
             let resize_app = app.handle().clone();
             let rewind_for_window_events = rewind_runtime.clone();
+            #[cfg(windows)]
+            let saved_geometry = Arc::new(Mutex::new(initial_window_state));
+            #[cfg(windows)]
+            let saved_geometry_for_events = Arc::clone(&saved_geometry);
+            #[cfg(windows)]
+            let window_state_dir_for_events = window_state_dir.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                     shutdown_trace("window-close-requested");
                     rewind_for_window_events.cancel("application-shutdown");
+                }
+                #[cfg(windows)]
+                if matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::Moved(_)
+                        | tauri::WindowEvent::CloseRequested { .. }
+                ) {
+                    persist_window_geometry(
+                        &resize_window,
+                        &saved_geometry_for_events,
+                        &window_state_dir_for_events,
+                    );
                 }
                 if let tauri::WindowEvent::ThemeChanged(theme) = event {
                     if let Ok(layout_state) = resize_state.lock() {

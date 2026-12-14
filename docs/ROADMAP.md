@@ -18,6 +18,10 @@ Windows 0.1.6 and Android 0.1.4 (version code 8) are the public platform release
 
 The shared, narrowly scoped Reddit app-promotion CSS is implemented for Windows and Android under the existing Block Ads cosmetic-filter policy. Native policy tests and Android ARM64/x86_64/Kotlin compile checks pass. Live app-overlay rendering and physical-device scrolling/dialog checks remain pending; J8/J9 own final release packaging and owner verification.
 
+### J8 — Windows window state persistence
+
+Windows now saves and restores normal window size, position and maximized state in a config file separate from workspace data. Invalid or off-screen geometry is recentered within the current primary monitor work area. Focused geometry tests and a locked Windows build pass; interactive resize/move/maximize/restart verification remains pending Product Owner runtime testing because the agent UI bridge did not expose the isolated test window. The J8 implementation is documented in [J8 window state persistence](evidence/j8/J8_WINDOWS_WINDOW_STATE.md). Include the change in J9 Windows release packaging; Android is unchanged.
+
 ## Optional future direction (not committed scope)
 
 - Keep Windows as the primary desktop application. Phase C remains strictly Windows-only.
