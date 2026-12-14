@@ -36,7 +36,7 @@ Per-platform `SHA256SUMS.txt` files are emitted next to their artifacts. Recalcu
 ## Known limitations
 
 - Windows requires the Microsoft Edge WebView2 Evergreen Runtime; its portable package is unsigned. The per-user installer has not been validated as part of this final release.
-- Android support depends on Android System WebView provider capabilities. Network interception has reduced request context, and Android cosmetic filtering is disabled.
+- Android support depends on Android System WebView provider capabilities. Network interception has reduced request context. Cosmetic filtering uses the existing CSS stylesheet path; it does not traverse Shadow DOM. J7 adds narrowly scoped Reddit app-promotion host rules under the existing Block Ads setting.
 - Feed Rewind and scroll-responsive phone navigation may not observe nested website scroll containers.
 - Browser compatibility, authentication flows and content appearance can vary between website and WebView versions. There is no automatic updater, cloud sync, browser profile export or cross-device migration.
 

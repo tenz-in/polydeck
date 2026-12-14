@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Polydeck+ Reddit promo CSS fixture</title>
+<link rel="stylesheet" href="../../../resources/reddit_app_promo.css">
+<style>
+  body { margin: 0; min-height: 2400px; }
+  #ordinary-dialog { position: fixed; inset: 20px auto auto 20px; z-index: 1; background: white; padding: 12px; }
+</style>
+<body class="rpl-scroll-lock" style="overflow:hidden">
+  <main>Scrollable fixture content</main>
+  <div id="ordinary-dialog" role="dialog" aria-label="Account settings">Legitimate settings dialog</div>
+  <pre id="result">RUNNING</pre>
+  <script>
+    const waitFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    function promoHost() {
+      const host = document.createElement('rpl-bottom-sheet');
+      host.id = 'app-upsell-blocking-bottom-sheet-direct';
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = '<div part="base" class="dialog state-normal dialog-open"><div part="overlay" tabindex="-1" class="dialog-overlay"></div><div part="panel" class="dialog-panel" role="dialog" tabindex="-1" aria-modal="true" aria-label="See Reddit in..." aria-hidden="false"></div></div>';
+      return host;
+    }
+    async function run() {
+      let host = promoHost();
+      document.body.append(host);
+      await waitFrame();
+      const hiddenFirst = getComputedStyle(host).display === 'none' && host.getClientRects().length === 0;
+      host.remove();
+      await waitFrame();
+      host = promoHost();
+      document.body.append(host);
+      await waitFrame();
+      const hiddenRecurring = getComputedStyle(host).display === 'none' && host.getClientRects().length === 0;
+      const ordinaryDialogVisible = getComputedStyle(document.getElementById('ordinary-dialog')).display !== 'none';
+      const scrollUnlockApplied = getComputedStyle(document.body).overflowY === 'auto' && getComputedStyle(document.body).touchAction === 'auto';
+      window.scrollTo(0, 500);
+      await waitFrame();
+      const scrollWorks = window.scrollY > 0;
+      const results = { hiddenFirst, hiddenRecurring, ordinaryDialogVisible, scrollUnlockApplied, scrollWorks };
+      document.getElementById('result').textContent = JSON.stringify(results);
+      document.title = Object.values(results).every(Boolean) ? 'PASS' : 'FAIL';
+    }
+    addEventListener('load', () => setTimeout(run, 30));
+  </script>
+</body>

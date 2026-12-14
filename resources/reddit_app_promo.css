@@ -1,0 +1,30 @@
+/*
+ * Fixed Reddit app-promotion rules used only when Polydeck+'s existing
+ * Block Ads cosmetic-filter path is enabled. Target the known promo hosts
+ * (including hosts whose modal/backdrop live in Shadow DOM) and the exact
+ * promo dialog label when Reddit renders it in light DOM. Never match generic
+ * dialog or backdrop components.
+ */
+#app-upsell-blocking-bottom-sheet-direct,
+#app-upsell-blocking-bottom-sheet-seo,
+#xpromo-bottom-sheet,
+xpromo-new-app-selector,
+xpromo-app-selector,
+[role="dialog"][aria-label^="See Reddit in"] {
+  display: none !important;
+}
+
+/* Reddit can leave a page-level scroll lock when the promo is mounted. */
+html:has(#app-upsell-blocking-bottom-sheet-direct),
+body:has(#app-upsell-blocking-bottom-sheet-direct),
+html:has(#app-upsell-blocking-bottom-sheet-seo),
+body:has(#app-upsell-blocking-bottom-sheet-seo),
+html:has(#xpromo-bottom-sheet),
+body:has(#xpromo-bottom-sheet),
+html:has(xpromo-new-app-selector),
+body:has(xpromo-new-app-selector),
+html:has(xpromo-app-selector),
+body:has(xpromo-app-selector) {
+  overflow-y: auto !important;
+  touch-action: auto !important;
+}

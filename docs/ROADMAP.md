@@ -14,6 +14,10 @@ Windows modifier-wheel column navigation is also an optional future enhancement.
 
 Windows 0.1.6 and Android 0.1.4 (version code 8) are the public platform releases. The Product Owner accepted Android 0.1.4 for publication on 2026-12-11. Windows is distributed as an unsigned portable application, not an installer. Android remains a signed sideload APK with the established application ID and signing identity. Release assets, checksums, publication URLs and verification are recorded in [Phase K release report](evidence/phase_k/PUBLIC_RELEASES.md). Historical J4 physical-device gesture checks remain pending in the engineering report; they are distinct from the Product Owner's functional release acceptance.
 
+### J7 — Reddit app-promotion overlay maintenance
+
+The shared, narrowly scoped Reddit app-promotion CSS is implemented for Windows and Android under the existing Block Ads cosmetic-filter policy. Native policy tests and Android ARM64/x86_64/Kotlin compile checks pass. Live app-overlay rendering and physical-device scrolling/dialog checks remain pending; J8/J9 own final release packaging and owner verification.
+
 ## Optional future direction (not committed scope)
 
 - Keep Windows as the primary desktop application. Phase C remains strictly Windows-only.

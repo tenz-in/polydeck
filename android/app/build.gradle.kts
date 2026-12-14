@@ -55,7 +55,11 @@ fun registerRustFilterBuild(taskName: String, target: String, triplePrefix: Stri
     tasks.register<Exec>(taskName) {
         val output = nativeTargetDir.get().file("$target/release/libpolydeck_filter.so")
         inputs.dir(nativeDir)
-        inputs.files(rootProject.file("../resources/filter_lists/easylist.txt"), rootProject.file("../resources/filter_lists/easyprivacy.txt"))
+        inputs.files(
+            rootProject.file("../resources/filter_lists/easylist.txt"),
+            rootProject.file("../resources/filter_lists/easyprivacy.txt"),
+            rootProject.file("../resources/reddit_app_promo.css"),
+        )
         outputs.file(output)
         val sdk = sdkPath.get()
         val ndkRoot = file("$sdk/ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }

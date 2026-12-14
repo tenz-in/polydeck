@@ -42,6 +42,7 @@ const LATENCY_BUCKETS: usize = 16;
 const COSMETIC_MAX_SELECTORS: usize = 512;
 const COSMETIC_MAX_SELECTOR_BYTES: usize = 2 * 1024;
 const COSMETIC_MAX_STYLESHEET_BYTES: usize = 64 * 1024;
+const REDDIT_APP_PROMO_CSS: &str = include_str!("../resources/reddit_app_promo.css");
 const COSMETIC_STYLE_ID: &str = "polydeck-filtered-elements";
 const AUTO_UPDATE_INTERVAL_SECONDS: u64 = 24 * 60 * 60;
 
@@ -334,7 +335,18 @@ impl FilterRuntime {
         let engines = self.engines.read().ok()?;
         let engines = engines.as_ref()?;
         let resources = engines.ads_cosmetic.url_cosmetic_resources(document_url);
-        build_cosmetic_stylesheet(resources.hide_selectors)
+        let is_reddit = document
+            .host_str()
+            .is_some_and(|host| host == "reddit.com" || host.ends_with(".reddit.com"));
+        let mut stylesheet =
+            build_cosmetic_stylesheet(resources.hide_selectors).unwrap_or_default();
+        if is_reddit {
+            stylesheet.push_str(REDDIT_APP_PROMO_CSS);
+            if stylesheet.len() > COSMETIC_MAX_STYLESHEET_BYTES {
+                return None;
+            }
+        }
+        (!stylesheet.is_empty()).then_some(stylesheet)
     }
 
     pub fn metrics(&self) -> FilterMetricsSnapshot {
@@ -1138,8 +1150,20 @@ mod tests {
             .cosmetic_stylesheet_for("reddit-column", url)
             .unwrap();
         assert!(stylesheet.contains(".promoted-card { display: none !important; }"));
+        assert!(stylesheet.contains("#app-upsell-blocking-bottom-sheet-direct"));
+        assert!(stylesheet.contains("#app-upsell-blocking-bottom-sheet-seo"));
+        assert!(stylesheet.contains("[role=\"dialog\"][aria-label^=\"See Reddit in\"]"));
+        assert!(stylesheet.contains("display: none !important"));
+        assert!(stylesheet.contains("body:has(#app-upsell-blocking-bottom-sheet-direct)"));
+        assert!(!stylesheet.contains(".dialog-overlay"));
+        assert!(!stylesheet.contains("[role=\"dialog\"] {"));
         assert!(!stylesheet.contains("<script"));
         assert!(!stylesheet.contains("url("));
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", "https://example.com/")
+                .is_none()
+        );
 
         runtime
             .set_view_policy("reddit-column", "disabled")
@@ -1150,6 +1174,19 @@ mod tests {
                 .is_none()
         );
         runtime.set_view_policy("reddit-column", "enabled").unwrap();
+        runtime
+            .set_preferences(FilterPreferences {
+                block_ads: true,
+                block_trackers: true,
+                auto_update_filter_lists: false,
+                site_exceptions: vec!["https://www.reddit.com".into()],
+            })
+            .unwrap();
+        assert!(
+            runtime
+                .cosmetic_stylesheet_for("reddit-column", url)
+                .is_none()
+        );
         runtime
             .set_preferences(FilterPreferences {
                 block_ads: false,

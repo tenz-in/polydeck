@@ -697,13 +697,14 @@ class MainActivity : Activity() {
     }
 
     private fun applyCosmeticFilters(column: BrowserColumn, view: WebView, pageUrl: String) {
+        if (view.url != pageUrl) return
         val origin = canonicalOrigin(pageUrl) ?: return
         val (adsEnabled, _) = effectiveFilterSwitches(column)
         val css = if (adsEnabled && origin !in filterExceptions() && AndroidFilter.isAvailable()) {
             runCatching { AndroidFilter.nativeCosmeticStylesheet(pageUrl) }.getOrDefault("")
         } else ""
-        val payload = JSONObject().put("css", css).toString()
-        view.evaluateJavascript("(function(p){var s=document.getElementById('polydeck-filtered-elements');if(!p.css){if(s)s.remove();return}if(!s){s=document.createElement('style');s.id='polydeck-filtered-elements';(document.head||document.documentElement).appendChild(s)}s.textContent=p.css})($payload)", null)
+        val payload = JSONObject().put("css", css).put("url", pageUrl).toString()
+        view.evaluateJavascript("(function(p){if(window.top!==window||window.location.href!==p.url)return;var s=document.getElementById('polydeck-filtered-elements');if(!p.css){if(s)s.remove();return}if(!s){s=document.createElement('style');s.id='polydeck-filtered-elements';s.setAttribute('data-polydeck-owned','');(document.head||document.documentElement).appendChild(s)}s.textContent=p.css})($payload)", null)
     }
 
     private fun applyCosmeticFiltersToOpenColumns() {

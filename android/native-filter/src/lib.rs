@@ -14,6 +14,7 @@ use url::Url;
 
 const EASYLIST: &str = include_str!("../../../resources/filter_lists/easylist.txt");
 const EASYPRIVACY: &str = include_str!("../../../resources/filter_lists/easyprivacy.txt");
+const REDDIT_APP_PROMO_CSS: &str = include_str!("../../../resources/reddit_app_promo.css");
 
 struct Engines {
     ads: Engine,
@@ -80,10 +81,11 @@ fn cosmetic_stylesheet(engine: &Engine, value: &str) -> String {
         return String::new();
     }
 
+    let is_reddit = host == "reddit.com" || host.ends_with(".reddit.com");
     let mut selectors = engine.url_cosmetic_resources(value).hide_selectors.into_iter().collect::<Vec<_>>();
     selectors.sort_unstable();
     selectors.dedup();
-    if selectors.is_empty() || selectors.len() > 512 { return String::new(); }
+    if selectors.len() > 512 || (selectors.is_empty() && !is_reddit) { return String::new(); }
     let mut css = String::new();
     for selector in selectors {
         if selector.is_empty() || selector.len() > 2048 || selector.trim() != selector ||
@@ -95,6 +97,10 @@ fn cosmetic_stylesheet(engine: &Engine, value: &str) -> String {
         if css.len().saturating_add(rule.len()) > 64 * 1024 { return String::new(); }
         css.push_str(&rule);
     }
+    if is_reddit {
+        css.push_str(REDDIT_APP_PROMO_CSS);
+    }
+    if css.len() > 64 * 1024 { return String::new(); }
     css
 }
 
@@ -205,7 +211,18 @@ mod tests {
         let css = cosmetic_stylesheet(&engine, "https://www.reddit.com/r/popular/");
         assert!(!css.is_empty());
         assert!(css.len() <= 64 * 1024);
+        assert!(css.contains("#app-upsell-blocking-bottom-sheet-direct"));
+        assert!(css.contains("#app-upsell-blocking-bottom-sheet-seo"));
+        assert!(css.contains("[role=\"dialog\"][aria-label^=\"See Reddit in\"]"));
+        assert!(css.contains("body:has(#app-upsell-blocking-bottom-sheet-direct)"));
+        assert!(!css.contains(".dialog-overlay"));
         assert!(!css.contains("<script"));
+        assert!(!css.contains("role=\"dialog\"] {"));
+        for url in ["https://reddit.com.example/", "https://example.com/"] {
+            let unrelated = cosmetic_stylesheet(&engine, url);
+            assert!(!unrelated.contains("#app-upsell-blocking-bottom-sheet-direct"));
+            assert!(!unrelated.contains(":has(#app-upsell-blocking-bottom-sheet-direct)"));
+        }
     }
 }
 

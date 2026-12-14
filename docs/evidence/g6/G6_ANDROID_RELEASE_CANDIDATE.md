@@ -38,7 +38,7 @@ Public compatibility and physical device authentication remain for the Product O
 
 ## Known limitations
 
-- Android WebView filtering still has reduced request context/redirect coverage; Android cosmetic filtering remains unavailable as documented in G5.
+- Android WebView filtering still has reduced request context/redirect coverage. CSS-based cosmetic filtering is available under the existing Block Ads setting, but cannot traverse Shadow DOM; J7 adds narrowly scoped Reddit app-promotion host rules.
 - Algorithmic darkening depends on the installed WebView provider; nested website scroll containers may not trigger native scroll observation or Feed Rewind.
 - Eight configured columns are supported but sustained eight-WebView operation has not been agent-verified.
 - The existing intermittent tablet redraw observation remains conditional; G5.4's prior API 36 run rendered successfully after theme changes.
