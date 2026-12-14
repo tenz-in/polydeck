@@ -4,9 +4,9 @@
 
 Polydeck+ is an open-source, local-first workspace browser for Windows and Android. Organize websites into independent, resizable columns and workspaces while the original websites remain the main content.
 
-## Final accepted release
+## Current releases
 
-The Product Owner granted final functional acceptance on **December 10, 2026**. Windows 0.1.6 is the current maintenance release. Android 0.1.4 (version code 8) is the latest accepted Android release.
+Polydeck+ is available for Windows and Android. The current public downloads are listed below.
 
 | Platform | Stable version | Package |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ Release files and checksums are published on the platform release pages above. T
 - Windows requires the Microsoft Edge WebView2 Evergreen Runtime and its release package is unsigned. The portable build is the supported package; installer validation is not part of this accepted release.
 - The project has no automatic updater, account, synchronization or supported browser-profile export/migration.
 
-Historical technical criteria that were not run or passed in the development environment remain identified in the phase acceptance ledgers. They are not presented as agent-verified passes and did not prevent the Product Owner's final functional acceptance of the personal-use release. See [the acceptance record](docs/evidence/phase_i/FINAL_RELEASE.md).
+The initial release was functionally tested on physical devices. Some additional technical checks remain unverified; see the [release and verification record](docs/evidence/phase_i/FINAL_RELEASE.md) for details.
 
 ## Development
 
@@ -76,6 +76,6 @@ Android development uses the Gradle Wrapper, Android SDK/NDK, JDK 17 and Rust An
 
 ## Project status and license
 
-Feature development is complete. Future work is limited to maintenance, compatibility updates, security fixes and enhancements explicitly requested by the Product Owner. Possible future features such as RSS/Atom, browser extensions, semantic reading-position restoration and synchronization are optional enhancements, not incomplete requirements of this release.
+Feature development is complete. Future work focuses on maintenance, compatibility updates, security fixes and selected enhancements. Possible future features such as RSS/Atom, browser extensions, semantic reading-position restoration and synchronization are optional enhancements, not incomplete requirements of this release.
 
 Polydeck+ is a personal-use open-source project and makes no third-party compatibility or support guarantees. It is not affiliated with website providers. Licensed under the [Apache License 2.0](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md).
