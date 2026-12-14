@@ -60,7 +60,7 @@ Release files and checksums are published on the platform release pages above. T
 - Reddit's app-promotion filtering is included on both platforms; live overlay suppression and physical-device behavior have not yet been fully verified.
 - The project has no automatic updater, account, synchronization or supported browser-profile export/migration.
 
-The initial release was functionally tested on physical devices. Some additional technical checks remain unverified; see the [release and verification record](docs/evidence/phase_i/FINAL_RELEASE.md) for details.
+The initial release was functionally tested on physical devices. Some additional maintenance checks remain unverified; see the [release and verification record](docs/evidence/phase_i/FINAL_RELEASE.md) and [current maintenance release report](docs/evidence/j9/J9_PUBLIC_MAINTENANCE_RELEASES.md) for details.
 
 ## Development
 

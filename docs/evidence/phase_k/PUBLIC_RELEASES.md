@@ -34,3 +34,22 @@ Per-platform `SHA256SUMS.txt` files are attached to the releases. Local hashes m
 - The Product Owner accepted Android 0.1.4 for release. J4 agent-side physical gesture verification remains pending as historical technical evidence; this release report does not claim that verification passed.
 
 Signing keys, passwords, local configuration and browser profiles were not included in the repository or release assets.
+
+## J9 maintenance releases
+
+| Platform | Version/tag | Release page | Source commit |
+| --- | --- | --- | --- |
+| Windows | 0.1.7 / `windows-v0.1.7` | [Windows 0.1.7](https://github.com/tenz-in/polydeck/releases/tag/windows-v0.1.7) | `2ccb7d2` |
+| Android | 0.1.6, code 10 / `android-v0.1.6` | [Android 0.1.6](https://github.com/tenz-in/polydeck/releases/tag/android-v0.1.6) | `2ccb7d2` |
+
+The Windows release provides `polydeck-plus.exe`, `PolydeckPlus-0.1.7-win-x64.zip` and `SHA256SUMS.txt`. The Android release provides the signed `PolydeckPlus-0.1.6-android-arm64.apk` and `SHA256SUMS.txt`. The portable Windows ZIP contains the license and third-party notices. The README and installation guides link directly to each platform's release page.
+
+Local SHA-256 values:
+
+| Asset | SHA-256 |
+| --- | --- |
+| Windows executable | `27f049aa6aca199d1fa76adc55630287505c18c849a6c909e852a452a7489c3b` |
+| Windows portable ZIP | `d0468500131910ec246b2d151a0f98323abaccff0ecb6d37708fc92dfa4e7b16` |
+| Android APK | `76f1f3ee68e8f50c299b9651ec384c3dbea457d0099b1b68104e9ab4e2c671d9` |
+
+All five release asset URLs (the three Windows files and two Android files) returned HTTP 200 to read-only HEAD checks. The GitHub release pages are public. The Android package ID, version code and certificate continuity were verified by the release build script. Windows window-geometry logic passed focused tests; interactive resize/move/maximize/restart behavior and live Reddit overlay behavior remain unverified in practical use. Android live Reddit overlay and phone viewport behavior also need physical-device confirmation. See the [J9 maintenance release report](../j9/J9_PUBLIC_MAINTENANCE_RELEASES.md) and platform release notes for details.

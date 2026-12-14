@@ -29,4 +29,4 @@ Android requires Android 7.0/API 24 or later and a compatible Android System Web
 
 The current builds include the J7 Reddit app-promotion rules and J8 Windows window-state persistence. Automated packaging/signing and geometry tests passed. Live Reddit overlay behavior on physical devices and interactive Windows window resize/move/maximize/restart behavior were not independently confirmed during this release run. Android phone viewport behavior also remains to be checked in practical device use. These runtime checks are limitations, not build or signing failures.
 
-Public asset URLs are verified after publication below.
+The two release pages are public. Read-only HTTP HEAD checks for all five platform asset URLs returned HTTP 200. Local artifact hashes matched each attached checksum manifest before upload.
